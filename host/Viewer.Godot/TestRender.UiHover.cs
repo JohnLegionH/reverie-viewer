@@ -44,6 +44,7 @@ public partial class TestRender
         hover.ShowSupport(true);
 
         // a refusal stays told when the window's state is shown again (as reopening does), until the person changes the height
+        hover.ForgetEntry();
         hover.ShowRefused();
         hover.ShowSupport(true);
         if (!status.Visible || status.Text != strings.Get("hover.refused"))
