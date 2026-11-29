@@ -14,7 +14,11 @@
 # whose automation token file is under a listed folder is told to log out and quit, then a server the run started is stopped
 # through its own stop script (a clean shutdown). It then ends, which closes the job and ends anything still left.
 # While it lives it owns one named mutex per account, so the next run for an account waits for this clean-up before it logs in.
-# It logs to stop-keeper.log beside the state file; tokens are never written.
+# It logs to stop-keeper.log beside the state file; tokens are never written. A line that cannot be written yet (another program
+# has the log open) is kept and written later: logging never ends or skips a clean-up step.
+# It does not outlive its run: it ends as soon as the run needs nothing more, and from the moment the script has ended it has
+# NV_STOP_KEEPER_LIMIT_SECONDS (default 600) in all. At that limit it ends itself, whatever step it is in. It runs in a
+# kill-on-close job of its own, so what a clean-up step started ends with it.
 # =====================================================================================
 [CmdletBinding()]
 param(
@@ -25,7 +29,26 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $log = Join-Path (Split-Path -Parent $State) "stop-keeper.log"
-function Say([string]$line) { Add-Content -LiteralPath $log -Value ("{0} {1}" -f (Get-Date).ToUniversalTime().ToString("HH:mm:ss.fff"), $line) -Encoding utf8 }
+$script:pending = New-Object System.Collections.Generic.List[string]
+$script:heldWhy = $null
+function Now { (Get-Date).ToUniversalTime().ToString("HH:mm:ss.fff") }
+# writes the lines still waiting; $false while the log cannot be opened for writing
+function Save-Log {
+    if ($script:pending.Count -eq 0) { return $true }
+    try { [IO.File]::AppendAllText($log, (($script:pending -join "`r`n") + "`r`n")); $script:pending.Clear(); return $true }
+    catch { if (-not $script:heldWhy) { $script:heldWhy = $_.Exception.Message }; return $false }
+}
+function Say([string]$line) { $script:pending.Add("$(Now) $line"); [void](Save-Log) }
+function Close-Log {
+    $until = (Get-Date).AddSeconds(30)
+    $said = $false
+    while ($true) {
+        if ($script:heldWhy -and -not $said) { $script:pending.Add("$(Now) a log line had to wait: $($script:heldWhy)"); $said = $true }
+        if ((Save-Log) -or (Get-Date) -ge $until) { return }
+        Start-Sleep -Milliseconds 200
+    }
+}
+. (Join-Path $PSScriptRoot "job-guard.ps1")   # this process's own job: what a clean-up step starts ends with it
 
 try {
     Add-Type -TypeDefinition @"
@@ -34,12 +57,31 @@ using System.Runtime.InteropServices;
 public static class NvStopKeeperNative
 {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr OpenJobObjectW(uint access, bool inherit, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+
+    /// <summary>Ends this process after the time given, from a thread of its own, so a step that never returns cannot stop it.</summary>
+    public static void EndAfter(int milliseconds, string log)
+    {
+        var thread = new System.Threading.Thread(() =>
+        {
+            System.Threading.Thread.Sleep(milliseconds);
+            try { System.IO.File.AppendAllText(log, DateTime.UtcNow.ToString("HH:mm:ss.fff") + " time limit reached: ending, with whatever the clean-up had started\r\n"); } catch (Exception) { }
+            TerminateProcess(GetCurrentProcess(), 3);
+        });
+        thread.IsBackground = true;
+        thread.Start();
+    }
 }
 "@
     $script:job = [NvStopKeeperNative]::OpenJobObjectW(0x0004, $false, $JobName)   # JOB_OBJECT_QUERY: holding any handle keeps the job open
     if ($script:job -eq [IntPtr]::Zero) { throw "the script's job cannot be opened" }
     $run = [System.Diagnostics.Process]::GetProcessById($ScriptProcessId)
     $null = $run.Handle
+    # the script that started this, and not a later process with its id: it is the one in the job
+    $inJob = $false
+    if (-not [NvStopKeeperNative]::IsProcessInJob($run.Handle, $script:job, [ref]$inJob) -or -not $inJob) { throw "the process $ScriptProcessId is not the run script" }
     $owned = @(foreach ($a in $Accounts.Split('|')) {
         $m = New-Object System.Threading.Mutex($false, "Local\nv-stop-keeper-$a")
         try { if (-not $m.WaitOne(240000)) { throw "the account $a is held by another run's clean-up" } } catch [System.Threading.AbandonedMutexException] { }
@@ -48,6 +90,7 @@ public static class NvStopKeeperNative
     Set-Content -LiteralPath "$State.ready" -Value "$PID" -Encoding ascii
 } catch {
     Say "not started: $($_.Exception.Message)"
+    Close-Log
     exit 1
 }
 
@@ -72,6 +115,9 @@ function Test-Port([int]$port) {
 
 try {
     $run.WaitForExit()
+    $limit = 600
+    if ($env:NV_STOP_KEEPER_LIMIT_SECONDS -match '^[1-9]\d{0,4}$') { $limit = [int]$env:NV_STOP_KEEPER_LIMIT_SECONDS }
+    [NvStopKeeperNative]::EndAfter($limit * 1000, $log)
     $s = Get-Content -Raw -LiteralPath $State | ConvertFrom-Json
     if ($s.done) { exit 0 }
     Say "the run script ended without finishing: logging out what it started"
@@ -101,11 +147,17 @@ try {
             if (-not $start.WaitForExit(400000)) { Say "the server's start is still going after 400 s" }
             elseif ($start.ExitCode -eq 1) { Say "the server's start was refused: the server is not this run's, left alone"; $stopServer = $false }
             else { Say "the server's start ended with exit $($start.ExitCode)" }
+        } elseif ($s.server.startOutput -and (Select-String -LiteralPath $s.server.startOutput -Pattern '^\[stock-server\] REFUSED:' -Quiet -ErrorAction SilentlyContinue)) {
+            # it had ended before the run could say how: its own output does
+            Say "the server's start was refused: the server is not this run's, left alone"; $stopServer = $false
         }
     }
     if ($stopServer) {
-        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $s.server.script -Action stop -Control $s.server.control -Lane $s.server.lane -LogFolder (Split-Path -Parent $State) 2>&1
+        # a line on the stop script's error output is logged with the rest; under "Stop" it would end this clean-up
+        $ErrorActionPreference = "Continue"
+        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $s.server.script -Action stop -Control $s.server.control -Lane $s.server.lane -LogFolder (Split-Path -Parent $State) 2>&1 | ForEach-Object { "$_" }
         $code = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
         foreach ($line in @($out)) { Say "server stop: $line" }
         Say "server stop exit $code"
     }
@@ -114,5 +166,6 @@ try {
     Say "clean-up failed: $($_.Exception.Message)"
     exit 1
 } finally {
+    Close-Log
     foreach ($m in $owned) { try { $m.ReleaseMutex() } catch { } }
 }

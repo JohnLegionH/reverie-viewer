@@ -209,6 +209,14 @@ function Start-StopKeeper([string]$Folder, [string[]]$Accounts) {
     $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0; EnvironmentVariables = $environment }
     $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; ProcessStartupInformation = $startup }
     if ($made.ReturnValue -ne 0) { throw "stop-keeper: not started (Win32_Process.Create answered $($made.ReturnValue))" }
+    # whoever runs this script and asks to be told (CLAIM_HOLD_FILES, ';' between files) gets the keeper's process id, so it can
+    # hold on to what it holds for this run until the keeper has ended
+    foreach ($hold in @("$env:CLAIM_HOLD_FILES".Split(';') | Where-Object { $_ })) {
+        for ($try = 1; ; $try++) {   # another program may have the file open for a moment
+            try { [IO.File]::AppendAllText($hold, "$($made.ProcessId)`r`n"); break }
+            catch { if ($try -ge 50) { throw }; Start-Sleep -Milliseconds 100 }
+        }
+    }
     $until = (Get-Date).AddSeconds(270)
     while (-not (Test-Path -LiteralPath "$path.ready")) {
         if ((Get-Date) -ge $until -or -not (Get-Process -Id $made.ProcessId -ErrorAction SilentlyContinue)) {
@@ -228,9 +236,9 @@ function Add-StopKeeperViewer([string]$LocalAppData) {
     Save-StopKeeperState
 }
 
-function Set-StopKeeperServer([string]$Script, [string]$Control, [string]$Lane, [int]$StartProcessId = 0) {
+function Set-StopKeeperServer([string]$Script, [string]$Control, [string]$Lane, [int]$StartProcessId = 0, [string]$StartOutput = "") {
     if (-not $script:stopKeeper) { return }
-    $script:stopKeeper.State.server = if ($Script) { [ordered]@{ script = $Script; control = $Control; lane = $Lane; startPid = $StartProcessId } } else { $null }
+    $script:stopKeeper.State.server = if ($Script) { [ordered]@{ script = $Script; control = $Control; lane = $Lane; startPid = $StartProcessId; startOutput = $StartOutput } } else { $null }
     Save-StopKeeperState
 }
 

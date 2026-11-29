@@ -217,11 +217,13 @@ public class StoppedRunTests : IDisposable
         return path;
     }
 
-    private Process StartLiveScript(string script, string pidFile)
+    private Process StartLiveScript(string script, string pidFile, IReadOnlyDictionary<string, string?>? environment = null)
     {
         var psi = new ProcessStartInfo(WindowsPowerShell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, pidFile }) psi.ArgumentList.Add(a);
         psi.Environment.Remove("NV_NO_JOB_GUARD");
+        psi.Environment.Remove("CLAIM_HOLD_FILES");   // a test's keeper must not hold the claim the suite runs under
+        foreach (var (k, v) in environment ?? new Dictionary<string, string?>()) psi.Environment[k] = v;
         var p = Process.Start(psi)!;
         _output = p.StandardOutput.ReadToEndAsync();
         _ = p.StandardError.ReadToEndAsync();
@@ -467,10 +469,10 @@ public class StoppedRunTests : IDisposable
 
         Assert.True(WaitFor(() => viewer.Asked.Count >= 2 && File.Exists(run.Stops), 90), $"asked of the viewer: [{string.Join("; ", viewer.Asked)}]; server stop called: {File.Exists(run.Stops)}");
         Assert.Equal(new[] { "/v1/session {\"action\":\"logout\"}", "/v1/quit {}" }, viewer.Asked.ToArray());
-        Assert.True(WaitFor(() => { try { return File.ReadAllText(run.Stops).Trim() == "stop control-stand-in lane-stand-in"; } catch (IOException) { return false; } }, 30));
+        Assert.True(WaitFor(() => ReadShared(run.Stops).Trim() == "stop control-stand-in lane-stand-in", 30));
         string log = Path.Combine(run.Folder, "stop-keeper.log");
-        Assert.True(WaitFor(() => { try { return File.ReadAllText(log).Contains("clean-up finished"); } catch (IOException) { return false; } }, 60));
-        Assert.DoesNotContain("stand-in-token", File.ReadAllText(log));
+        Assert.True(WaitFor(() => ReadShared(log).Contains("clean-up finished"), 60));
+        Assert.DoesNotContain("stand-in-token", ReadShared(log));
     }
 
     [Fact]
@@ -557,7 +559,177 @@ public class StoppedRunTests : IDisposable
         script.Kill(entireProcessTree: false);
 
         string log = Path.Combine(run.Folder, "stop-keeper.log");
-        Assert.True(WaitFor(() => { try { return File.ReadAllText(log).Contains("clean-up finished"); } catch (IOException) { return false; } }, 90), "the clean-up did not finish");
+        bool finished = WaitFor(() => ReadShared(log).Contains("clean-up finished"), 90);
+        Assert.True(finished, "the clean-up did not finish; its log: " + ReadShared(log));
+        Assert.Equal(stopped, File.Exists(run.Stops));
+    }
+
+    private static string ReadShared(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return new StreamReader(stream).ReadToEnd();
+        }
+        catch (IOException) { return ""; }
+    }
+
+    // The keeper's process id, from the file it writes when it is ready.
+    private static int KeeperPid(string folder)
+    {
+        string ready = Assert.Single(Directory.GetFiles(folder, "stop-keeper-*.json.ready"));
+        int pid = 0;
+        Assert.True(WaitFor(() => int.TryParse(ReadShared(ready).Trim(), out pid), 30), "the keeper wrote no process id");
+        return pid;
+    }
+
+    private Process StartLoggedInRun((string Script, string Folder, string Stops) run, string tag, IReadOnlyDictionary<string, string?>? environment = null)
+    {
+        string ready = Path.Combine(_dir, "ready-" + tag + ".txt");
+        var script = StartLiveScript(run.Script, ready, environment);
+        Assert.True(WaitFor(() => File.Exists(ready) || script.HasExited, 90), "the run did not get as far as its login");
+        Assert.True(File.Exists(ready), "the run ended before it was logged in");
+        return script;
+    }
+
+    private static void WriteServerStandIn(string folder, params string[] lines) =>
+        File.WriteAllText(Path.Combine(folder, "server-stand-in.ps1"),
+            string.Join("\n", new[] { "param([string]$Action, [string]$Control, [string]$Lane, [string]$LogFolder)" }.Concat(lines)));
+
+    // Another program may be reading the log (a person, a virus scanner, a test): that must not cut the clean-up short.
+    [Fact]
+    public void A_reader_holding_the_keepers_log_does_not_cut_the_clean_up_short()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        var run = WriteLoggedInRun(viewer, "Start-Sleep -Seconds 600");
+        using var script = StartLoggedInRun(run, "held-log");
+        string log = Path.Combine(run.Folder, "stop-keeper.log");
+        File.WriteAllText(log, "");
+        using (new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.Read))   // lets nobody else write
+        {
+            script.Kill(entireProcessTree: false);
+            Assert.True(WaitFor(() => File.Exists(run.Stops), 60), "the server was not stopped while the log was held");
+        }
+        Assert.True(WaitFor(() => ReadShared(log).Contains("clean-up finished"), 60), "the held lines never reached the log: " + ReadShared(log));
+        Assert.Contains("logging out what it started", ReadShared(log));
+    }
+
+    // The server stop script can write to its error output; that is a message, not a failure of the clean-up.
+    [Fact]
+    public void A_server_stop_that_writes_to_its_error_output_is_still_waited_for()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        var run = WriteLoggedInRun(viewer, "Start-Sleep -Seconds 600");
+        WriteServerStandIn(run.Folder,
+            "[Console]::Error.WriteLine('stand-in warning')",
+            "Start-Sleep -Seconds 1",
+            $"Add-Content -LiteralPath '{run.Stops}' -Value \"$Action $Control $Lane\"");
+        using var script = StartLoggedInRun(run, "stderr");
+
+        script.Kill(entireProcessTree: false);
+
+        string log = Path.Combine(run.Folder, "stop-keeper.log");
+        Assert.True(WaitFor(() => ReadShared(log).Contains("clean-up finished") || ReadShared(log).Contains("clean-up failed"), 90), "the clean-up said nothing at its end");
+        Assert.Contains("server stop exit 0", ReadShared(log));
+        Assert.True(File.Exists(run.Stops), "the server stop did not run to its end");
+    }
+
+    // The keeper ends once the run it serves has ended: by itself, stopped, or stopped together with what had started it.
+    // While the run still runs, it stays.
+    [Theory]
+    [InlineData("finished")]
+    [InlineData("script-stopped")]
+    [InlineData("starter-and-script-stopped")]
+    [InlineData("starter-stopped")]
+    public void The_keeper_ends_when_its_run_has_ended(string how)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string release = Path.Combine(_dir, "release.txt");
+        var run = WriteLoggedInRun(viewer, string.Join("\n",
+            "$until = (Get-Date).AddSeconds(150)",
+            $"while (-not (Test-Path -LiteralPath '{release}') -and (Get-Date) -lt $until) {{ Start-Sleep -Milliseconds 100 }}",
+            "Complete-StopKeeper"));
+        string ready = Path.Combine(_dir, "ready-life.txt"), scriptPid = Path.Combine(_dir, "script-pid.txt");
+        string starter = Path.Combine(_dir, "starter.ps1");
+        File.WriteAllText(starter, string.Join("\n",
+            "param([string]$PidFile)",
+            $"$child = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '\"{run.Script}\"', '\"{ready}\"'",
+            $"Set-Content -LiteralPath '{scriptPid}' -Value \"$($child.Id)\"",
+            "$child.WaitForExit()"));
+        using var parent = StartLiveScript(starter, Path.Combine(_dir, "unused.txt"));
+        Assert.True(WaitFor(() => File.Exists(ready) || parent.HasExited, 90), "the run did not get as far as its login");
+        int keeper = KeeperPid(run.Folder);
+        _pids.Add(keeper);
+        int child = int.Parse(ReadShared(scriptPid).Trim());
+        _pids.Add(child);
+        using var runScript = Process.GetProcessById(child);
+        _ = runScript.Handle;
+        Assert.True(Running(keeper));
+
+        if (how == "finished") File.WriteAllText(release, "go");
+        if (how is "starter-and-script-stopped" or "starter-stopped") parent.Kill(entireProcessTree: false);
+        if (how is "starter-and-script-stopped" or "script-stopped") runScript.Kill(entireProcessTree: false);
+        if (how == "starter-stopped")
+        {
+            // a fixed window: the run is still going, so its keeper stays
+            Thread.Sleep(TimeSpan.FromSeconds(3));
+            Assert.True(Running(keeper), "the keeper ended while its run was still going");
+            File.WriteAllText(release, "go");
+        }
+
+        Assert.True(runScript.WaitForExit(TimeSpan.FromSeconds(90)), "the run did not end");
+        Assert.True(AllGone(new[] { keeper }, TimeSpan.FromSeconds(90)), "the keeper was still running 90 s after its run had ended");
+    }
+
+    // A clean-up step that never returns must not keep the keeper, or what it started, alive.
+    [Fact]
+    public void A_clean_up_that_hangs_ends_with_the_keeper_at_its_time_limit()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        var run = WriteLoggedInRun(viewer, "Start-Sleep -Seconds 600");
+        string hung = Path.Combine(run.Folder, "hung-pid.txt");
+        WriteServerStandIn(run.Folder, $"Set-Content -LiteralPath '{hung}' -Value \"$PID\"", "Start-Sleep -Seconds 150");
+        using var script = StartLoggedInRun(run, "hung", new Dictionary<string, string?> { ["NV_STOP_KEEPER_LIMIT_SECONDS"] = "30" });
+        int keeper = KeeperPid(run.Folder);
+        _pids.Add(keeper);
+
+        script.Kill(entireProcessTree: false);
+
+        Assert.True(WaitFor(() => ReadShared(hung).Trim().Length > 0, 60), "the server stop was never started");
+        int child = int.Parse(ReadShared(hung).Trim());
+        _pids.Add(child);
+        Assert.True(AllGone(new[] { keeper, child }, TimeSpan.FromSeconds(60)), "the keeper or the step it started was still running past the time limit");
+        Assert.Contains("time limit", ReadShared(Path.Combine(run.Folder, "stop-keeper.log")));
+    }
+
+    // The run can end after a refused start has ended and before it has said so to the keeper. The start's own output still says it.
+    [Theory]
+    [InlineData("[stock-server] REFUSED: the control script started nothing; not stopping it", false)]
+    [InlineData("[stock-server] READY: login address http://login.example.org/", true)]
+    public void A_server_start_that_had_already_ended_is_read_from_its_output(string said, bool stopped)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string output = Path.Combine(_dir, "server-start.out");
+        File.WriteAllText(output, said + "\r\n");
+        var run = WriteLoggedInRun(viewer, string.Join("\n",
+            "$start = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-Command', 'exit 0'",
+            "$start.WaitForExit()",
+            "$stand = Join-Path (Split-Path -Parent $PSCommandPath) 'server-stand-in.ps1'",
+            $"Set-StopKeeperServer -Script $stand -Control 'control-stand-in' -Lane 'lane-stand-in' -StartProcessId $start.Id -StartOutput '{output}'",
+            "Set-Content -LiteralPath \"$PidFile.starting\" -Value 'starting'",
+            "Start-Sleep -Seconds 600"));
+        using var script = StartLoggedInRun(run, "ended-start");
+        Assert.True(WaitFor(() => File.Exists(Path.Combine(_dir, "ready-ended-start.txt.starting")) || script.HasExited, 90), "the run did not get as far as the server start");
+
+        script.Kill(entireProcessTree: false);
+
+        string log = Path.Combine(run.Folder, "stop-keeper.log");
+        Assert.True(WaitFor(() => ReadShared(log).Contains("clean-up finished"), 90), "the clean-up did not finish; its log: " + ReadShared(log));
         Assert.Equal(stopped, File.Exists(run.Stops));
     }
 

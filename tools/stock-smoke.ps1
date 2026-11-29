@@ -203,7 +203,7 @@ function Server([string]$action, [scriptblock]$started = $null) {
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$serverScript`"", "-Action", $action, "-Control", "`"$ServerControl`"",
         "-GridInfoUrl", "`"$GridInfoUrl`"", "-Lane", $lane, "-LogFolder", "`"$Sandbox`"")
     $null = $p.Handle
-    if ($started) { & $started $p.Id }
+    if ($started) { & $started $p.Id $o }
     $p.WaitForExit()
     foreach ($f in @($o, $e)) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue | ForEach-Object { Add-Content -LiteralPath $textLog -Value "$_" -Encoding utf8 } } }
     return $p.ExitCode
@@ -234,7 +234,7 @@ try {
         # the keeper stops only a server this run starts: while the start is going it waits for it, and a refused start (the
         # server is someone else's) is never followed by a stop
         $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
-        $code = Server "start" { param($startId) Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane -StartProcessId $startId }
+        $code = Server "start" { param($startId, $startOutput) Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane -StartProcessId $startId -StartOutput $startOutput }
         if ($code -eq 1) { Set-StopKeeperServer } else { Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane }
         # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
         # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
