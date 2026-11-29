@@ -442,9 +442,8 @@ public class StoppedRunTests : IDisposable
         Assert.True(AllGone([left.Id], TimeSpan.FromSeconds(30)), "the process the dead run left was still running");
         Assert.True(Running(other.Id), "a process that is not the dead run's was ended");
         Assert.Equal("token-of-the-run", Lines(l.Releases));
-        File.Delete(l.Releases);
         RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
-        Assert.Equal("", Lines(l.Releases));   // a record is cleaned up once
+        Assert.Equal("token-of-the-run", Lines(l.Releases));   // a record is cleaned up once: nothing is released again
     }
 
     [Theory]
