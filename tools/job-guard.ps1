@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
 # =====================================================================================
-# job-guard.ps1 - dot-sourced by the entry scripts (test.ps1, s1.ps1, render.ps1, godot.ps1, close-cycles.ps1).
+# job-guard.ps1 - dot-sourced by the entry scripts (test.ps1, s1.ps1, render.ps1, godot.ps1, close-cycles.ps1), by
+# claim-guard.ps1 (so by every script that starts a viewer, the live checks among them) and by live-driver.ps1.
 #
 # Puts the calling script's own process into a Windows job object that ends every process in it when the job's last handle
 # closes, and the handle closes when the script's process ends however it ends: a normal exit, a stop of that one process
@@ -48,6 +49,26 @@ public static class NvJobGuard
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
 
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, int size, IntPtr returned);
+
+    /// <summary>The processes in this process's job other than itself; null when it has not joined one or the list cannot be read.</summary>
+    public static int[] Others()
+    {
+        if (s_job == IntPtr.Zero) return null;
+        const int JobObjectBasicProcessIdList = 3, Room = 4096;
+        int size = 8 + Room * IntPtr.Size;
+        IntPtr buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (!QueryInformationJobObject(s_job, JobObjectBasicProcessIdList, buffer, size, IntPtr.Zero)) return null;
+            int count = Marshal.ReadInt32(buffer, 4), self = System.Diagnostics.Process.GetCurrentProcess().Id;
+            var ids = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < count; i++) { int id = (int)Marshal.ReadIntPtr(buffer, 8 + i * IntPtr.Size).ToInt64(); if (id != self) ids.Add(id); }
+            return ids.ToArray();
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
     static IntPtr s_job;   // held for the life of the process: the handle closing is what ends the job
 
     /// <summary>Joins this process to a new kill-on-close job. Returns null when it did, else why not.</summary>
@@ -71,4 +92,39 @@ public static class NvJobGuard
 if ($env:NV_NO_JOB_GUARD -ne "1") {
     $jobGuardProblem = [NvJobGuard]::Join()
     if ($jobGuardProblem) { Write-Output "job-guard: this script's process tree is not tied to it ($jobGuardProblem)" }
+}
+
+# Waits until every process object in $Processes has ended, ending any that has not; $true when all are gone within $Seconds.
+# The objects are taken while the processes run, so a process id used again later is never touched.
+function Confirm-ProcessesEnded([object[]]$Processes, [int]$Seconds = 30) {
+    $until = (Get-Date).AddSeconds($Seconds)
+    do {
+        $left = @($Processes | Where-Object { $_ -and -not $_.HasExited })
+        if ($left.Count -eq 0) { return $true }
+        foreach ($p in $left) { try { $p.Kill() } catch { } }   # it may have ended between the look and the stop
+        Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $until)
+    [Console]::Out.WriteLine("job-guard: STOP NOT CONFIRMED: still running: " + (($left | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ", "))
+    return $false
+}
+
+# The stop path of a run script: ends every process this script started that still runs (the job's own list, so one whose
+# parent has already ended is found too). $true only when none is left, which is before the script ends and so before
+# whoever started it can release a claim. Console hosts are left out: each ends with its console's last program.
+function Stop-StartedProcesses([int]$Seconds = 30) {
+    $until = (Get-Date).AddSeconds($Seconds)
+    $stopped = @{}
+    do {
+        $ids = [NvJobGuard]::Others()
+        if ($null -eq $ids) { [Console]::Out.WriteLine("job-guard: STOP NOT CONFIRMED: this script's processes are not tied to it"); return $false }
+        $left = @(foreach ($id in $ids) { $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -ne "conhost" -and -not $p.HasExited) { $p } })
+        if ($left.Count -eq 0) {
+            [Console]::Out.WriteLine("job-guard: stop confirmed, nothing this script started is running" + $(if ($stopped.Count) { " (stopped: " + (($stopped.Values | Sort-Object) -join ", ") + ")" } else { "" }))
+            return $true
+        }
+        foreach ($p in $left) { $stopped[$p.Id] = "$($p.ProcessName)($($p.Id))"; try { $p.Kill() } catch { } }
+        Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $until)
+    [Console]::Out.WriteLine("job-guard: STOP NOT CONFIRMED: still running: " + (($left | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ", "))
+    return $false
 }

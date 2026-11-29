@@ -308,6 +308,7 @@ if ($wantParallel) {
     # the exit code a single run over both backends gives: 3 only when no backend rendered a case, 2 for no section, 1 for any failure
     $final = if (@($codes | Where-Object { $_ -ne 3 }).Count -eq 0) { 3 } elseif ($codes -contains 2) { 2 } elseif (@($codes | Where-Object { $_ -notin @(0, 3) }).Count -gt 0) { 1 } else { 0 }
     Invoke-CrashTrim ($final -eq 0 -and $mnoGolden -eq 0)
+    if (-not (Stop-StartedProcesses) -and $final -eq 0) { $final = 1 }
     exit $final
 }
 . (Join-Path $PSScriptRoot "render-serve.ps1")
@@ -354,9 +355,12 @@ function Exit-Render([int]$code) {
     if ($code -eq 0 -and (@($cases | Where-Object Status -eq "NO RESULT").Count -gt 0 -or ($FailOnNoGolden -and @($cases | Where-Object Status -eq "NO GOLDEN").Count -gt 0))) { $code = 1 }
     if (-not $PlanOnly -and @($cases | Where-Object Status -ne "SKIP").Count -eq 0) {
         Write-Output "RENDERED NO CASE: $($cases.Count) case(s) reported, all skipped$(if ($OnlyCases) { " (-OnlyCases '$OnlyCases' matched none of the cases these sections render)" })"
+        [void](Stop-StartedProcesses)
         exit 3
     }
     Invoke-CrashTrim ($code -eq 0 -and @($cases | Where-Object Status -eq "NO GOLDEN").Count -eq 0)
+    # nothing the run started outlives it: ended and confirmed before the run ends, and so before its claim can be released
+    if (-not (Stop-StartedProcesses) -and $code -eq 0) { $code = 1 }
     exit $code
 }
 function Write-JUnit {

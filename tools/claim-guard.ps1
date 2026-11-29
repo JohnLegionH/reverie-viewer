@@ -16,6 +16,10 @@
 # that cannot be verified is not a claim. The token is whatever the wrapper that grants claims puts in CLAIM_TOKEN for the command it runs.
 # =====================================================================================
 
+# Everything a script that starts a viewer goes on to start ends with it, however it is stopped, so nothing outlives the
+# claim the run was made under (job-guard.ps1).
+. (Join-Path $PSScriptRoot "job-guard.ps1")
+
 function Assert-ClaimGranted {
     $checkScript = $env:NV_CLAIM_CHECK_SCRIPT
     if (-not $checkScript) { return }   # guard not configured on this machine

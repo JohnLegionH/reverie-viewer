@@ -108,7 +108,7 @@ Note "viewer started ($Mode) through godot.ps1, pid $($p.Id)"
 $tokDir = Join-Path $local "ReverieViewer\Automation"
 $tf = $null
 for ($i = 0; $i -lt ($StartSeconds * 4) -and -not $tf; $i++) { Start-Sleep -Milliseconds 250; $tf = @(Get-ChildItem -LiteralPath $tokDir -Filter "automation-*.json" -ErrorAction SilentlyContinue) | Select-Object -First 1 }
-if (-not $tf) { Note "no automation token file: stopping"; exit 5 }
+if (-not $tf) { Note "no automation token file: stopping"; [void](Stop-StartedProcesses); exit 5 }
 Start-Sleep -Milliseconds 300
 $j = Get-Content -Raw -LiteralPath $tf.FullName | ConvertFrom-Json
 $port = [int]$j.port; $token = [string]$j.token
@@ -187,7 +187,10 @@ if ($RegionServerLog) {
     viewer_exited = $p.HasExited; heavy_processes_at_start = $heavy.Count; events = $events;
     token_in_log = ((Get-Content -Raw -LiteralPath $log) -match [regex]::Escape($token)) } |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Sandbox "summary.json") -Encoding utf8
+# the viewer and everything else this run started is ended and confirmed gone before the run ends, and so before its claim
+$allEnded = Stop-StartedProcesses
 Write-Output ""
 if ($confirmed) { Write-Output "LIVE LOGIN $LoginNumber DONE - other work may run again" }
 elseif (-not $RegionServerLog) { Write-Output "LIVE LOGIN $LoginNumber ENDED - logout not yet confirmed (no -RegionServerLog): check the region server log before other work runs" }
 else { Write-Output "LIVE LOGIN $LoginNumber ENDED - logout NOT confirmed in the region server log: check before other work runs" }
+if (-not $allEnded) { exit 6 }

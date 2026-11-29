@@ -190,6 +190,94 @@ public class StoppedRunTests : IDisposable
         Assert.False(AllGone(program, TimeSpan.FromSeconds(5)), "the program ended with the script although the guard was off");
     }
 
+    // A stand-in for a live check: it loads the claim guard, as every script that starts a viewer does, and starts a program
+    // through a middle process. With "orphan" the middle process ends at once, so no parent link leads to the program.
+    private string WriteLiveScript(bool orphan, string then)
+    {
+        string path = Path.Combine(_dir, "live-stand-in.ps1");
+        string middle = Path.Combine(_dir, "middle.ps1");
+        File.WriteAllText(middle, string.Join("\n",
+            "param([string]$PidFile)",
+            "$psi = New-Object System.Diagnostics.ProcessStartInfo",
+            "$psi.FileName = (Get-Command powershell.exe).Source",
+            "$psi.Arguments = '-NoProfile -Command Start-Sleep -Seconds 600'",
+            "$psi.UseShellExecute = $false",
+            "$program = [System.Diagnostics.Process]::Start($psi)",
+            "Set-Content -LiteralPath $PidFile -Value \"$PID $($program.Id)\"",
+            orphan ? "exit 0" : "Start-Sleep -Seconds 600"));
+        File.WriteAllText(path, string.Join("\n",
+            "param([string]$PidFile)",
+            $". '{Tool("claim-guard.ps1")}'",
+            "$psi = New-Object System.Diagnostics.ProcessStartInfo",
+            "$psi.FileName = (Get-Command powershell.exe).Source",
+            $"$psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File \"{middle}\" \"' + $PidFile + '\"'",
+            "$psi.UseShellExecute = $false",
+            "$middle = [System.Diagnostics.Process]::Start($psi)",
+            then));
+        return path;
+    }
+
+    private Process StartLiveScript(string script, string pidFile)
+    {
+        var psi = new ProcessStartInfo(WindowsPowerShell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, pidFile }) psi.ArgumentList.Add(a);
+        psi.Environment.Remove("NV_NO_JOB_GUARD");
+        var p = Process.Start(psi)!;
+        _output = p.StandardOutput.ReadToEndAsync();
+        _ = p.StandardError.ReadToEndAsync();
+        _pids.Add(p.Id);
+        return p;
+    }
+
+    [Fact]
+    public void Stopping_only_a_live_check_ends_everything_it_started()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string pidFile = Path.Combine(_dir, "pids.txt");
+        using var script = StartLiveScript(WriteLiveScript(orphan: false, "Start-Sleep -Seconds 600"), pidFile);
+        int[] program = WaitForProgramPids(pidFile);
+
+        script.Kill(entireProcessTree: false);
+
+        Assert.True(AllGone(program, TimeSpan.FromSeconds(60)), "a process the live check started was still running 60 s after the check was stopped");
+    }
+
+    [Fact]
+    public void The_stop_path_ends_a_process_whose_parent_has_ended_and_confirms_it_before_the_script_goes_on()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string pidFile = Path.Combine(_dir, "pids.txt");
+        // after the stop the script itself looks whether the program still runs: what it sees is what is true before any claim is released
+        string then = string.Join("\n",
+            "$middle.WaitForExit()",
+            "$ids = (Get-Content -LiteralPath $PidFile) -split ' '",
+            "$confirmed = Stop-StartedProcesses",
+            "$left = [bool](Get-Process -Id ([int]$ids[1]) -ErrorAction SilentlyContinue)",
+            "Write-Output \"confirmed=$confirmed running=$left\"");
+        using var script = StartLiveScript(WriteLiveScript(orphan: true, then), pidFile);
+        WaitForProgramPids(pidFile);
+
+        Assert.True(script.WaitForExit(TimeSpan.FromSeconds(90)), "the script did not end");
+        Assert.True(_output!.Wait(TimeSpan.FromSeconds(30)), "something the script started still holds its output open");
+        Assert.Contains("confirmed=True running=False", _output.Result);
+    }
+
+    [Theory]
+    [InlineData("render.ps1")]
+    [InlineData("stock-smoke.ps1")]
+    [InlineData("live-check.ps1")]
+    public void The_shared_run_scripts_stop_and_confirm_what_they_started(string name)
+    {
+        Assert.Matches(@"Stop-StartedProcesses\b", File.ReadAllText(Tool(name)));
+    }
+
+    [Fact]
+    public void The_live_driver_confirms_that_the_viewer_it_stopped_is_gone()
+    {
+        string driver = File.ReadAllText(Tool("live-driver.ps1"));
+        Assert.Matches(@"Confirm-ProcessesEnded\b", driver[driver.IndexOf("function Stop-LiveViewer", StringComparison.Ordinal)..]);
+    }
+
     [Fact]
     public void No_script_under_tools_takes_a_claim()
     {

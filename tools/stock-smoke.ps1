@@ -391,6 +391,8 @@ finally {
         Record "7" "server stopped" $pass7 "stop exit $stopCode, status exit $statusCode (1 means down)"
     } else { $pass7 = $false; Record "7" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
     $allPass = $allPass -and $pass7
+    # after the viewers and the server were asked to stop: whatever else this run started is ended and confirmed gone
+    if (-not (Stop-StartedProcesses)) { $allPass = $false }
     $ranSteps = @($report.steps | ForEach-Object { $_.step })
     foreach ($n in @("1", "2", "3", "4a", "4b", "5", "6", "7")) { if ($ranSteps -notcontains $n) { $report.steps += [ordered]@{ step = $n; name = "not run"; pass = $false; detail = "the run ended before this step" }; $allPass = $false } }
     $report.finished_utc = (Get-Date).ToUniversalTime().ToString("o")
