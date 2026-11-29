@@ -73,6 +73,8 @@ $script:ServeDeny = @(
     @("--tr-crash", "crashes the process on purpose"),
     @("--tr-vsync", "a pacing control"),
     @("--tr-pacing-guard", "a measuring run"),
+    @("--tr-hover-message", "read from the process's own command line, so a served case would be drawn without it"),
+    @("--tr-ui-small-window", "read from the process's own command line, so a served case would be drawn without it"),
     @("--tr-avatars=rigged", "its pictures differ by a few hundred pixels in a process that has run other cases (measured; the cause is not found), and match the golden exactly in a process of their own"),
     @("--tr-avatars=riggedblend", "the same: pictures differ in a process that has run other cases"),
     @("--tr-avatars=shapelook", "the same: the picture differs in a process that has run other cases")

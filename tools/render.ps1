@@ -759,6 +759,27 @@ function Invoke-UiSceneCases {
             $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
             Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
         }
+        # the hover height window with a typed word's message (--tr-hover-message), at 100, 150 and 200 %: the usual picture, and
+        # the same layout with the window kept at the smallest supported size (--tr-ui-small-window)
+        foreach ($sc in @("hover", "hover-150", "hover-200")) {
+            if ($UiSceneOnly -and $sc -ne $UiSceneOnly) { continue }
+            foreach ($size in @("", "-small")) {
+                $name = "ui_${sc}-message${size}_classic_$be"
+                $golden = Join-Path $repo "fixtures\ui\golden-ui-$sc-message$size-classic-$be.png"
+                $drawn = "--tr-ui=$sc --tr-theme=classic --tr-hover-message$(if ($size) { " --tr-ui-small-window" })"
+                if (-not (Test-Path -LiteralPath $golden)) {
+                    $r = Invoke-Render $be "proposal-ui-$sc-message$size-classic-$be" $drawn
+                    if ($Propose -and $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be) {
+                        Copy-Item -LiteralPath (Join-Path $out "proposal-ui-$sc-message$size-classic-$be.png") -Destination (Get-ProposalTarget $golden)
+                        Add-Case $name "NO GOLDEN" "no golden: PROPOSED $(Get-ProposalTarget $golden) (not installed; approve it after viewing, then install it)" $r.Seconds
+                    } else { Add-Case $name (Get-NoGoldenStatus $r $be) "no committed golden $golden (render exit $($r.Exit): $(if ($r.Json) { $r.Json.failures -join ' | ' }))" $r.Seconds }
+                    continue
+                }
+                $r = Invoke-Render $be "ui-$sc-message$size-classic-$be" "`"--tr-golden=$golden`" $drawn"
+                $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
+                Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+            }
+        }
         $golden = Join-Path $repo "fixtures\ui\golden-ui-appearance-shape-classic-$be.png"
         if (Test-Path -LiteralPath $golden) {
             # the Appearance window's shape panel drawn with the accent and the text colour replaced: the diff MUST fail (the window uses the theme's tokens)
