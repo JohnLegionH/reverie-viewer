@@ -196,7 +196,8 @@ public sealed class PackTests : IDisposable
         Assert.NotNull(Store().Find("video"));
     }
 
-    /// <summary>The other test classes run beside this one in the same process and can keep the server from answering for seconds.</summary>
+    /// <summary>The server answers on the test process's thread pool, which this class shares with the test classes that run beside
+    /// it; while they hold its threads, a reply can wait for seconds.</summary>
     [Fact]
     public async Task A_reply_that_comes_late_does_not_fail_a_test_that_is_not_about_the_idle_limit()
     {
