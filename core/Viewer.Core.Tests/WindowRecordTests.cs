@@ -87,6 +87,39 @@ public sealed class WindowRecordTests
     }
 
     [Fact]
+    public void A_stop_file_left_from_an_earlier_run_is_refused_and_it_says_it_is_not_recording()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string stale = Path.Combine(TestTemp.NewFolder("window-record-stale"), "stop");
+        File.WriteAllText(stale, "left over");
+        var r = Run("-PathPrefix", TestTemp.NewFolder("window-record-stale-prefix"), "-StopFile", stale, "-Samples", "3", "-Seconds", "30", "-IntervalMs", "100");
+        Assert.Equal(2, r.Code);
+        Assert.Contains("NOT RECORDING", r.Output);
+        Assert.Contains("stop file", r.Output);
+        Assert.Equal("", r.Tsv);                 // an earlier recording at -Out would not be overwritten
+        Assert.True(File.Exists(stale));         // the recorder removes nothing
+    }
+
+    [Fact]
+    public void It_says_when_it_starts_recording()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string stop = Path.Combine(TestTemp.NewFolder("window-record-says"), "stop");
+        var r = Run("-PathPrefix", TestTemp.NewFolder("window-record-says-prefix"), "-StopFile", stop, "-Samples", "1", "-Seconds", "30");
+        Assert.Equal(0, r.Code);
+        Assert.Contains("window-record: RECORDING", r.Output);
+    }
+
+    [Fact]
+    public void A_recording_with_no_sample_does_not_pass()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var (code, output) = Replay(Recording());
+        Assert.Equal(2, code);
+        Assert.Contains("NOT RECORDING", output);
+    }
+
+    [Fact]
     public void It_starts_no_program_and_opens_no_window()
     {
         string script = File.ReadAllText(ScriptPath);
