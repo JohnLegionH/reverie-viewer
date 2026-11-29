@@ -20,7 +20,7 @@ public sealed class StockSmokeScriptTests
     private static string Script => Path.Combine(TestPaths.RepoRoot, "tools", "stock-smoke.ps1");
     private static readonly string[] SettingNames =
         ["NV_TEST_ACCOUNTS", "NV_STOCK_ACCOUNT_A", "NV_STOCK_ACCOUNT_B", "NV_STOCK_REGION", "NV_STOCK_GRID_INFO_URL", "NV_STOCK_SERVER_CONTROL",
-         "NV_CLAIM_WRAPPER", "NV_CLAIM_LANE", "NV_CLAIM_ORDER", "NV_STOCK_SMOKE_CLAIMED", "CLAIM_TOKEN", "NV_CLAIM_CHECK_SCRIPT", "NV_CLAIM_KINDS", "NV_AVATAR_POOL", "NV_PROTECTED_ACCOUNTS"];
+         "NV_CLAIM_WRAPPER", "NV_CLAIM_LANE", "NV_CLAIM_ORDER", "NV_STOCK_SMOKE_CLAIMED", "CLAIM_TOKEN", "NV_CLAIM_CHECK_SCRIPT", "NV_CLAIM_KINDS", "NV_AVATAR_POOL", "NV_PROTECTED_ACCOUNTS", "CLAIM_HOLD_FILES"];
 
     private sealed record Setup(string Root, string Sandbox, string Accounts, string Exe, string Control, string GridInfo);
 
@@ -207,6 +207,80 @@ public sealed class StockSmokeScriptTests
         Assert.Equal(0, r.ExitCode);
         Assert.Contains("claims accepted", r.Output);
         Assert.False(Directory.Exists(s.Sandbox), "the check starts nothing and writes no evidence folder");
+    }
+
+    // The smoke run itself, as far as its server start takes it, against a stand-in control script that records what it is asked.
+    // No claim wrapper and no guard; the viewer program is an empty file, so no viewer ever runs.
+    private (int Exit, string Output, string[] Calls) RunServerStart(int startExit)
+    {
+        var s = NewSetup();
+        string calls = Path.Combine(s.Root, "calls.txt");
+        File.WriteAllText(s.Control, string.Join("\n",
+            "#!/usr/bin/env bash",
+            "printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/calls.txt\"",
+            "case \"$1\" in",
+            $"  start) exit {startExit} ;;",
+            "  status) exit 1 ;;",
+            "  *) exit 0 ;;",
+            "esac", ""));
+        // aliases of this test's own: a stop keeper holds its accounts, so two tests must not share one
+        string tag = Guid.NewGuid().ToString("N")[..8];
+        var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Script, "-Sandbox", s.Sandbox,
+            "-Credentials", s.Accounts, "-Exe", s.Exe, "-GridInfoUrl", s.GridInfo, "-ServerControl", s.Control,
+            "-Region", "Example Region", "-AccountA", "alpha" + tag, "-AccountB", "beta" + tag, "-StartSeconds", "3", "-ViewerProcessName", NoViewerName() };
+        var environment = SettingNames.ToDictionary(n => n, _ => (string?)null);
+        environment["NV_STOCK_SETTINGS"] = Path.Combine(s.Root, "no-such-settings.env");
+        environment["NV_NO_JOB_GUARD"] = null;
+        var r = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(3), environment);
+        _out.WriteLine($"exit {r.ExitCode}\n{r.Output}");
+        WaitForTheKeeper(s.Sandbox);   // it acts after the run has ended, and it must ask nothing more of the server
+        return (r.ExitCode, r.Output, File.Exists(calls) ? File.ReadAllLines(calls) : []);
+    }
+
+    private static void WaitForTheKeeper(string sandbox)
+    {
+        string ready = Assert.Single(Directory.GetFiles(sandbox, "stop-keeper-*.json.ready"));
+        int pid = int.Parse(File.ReadAllText(ready).Trim());
+        try
+        {
+            using var keeper = System.Diagnostics.Process.GetProcessById(pid);
+            Assert.True(keeper.WaitForExit(TimeSpan.FromSeconds(90)), "the stop keeper was still running 90 s after the run had ended");
+        }
+        catch (ArgumentException) { }   // it has ended already
+    }
+
+    [Fact]
+    public void A_server_start_that_is_refused_fails_the_run_and_the_server_is_left_alone()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var r = RunServerStart(startExit: 1);
+        Assert.Equal(1, r.Exit);
+        Assert.Contains("STEP 1 server: FAIL  start exit 1", r.Output);
+        Assert.Contains("so it was left alone", r.Output);
+        Assert.Equal(new[] { "start viewer" }, r.Calls);
+    }
+
+    [Fact]
+    public void A_server_start_that_fails_is_stopped_again_and_confirmed_down()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var r = RunServerStart(startExit: 5);
+        Assert.Equal(1, r.Exit);
+        Assert.Contains("STEP 1 server: FAIL  start exit 2", r.Output);
+        Assert.Contains("STEP 7 server stopped: PASS", r.Output);
+        // stopped by the server script itself, then again by the run's own way out
+        Assert.Equal(new[] { "start viewer", "stop", "stop", "status" }, r.Calls);
+    }
+
+    [Fact]
+    public void A_server_that_starts_passes_step_one_and_is_stopped_on_the_way_out()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var r = RunServerStart(startExit: 0);
+        Assert.Equal(1, r.Exit);   // no viewer can start, so the run as a whole fails
+        Assert.Contains("STEP 1 server: PASS  start exit 0; login address answered True", r.Output);
+        Assert.Contains("STEP 7 server stopped: PASS", r.Output);
+        Assert.Equal(new[] { "start viewer", "stop", "status" }, r.Calls);
     }
 
     /// <summary>A program name no process on the machine carries, for the script's check that no viewer that can log in is running:
