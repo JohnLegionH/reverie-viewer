@@ -443,8 +443,6 @@ public static class NvZOrder
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromRect(ref Rect r, uint flags);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
-    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int command);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct ProcEntry { public uint Size, Usage, Pid; public IntPtr Heap; public uint Module, Threads, Parent; public int Base; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Exe; }
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
@@ -468,21 +466,9 @@ public static class NvZOrder
         return ids.ToArray();
     }
     private const uint SwpNoSize = 1, SwpNoMove = 2, SwpNoActivate = 0x10, SwpNoOwnerZOrder = 0x200;
-    private const int GwlExStyle = -20, WsExLayered = 0x00080000, WsExNoActivate = 0x08000000, SwShowNoActivate = 4;
-    private const uint LwaAlpha = 2;
-    /// <summary>Brings a minimised window back at (x, y), off every monitor, never seen and never activated: transparent while the system
-    /// restores it (it puts it back where it was first placed, partly on a monitor; a placement off every monitor it moves back onto one),
-    /// moved off, then opaque again. WS_EX_NOACTIVATE stays on it, so the system never makes it the active window, whatever window the
-    /// person closes or minimises.</summary>
-    public static void RestoreOff(IntPtr h, int x, int y)
-    {
-        int ex = GetWindowLong(h, GwlExStyle);
-        SetWindowLong(h, GwlExStyle, ex | WsExLayered | WsExNoActivate);
-        SetLayeredWindowAttributes(h, 0, 0, LwaAlpha);
-        ShowWindow(h, SwShowNoActivate);
-        SetWindowPos(h, (IntPtr)1, x, y, 0, 0, SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
-        SetWindowLong(h, GwlExStyle, (ex | WsExNoActivate) & ~WsExLayered);
-    }
+    private const int GwlExStyle = -20, WsExNoActivate = 0x08000000;
+    /// <summary>Brings a minimised window back off every monitor (NvTools.OffScreenRestore, tools\TestWindowPlacement.cs).</summary>
+    public static Action<IntPtr, int, int> RestoreOff;
     /// <summary>Keeps every visible top-level window of the given processes off every monitor and never active: a window that meets a
     /// monitor is moved to (x, y), at the bottom of the stacking order and without activating it; a minimised one is brought back there
     /// (RestoreOff) when <paramref name="restoreMinimised"/>, else left minimised; each is marked WS_EX_NOACTIVATE. Returns how many
@@ -537,6 +523,7 @@ public static class NvZOrder
     }
 }
 "@
+    [NvZOrder]::RestoreOff = [Delegate]::CreateDelegate([Action[IntPtr, int, int]], [NvTools.OffScreenRestore].GetMethod("Restore"))
 }
 $deadline = $started.AddSeconds($TimeoutSeconds)
 $overdueCase = $null

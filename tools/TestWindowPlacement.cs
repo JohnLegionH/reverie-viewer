@@ -16,6 +16,7 @@
 // stacking order (tools\godot.ps1 and host\Viewer.Godot\TestWindow.cs do that; this file only decides where and how big).
 
 using System;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace NvTools
@@ -212,6 +213,66 @@ namespace NvTools
         {
             PixelRect origin = Origin(screens);
             return "--resolution " + window.Width + "x" + window.Height + " --position " + (window.X - origin.X) + "," + (window.Y - origin.Y);
+        }
+    }
+
+    /// <summary>
+    /// Brings a minimised window back off every monitor, never activated (tools\godot.ps1; the unit tests call it on a window of their own).
+    /// </summary>
+    public static class OffScreenRestore
+    {
+        private const uint SwpNoSize = 1, SwpNoActivate = 0x10, SwpFrameChanged = 0x20, SwpNoOwnerZOrder = 0x200;
+        private const int GwlExStyle = -20, WsExLayered = 0x00080000, WsExNoActivate = 0x08000000, WsExToolWindow = 0x00000080, SwShowNoActivate = 4;
+        private const uint LwaAlpha = 2;
+
+        [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] private struct Placement { public int Length, Flags, ShowCommand; public Point MinPosition, MaxPosition; public Rect Normal; }
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr h, ref Placement p);
+        [DllImport("user32.dll")] private static extern bool SetWindowPlacement(IntPtr h, ref Placement p);
+
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
+        [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int command);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        /// <summary>
+        /// Brings a minimised window back at (x, y), never activated and never on a monitor on the way. A plain restore puts the window
+        /// where it was before, which the engine keeps partly on a monitor, so it was there until a later move. The restore and its new
+        /// place are therefore one call (SetWindowPlacement). For an ordinary window Windows moves a placement that is off every monitor
+        /// back onto one; for a tool window it keeps it, so the window is a tool window for that one call. It is also transparent while
+        /// it comes back.
+        /// </summary>
+        public static void Restore(IntPtr h, int x, int y)
+        {
+            int ex = GetWindowLong(h, GwlExStyle);
+            int coming = ex | WsExLayered | WsExNoActivate;
+            SetWindowLong(h, GwlExStyle, coming);
+            SetLayeredWindowAttributes(h, 0, 0, LwaAlpha);
+            var placement = new Placement();
+            placement.Length = Marshal.SizeOf(typeof(Placement));
+            if (IsIconic(h) && GetWindowPlacement(h, ref placement))
+            {
+                Rect was = placement.Normal;
+                placement.Normal.Left = x;
+                placement.Normal.Top = y;
+                placement.Normal.Right = x + (was.Right - was.Left);
+                placement.Normal.Bottom = y + (was.Bottom - was.Top);
+                placement.ShowCommand = SwShowNoActivate;
+                placement.Flags = 0;
+                SetWindowLong(h, GwlExStyle, coming | WsExToolWindow);
+                SetWindowPlacement(h, ref placement);
+                SetWindowLong(h, GwlExStyle, coming);
+            }
+            else
+            {
+                ShowWindow(h, SwShowNoActivate);
+            }
+            SetWindowLong(h, GwlExStyle, (ex | WsExNoActivate) & ~WsExLayered);
+            // SwpFrameChanged: the frame is measured again with the window's own style, so the client area has its own size again
+            SetWindowPos(h, (IntPtr)1, x, y, 0, 0, SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpFrameChanged);
         }
     }
 
