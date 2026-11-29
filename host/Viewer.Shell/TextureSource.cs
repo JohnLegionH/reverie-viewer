@@ -35,6 +35,10 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
     private readonly ConcurrentQueue<(Guid, int, bool)> _forgotten = new();
     private readonly ConcurrentQueue<Guid> _arrived = new();
     private readonly CancellationTokenSource _life = new();
+    // Prepare calls running now, and whether Dispose has closed the door on new ones (both under _prepareGate)
+    private readonly object _prepareGate = new();
+    private int _preparing;
+    private bool _closed;
     private int _pending, _prefixDecodes, _moreFetches;
     private long _decodes, _decodeAllocated;
     private readonly ConcurrentDictionary<Guid, (long Asked, long FirstImage)> _firstImage = new();
@@ -107,6 +111,10 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
     /// IDisposable) when the level is released. A throw leaves the level without it (the host then prepares it itself).</summary>
     public Func<DecodedTexture, object?>? Prepare { get; set; }
 
+    /// <summary>How long <see cref="Dispose"/> waits for a <see cref="Prepare"/> already running (an engine image takes
+    /// milliseconds; the limit only keeps a stuck one from holding the quit).</summary>
+    internal TimeSpan PrepareWait { get; set; } = TimeSpan.FromSeconds(2);
+
     /// <summary>The full-resolution image (sculpt maps, terrain layers): level 0, no mipmaps.</summary>
     public MeshAvailability TryGet(Guid id, out DecodedTexture? texture) => Get((id, 0, false), out texture);
 
@@ -167,11 +175,11 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
                     _refusals.AddOrUpdate(why, 1, (_, n) => n + 1);
                 if (result.Item1 is not null && _firstImage.TryGetValue(key.Id, out var fi) && fi.FirstImage == 0)
                     _firstImage.TryUpdate(key.Id, (fi.Asked, System.Diagnostics.Stopwatch.GetTimestamp()), fi);
-                if (key.Mips && result.Item1 is { } decoded && prepare is not null)
+                if (key.Mips && result.Item1 is { } decoded && prepare is not null && EnterPrepare())
                 {
                     var alloc = AllocationMeter.Shared.Begin(AllocKind.TexturePrepare);   // (measurement only)
                     try { made = prepare(decoded); } catch (Exception) { made = null; }
-                    finally { alloc.End(); }
+                    finally { alloc.End(); LeavePrepare(); }
                     if (made is not null)
                     {
                         // the engine image holds its own copy now, so the level keeps its size, level
@@ -315,8 +323,46 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
         }
     }
 
+    /// <summary>A decode thread may call <see cref="Prepare"/> only while this source is open. The host's Prepare makes
+    /// engine objects, and the engine's shutdown follows the viewer's cleanup at once: in Godot 4.7.2 Main::cleanup
+    /// (main/main.cpp) runs ScriptServer::finish_languages, whose CSharpLanguage::finalize (modules/mono/csharp_script.cpp)
+    /// releases and clears every instance binding without the lock a new object's binding is made under. An image made
+    /// from a decode thread at that moment ends the process with an access violation.</summary>
+    private bool EnterPrepare()
+    {
+        lock (_prepareGate)
+        {
+            if (_closed) return false;
+            _preparing++;
+            return true;
+        }
+    }
+
+    private void LeavePrepare()
+    {
+        lock (_prepareGate)
+            if (--_preparing == 0) Monitor.PulseAll(_prepareGate);
+    }
+
+    /// <summary>Stops the decodes and frees what they made. Once it returns no <see cref="Prepare"/> is running or will
+    /// start (it waits up to <see cref="PrepareWait"/> for one already running; past that it is logged), so the host
+    /// can let the engine shut down.</summary>
     public void Dispose()
     {
+        int still;
+        lock (_prepareGate)
+        {
+            _closed = true;
+            var until = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(PrepareWait.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+            while (_preparing > 0)
+            {
+                long left = until - System.Diagnostics.Stopwatch.GetTimestamp();
+                if (left <= 0) break;
+                Monitor.Wait(_prepareGate, TimeSpan.FromSeconds((double)left / System.Diagnostics.Stopwatch.Frequency));
+            }
+            still = _preparing;
+        }
+        if (still > 0) Log?.Warn("texture.prepare-still-running", CoreLog.F("count", still), CoreLog.F("waited-ms", PrepareWait.TotalMilliseconds));
         _life.Cancel();
         foreach (var r in _done.Values) (r.Prepared as IDisposable)?.Dispose();
         _done.Clear();
