@@ -2,6 +2,12 @@
   "version": 2,
   "dependencies": {
     "net10.0": {
+      "GodotSharp": {
+        "type": "Direct",
+        "requested": "[4.7.2, 4.7.2]",
+        "resolved": "4.7.2",
+        "contentHash": "EPvfayB7b7MrBNdASvy86jRS5AbM9dprkVivcRD80g+ngn2M8KAIrBQH4NhyQL+pwxni0xVnuqhD9AFpZeNQpw=="
+      },
       "JoltPhysics.Native": {
         "type": "Direct",
         "requested": "[1.0.4, 1.0.4]",

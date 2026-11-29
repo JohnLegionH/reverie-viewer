@@ -387,7 +387,8 @@ public class TestWindowPlacementTests
         Assert.Contains("SetLayeredWindowAttributes", code);
         Assert.Contains("RestoreOffScreen(", code);
         Assert.Contains("SwShowMinNoActivate = 7", code);   // a stray no-focus setting on a start that opened minimised: shown minimised, not activated
-        Assert.DoesNotContain("SetWindowPlacement", code);
+        // restore and new place in one call, made while the window is a tool window: an ordinary window's off-screen placement is moved back onto a monitor
+        Assert.Matches(@"SetWindowLong\(h, GwlExStyle, coming \| WsExToolWindow\);\s*SetWindowPlacement\(h, ref placement\);\s*SetWindowLong\(h, GwlExStyle, coming\);", code);
     }
 
     [Fact]

@@ -8,8 +8,8 @@ using Xunit;
 namespace Viewer.Core.Tests;
 
 /// <summary>
-/// The launcher's restore of a minimised test window (tools\TestWindowPlacement.cs, OffScreenRestore) on a window of this
-/// test's own, which records every position it takes while it is not minimised. The window cannot be activated; it is
+/// The launcher's restore of a minimised test window (tools\TestWindowPlacement.cs, OffScreenRestore) and the viewer's own
+/// (host\Viewer.Godot\TestWindow.cs, RestoreOffScreen), each on a window of this test's own, which records every position it takes while it is not minimised. The window cannot be activated; it is
 /// opened minimised and only ever shown without activation. A Windows facility: the tests return at once elsewhere.
 /// </summary>
 public sealed class OffScreenRestoreTests
@@ -43,7 +43,7 @@ public sealed class OffScreenRestoreTests
 
     private static string Text(Rect r) => $"{r.L},{r.T},{r.R},{r.B}";
 
-    private static Outcome RestoreAWindowOfOurOwn()
+    private static Outcome RestoreAWindowOfOurOwn(Action<IntPtr, int, int> restore)
     {
         var onMonitor = new List<string>();
         bool watching = false;
@@ -71,7 +71,7 @@ public sealed class OffScreenRestoreTests
             // beyond the right edge of all the monitors together
             int offX = GetSystemMetrics(76) + GetSystemMetrics(78) + 256;
             watching = true;
-            OffScreenRestore.Restore(window, offX, 0);
+            restore(window, offX, 0);
             watching = false;
             GetWindowRect(window, out var final);
             GetClientRect(window, out var clientAfter);
@@ -89,7 +89,7 @@ public sealed class OffScreenRestoreTests
     public void A_minimised_window_is_never_on_a_monitor_while_it_is_brought_back()
     {
         if (!OperatingSystem.IsWindows()) return;
-        var o = RestoreAWindowOfOurOwn();
+        var o = RestoreAWindowOfOurOwn(OffScreenRestore.Restore);
         Assert.Empty(o.OnMonitor);
     }
 
@@ -97,7 +97,27 @@ public sealed class OffScreenRestoreTests
     public void The_window_ends_restored_at_its_place_with_its_size_and_style()
     {
         if (!OperatingSystem.IsWindows()) return;
-        var o = RestoreAWindowOfOurOwn();
+        var o = RestoreAWindowOfOurOwn(OffScreenRestore.Restore);
+        AssertEndsInPlace(o);
+    }
+
+    [Fact]
+    public void The_viewers_restore_never_has_a_minimised_window_on_a_monitor()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var o = RestoreAWindowOfOurOwn(global::Viewer.Godot.TestWindow.RestoreOffScreen);
+        Assert.Empty(o.OnMonitor);
+    }
+
+    [Fact]
+    public void The_viewers_restore_ends_at_its_place_with_the_windows_size_and_style()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        AssertEndsInPlace(RestoreAWindowOfOurOwn(global::Viewer.Godot.TestWindow.RestoreOffScreen));
+    }
+
+    private static void AssertEndsInPlace(Outcome o)
+    {
         Assert.False(o.Minimised);
         Assert.Equal(Text(new Rect { L = o.OffX, T = 0, R = o.OffX + Width, B = Height }), Text(o.Final));
         Assert.Equal(Text(o.ClientBefore), Text(o.ClientAfter));

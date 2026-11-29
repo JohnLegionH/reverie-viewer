@@ -122,26 +122,62 @@ public static class TestWindow
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint key, byte alpha, uint flags);
 
-    private const int GwlExStyle = -20, WsExLayered = 0x00080000, WsExNoActivate = 0x08000000;
-    private const uint LwaAlpha = 2;
+    private const int GwlExStyle = -20, WsExLayered = 0x00080000, WsExNoActivate = 0x08000000, WsExToolWindow = 0x00000080;
+    private const uint LwaAlpha = 2, SwpFrameChanged = 0x0020;
+
+    [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct NativePlacement { public int Length, Flags, ShowCommand; public NativePoint MinPosition, MaxPosition; public NativeRect Normal; }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowPlacement(IntPtr hWnd, ref NativePlacement placement);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPlacement(IntPtr hWnd, ref NativePlacement placement);
 
     /// <summary>
-    /// Brings a minimised main window back at <paramref name="at"/> (desktop pixels, off every monitor) without it ever being seen or
-    /// activated: the system restores a window to where it was first placed, which the engine keeps partly on a monitor, so the window is
-    /// transparent while it comes back, is moved off, and is opaque again. It stays at the bottom of the stacking order and is never made
-    /// the active window (WS_EX_NOACTIVATE).
+    /// Brings a minimised main window back at <paramref name="at"/> (desktop pixels, off every monitor) without it being on a monitor on
+    /// the way, and without activating it.
     /// </summary>
     public static void RestoreOffScreen(Vector2I at)
     {
-        if (MainHandle() is var h && h != IntPtr.Zero)
+        if (MainHandle() is var h && h != IntPtr.Zero) RestoreOffScreen(h, at.X, at.Y);
+    }
+
+    /// <summary>
+    /// The restore of <see cref="RestoreOffScreen(Vector2I)"/> on the window <paramref name="h"/>. A plain restore puts a window where it
+    /// was before, which the engine keeps partly on a monitor, so it is there until a later move. The restore and its new place are
+    /// therefore one call (SetWindowPlacement), as in the launcher's restore (tools\TestWindowPlacement.cs). For an ordinary window
+    /// Windows moves a placement that is off every monitor back onto one; for a tool window it keeps it, so the window is a tool window
+    /// for that one call. It is also transparent while it comes back. It stays at the bottom of the stacking order and is never made the
+    /// active window (WS_EX_NOACTIVATE).
+    /// </summary>
+    public static void RestoreOffScreen(IntPtr h, int x, int y)
+    {
+        int ex = GetWindowLong(h, GwlExStyle);
+        int coming = ex | WsExLayered | WsExNoActivate;
+        SetWindowLong(h, GwlExStyle, coming);
+        SetLayeredWindowAttributes(h, 0, 0, LwaAlpha);
+        var placement = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
+        if (IsIconic(h) && GetWindowPlacement(h, ref placement))
         {
-            int ex = GetWindowLong(h, GwlExStyle);
-            SetWindowLong(h, GwlExStyle, ex | WsExLayered | WsExNoActivate);
-            SetLayeredWindowAttributes(h, 0, 0, LwaAlpha);
-            ShowWindow(h, SwMostRecentNoActivate);
-            SetWindowPos(h, HwndBottom, at.X, at.Y, 0, 0, SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
-            SetWindowLong(h, GwlExStyle, (ex | WsExNoActivate) & ~WsExLayered);
+            var was = placement.Normal;
+            placement.Normal = new NativeRect { Left = x, Top = y, Right = x + (was.Right - was.Left), Bottom = y + (was.Bottom - was.Top) };
+            placement.ShowCommand = SwMostRecentNoActivate;
+            placement.Flags = 0;
+            SetWindowLong(h, GwlExStyle, coming | WsExToolWindow);
+            SetWindowPlacement(h, ref placement);
+            SetWindowLong(h, GwlExStyle, coming);
         }
+        else
+        {
+            ShowWindow(h, SwMostRecentNoActivate);
+        }
+        SetWindowLong(h, GwlExStyle, (ex | WsExNoActivate) & ~WsExLayered);
+        // SwpFrameChanged: the frame is measured again with the window's own style, so the client area has its own size again
+        SetWindowPos(h, HwndBottom, x, y, 0, 0, SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder | SwpFrameChanged);
     }
 
     /// <summary>Sets the no-activate window style again if something rewrote the window's style without it.</summary>
