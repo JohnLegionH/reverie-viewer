@@ -80,6 +80,7 @@ $Region = Resolve-StockSetting $Region "NV_STOCK_REGION" $loaded
 $GridInfoUrl = Resolve-StockSetting $GridInfoUrl "NV_STOCK_GRID_INFO_URL" $loaded
 $ServerControl = Resolve-StockSetting $ServerControl "NV_STOCK_SERVER_CONTROL" $loaded
 Set-StockOptionalEnvironment $loaded
+. (Join-Path $PSScriptRoot "run-cleanup.ps1")
 $problems = New-Object System.Collections.Generic.List[string]
 if (-not [System.IO.Path]::IsPathRooted($Sandbox)) { $problems.Add("-Sandbox must be an absolute path") }
 elseif (Test-Path -LiteralPath $Sandbox) { $problems.Add("-Sandbox exists (a fresh evidence folder is required): $Sandbox") }
@@ -99,6 +100,11 @@ if ($problems.Count -gt 0) {
     exit 3
 }
 Write-Output ("preconditions ok: region {0}, accounts {1} and {2}" -f $Region, $AccountA, $AccountB)
+
+# a dead earlier run may still hold the claims this run is about to ask for: it is cleaned up first
+if (-not $DryRun -and -not $CheckClaimsOnly -and -not $env:NV_STOCK_SMOKE_CLAIMED) {
+    Invoke-RunCleanup -Kind "stock-smoke"
+}
 
 # ---------------- the lane claims: run this script again under them ----------------
 if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_STOCK_SMOKE_CLAIMED) {
@@ -130,8 +136,8 @@ if ($DryRun) { Write-Output "dry run: nothing started, nothing logged in"; exit 
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted   # no viewer or engine process without a granted lane claim (claim-guard.ps1)
 if ($CheckClaimsOnly) { Write-Output "claims accepted: nothing started"; exit 0 }
-# an earlier run that was stopped part way may still be logging these accounts out
-Wait-StopKeeper -Accounts $AccountA, $AccountB
+# what a dead earlier run left is cleaned up before anything is started
+Invoke-RunCleanup -Kind "stock-smoke"
 $viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like $ViewerProcessName -and $_.CommandLine -match "--automation" })
 if ($viewers.Count -gt 0) { Write-Output "BLOCKED: a viewer that can log in is already running ($($viewers.Count)): one account in one session at a time"; exit 3 }
 
@@ -173,7 +179,6 @@ function Start-Viewer([string]$label) {
     $local = Join-Path $Sandbox "localappdata-$label"
     $appdata = Join-Path $Sandbox "appdata-$label"
     New-Item -ItemType Directory -Force -Path $appdata | Out-Null
-    Add-StopKeeperViewer $local
     $vlog = Join-Path $Sandbox "viewer-$label.log"
     $vp = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
         "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "1500", "-HangSnapshotSeconds", "0",
@@ -203,8 +208,9 @@ function Server([string]$action, [scriptblock]$started = $null) {
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$serverScript`"", "-Action", $action, "-Control", "`"$ServerControl`"",
         "-GridInfoUrl", "`"$GridInfoUrl`"", "-Lane", $lane, "-LogFolder", "`"$Sandbox`"")
     $null = $p.Handle
-    if ($started) { & $started $p.Id $o }
+    if ($started) { while (-not $p.WaitForExit(500)) { & $started } }
     $p.WaitForExit()
+    if ($started) { & $started }
     foreach ($f in @($o, $e)) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue | ForEach-Object { Add-Content -LiteralPath $textLog -Value "$_" -Encoding utf8 } } }
     return $p.ExitCode
 }
@@ -226,16 +232,22 @@ function Step([string]$n, [string]$name, [scriptblock]$body) {
     if (-not $r.pass) { $script:allPass = $false }
 }
 
+$record = New-RunRecord -Kind "stock-smoke" -Accounts $AccountA, $AccountB -Sandbox $Sandbox
 try {
-    # a stop of this run from here on still logs both accounts out and shuts the server down (stop-keeper.ps1)
-    Start-StopKeeper -Folder $Sandbox -Accounts $AccountA, $AccountB
     # 1 the server
     Step "1" "server" {
-        # the keeper stops only a server this run starts: while the start is going it waits for it, and a refused start (the
-        # server is someone else's) is never followed by a stop
+        # the record names the server before it is started, and the claim its control script takes for it as soon as that appears
+        # (one that was already held before the start is someone else's); a refused start takes the server out of the record
         $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
-        $code = Server "start" { param($startId, $startOutput) Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane -StartProcessId $startId -StartOutput $startOutput }
-        if ($code -eq 1) { Set-StopKeeperServer } else { Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane }
+        $script:claimsBefore = @(if ($env:NV_STOCK_SERVER_CLAIM) { Get-RunClaims @($env:NV_STOCK_SERVER_CLAIM) })
+        $record.State.server = [pscustomobject]@{ script = $serverScript; control = $ServerControl; lane = $lane; claims = @(); userDb = [string]$env:NV_STOCK_USER_DB }
+        Save-RunRecord $record
+        $code = Server "start" {
+            if (-not $env:NV_STOCK_SERVER_CLAIM -or @($record.State.server.claims).Count -gt 0) { return }
+            $new = @(Get-RunClaims @($env:NV_STOCK_SERVER_CLAIM) | Where-Object { $script:claimsBefore -notcontains $_ })
+            if ($new.Count -gt 0) { $record.State.server.claims = $new; Save-RunRecord $record }
+        }
+        if ($code -eq 1) { $record.State.server = $null; Save-RunRecord $record }
         # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
         # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
         $script:serverStarted = ($code -ne 1)
@@ -399,11 +411,11 @@ finally {
         $statusCode = Server "status"
         $pass7 = ($stopCode -eq 0) -and ($statusCode -ne 0)
         Record "7" "server stopped" $pass7 "stop exit $stopCode, status exit $statusCode (1 means down)"
-        if ($pass7) { Set-StopKeeperServer }
+        if ($pass7) { $record.State.server = $null; Save-RunRecord $record }
     } else { $pass7 = $false; Record "7" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
     $allPass = $allPass -and $pass7
-    # both logouts answered and the server is down (or was never ours): the keeper has nothing left to do. Otherwise it tries again.
-    if ($loA.ended -and $loB.ended -and ($pass7 -or -not $serverStarted)) { Complete-StopKeeper }
+    # both logouts answered and the server is down (or was never ours): nothing is left for the next start to clean up
+    if ($loA.ended -and $loB.ended -and ($pass7 -or -not $serverStarted)) { Complete-RunRecord $record }
     # after the viewers and the server were asked to stop: whatever else this run started is ended and confirmed gone
     if (-not (Stop-StartedProcesses)) { $allPass = $false }
     $ranSteps = @($report.steps | ForEach-Object { $_.step })

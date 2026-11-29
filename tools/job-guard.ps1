@@ -23,7 +23,6 @@
 # process the run started is still running the script does not end. It waits for it, saying so, for at most
 # NV_STOP_HOLD_SECONDS (default 3600), and then fails.
 # =====================================================================================
-$script:jobGuardFolder = $PSScriptRoot
 if (-not ([System.Management.Automation.PSTypeName]'NvJobGuard').Type) {
     Add-Type -TypeDefinition @"
 using System;
@@ -77,15 +76,11 @@ public static class NvJobGuard
 
     static IntPtr s_job;   // held for the life of the process: the handle closing is what ends the job
 
-    /// <summary>The job's name, by which the stop keeper (stop-keeper.ps1) opens it; null before a join.</summary>
-    public static string Name { get; private set; }
-
     /// <summary>Joins this process to a new kill-on-close job. Returns null when it did, else why not.</summary>
     public static string Join()
     {
         if (s_job != IntPtr.Zero) return null;
-        string name = "Local\\nv-run-job-" + System.Guid.NewGuid().ToString("N");
-        IntPtr job = CreateJobObjectW(IntPtr.Zero, name);
+        IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
         if (job == IntPtr.Zero) return "CreateJobObject failed (error " + Marshal.GetLastWin32Error() + ")";
         var limits = new ExtendedLimits();
         limits.Basic.LimitFlags = KILL_ON_JOB_CLOSE;
@@ -94,7 +89,6 @@ public static class NvJobGuard
         if (!AssignProcessToJobObject(job, GetCurrentProcess()))
             return "AssignProcessToJobObject failed (error " + Marshal.GetLastWin32Error() + ")";
         s_job = job;
-        Name = name;
         return null;
     }
 }
@@ -157,93 +151,4 @@ function Stop-StartedProcesses([int]$Seconds = 30) {
     [Console]::Out.WriteLine("job-guard: STOP NOT CONFIRMED: still running: " + (($left | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ", "))
     Wait-StopSurvivors { $left | Where-Object { -not $_.HasExited } }
     return $false
-}
-
-# The stop keeper (stop-keeper.ps1): a run script that logs accounts in hands them to it, so a run that is stopped part way,
-# or ends by an error, still has them logged out (and a server it started shut down cleanly). In order: Wait-StopKeeper before
-# anything touches the accounts, Start-StopKeeper before the first login, Add-StopKeeperViewer for each viewer as it is
-# started, Set-StopKeeperServer for a server the run starts (called with no argument once the run has stopped it), and
-# Complete-StopKeeper once the run has logged everything out itself.
-# set once only: a script may load this file again (the live driver does, inside a function) and must not forget its keepers
-if (-not (Get-Variable -Name stopKeepers -Scope Script -ErrorAction SilentlyContinue)) {
-    $script:stopKeeper = $null     # the keeper the calls below write to
-    $script:stopKeepers = @()      # every keeper this script started: each holds its accounts until the script ends
-}
-
-# Waits until no earlier run's clean-up is still going for any of the accounts. An account this run's own keeper covers is skipped.
-function Wait-StopKeeper([string[]]$Accounts, [int]$Seconds = 300) {
-    foreach ($a in @($Accounts | Where-Object { $_ })) {
-        if (@($script:stopKeepers | Where-Object { $_.Accounts -contains $a }).Count -gt 0) { continue }
-        $m = $null
-        if (-not [System.Threading.Mutex]::TryOpenExisting("Local\nv-stop-keeper-$a", [ref]$m)) { continue }
-        [Console]::Out.WriteLine("stop-keeper: waiting for the clean-up of an earlier run that used $a")
-        try {
-            try { if (-not $m.WaitOne($Seconds * 1000)) { throw "stop-keeper: the clean-up of an earlier run that used $a is still going after $Seconds s" } }
-            catch [System.Threading.AbandonedMutexException] { }
-            $m.ReleaseMutex()
-        } finally { $m.Dispose() }
-    }
-}
-
-function Save-StopKeeperState {
-    $path = $script:stopKeeper.Path
-    [IO.File]::WriteAllText("$path.new", ($script:stopKeeper.State | ConvertTo-Json -Depth 5))
-    Move-Item -LiteralPath "$path.new" -Destination $path -Force
-}
-
-# Starts the keeper and returns once it holds this script's job and the accounts. Throws when it does not: no login without it.
-function Start-StopKeeper([string]$Folder, [string[]]$Accounts) {
-    if (-not [NvJobGuard]::Name) { throw "stop-keeper: this script's processes are not tied to it (job-guard.ps1), so a stop could not log anything out" }
-    # a second login of accounts a keeper of this script already holds goes back to that keeper
-    $held = @($script:stopKeepers | Where-Object { $k = $_; @($Accounts | Where-Object { $k.Accounts -notcontains $_ }).Count -eq 0 }) | Select-Object -First 1
-    if ($held) { $script:stopKeeper = $held; $held.State.done = $false; Save-StopKeeperState; return }
-    New-Item -ItemType Directory -Force -Path $Folder | Out-Null
-    $path = Join-Path ([IO.Path]::GetFullPath($Folder)) ("stop-keeper-" + [Guid]::NewGuid().ToString("N").Substring(0, 8) + ".json")
-    $script:stopKeeper = @{ Path = $path; Accounts = @($Accounts); State = [ordered]@{ done = $false; viewers = @(); server = $null } }
-    Save-StopKeeperState
-    $keeper = Join-Path $script:jobGuardFolder "stop-keeper.ps1"
-    $line = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$keeper`" -ScriptProcessId $PID -State `"$path`" -JobName `"$([NvJobGuard]::Name)`" -Accounts `"$($Accounts -join '|')`""
-    # created through the system's process service, so it is not in this script's job and outlives it; it gets this script's
-    # environment and no window
-    $environment = [string[]]@(Get-ChildItem Env: | ForEach-Object { "$($_.Name)=$($_.Value)" })
-    $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0; EnvironmentVariables = $environment }
-    $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $line; ProcessStartupInformation = $startup }
-    if ($made.ReturnValue -ne 0) { throw "stop-keeper: not started (Win32_Process.Create answered $($made.ReturnValue))" }
-    # whoever runs this script and asks to be told (CLAIM_HOLD_FILES, ';' between files) gets the keeper's process id, so it can
-    # hold on to what it holds for this run until the keeper has ended
-    foreach ($hold in @("$env:CLAIM_HOLD_FILES".Split(';') | Where-Object { $_ })) {
-        for ($try = 1; ; $try++) {   # another program may have the file open for a moment
-            try { [IO.File]::AppendAllText($hold, "$($made.ProcessId)`r`n"); break }
-            catch { if ($try -ge 50) { throw }; Start-Sleep -Milliseconds 100 }
-        }
-    }
-    $until = (Get-Date).AddSeconds(270)
-    while (-not (Test-Path -LiteralPath "$path.ready")) {
-        if ((Get-Date) -ge $until -or -not (Get-Process -Id $made.ProcessId -ErrorAction SilentlyContinue)) {
-            if (Test-Path -LiteralPath "$path.ready") { break }
-            throw "stop-keeper: not ready (see stop-keeper.log in $Folder)"
-        }
-        Start-Sleep -Milliseconds 100
-    }
-    $script:stopKeepers += $script:stopKeeper
-    [Console]::Out.WriteLine("stop-keeper: running (pid $($made.ProcessId)); a stop of this run logs out what it started")
-}
-
-function Add-StopKeeperViewer([string]$LocalAppData) {
-    if (-not $script:stopKeeper) { return }
-    $full = [IO.Path]::GetFullPath($LocalAppData)
-    $script:stopKeeper.State.viewers = @(@($script:stopKeeper.State.viewers | Where-Object { $_ -ne $full }) + @($full))
-    Save-StopKeeperState
-}
-
-function Set-StopKeeperServer([string]$Script, [string]$Control, [string]$Lane, [int]$StartProcessId = 0, [string]$StartOutput = "") {
-    if (-not $script:stopKeeper) { return }
-    $script:stopKeeper.State.server = if ($Script) { [ordered]@{ script = $Script; control = $Control; lane = $Lane; startPid = $StartProcessId; startOutput = $StartOutput } } else { $null }
-    Save-StopKeeperState
-}
-
-function Complete-StopKeeper {
-    if (-not $script:stopKeeper) { return }
-    $script:stopKeeper.State.done = $true
-    Save-StopKeeperState
 }

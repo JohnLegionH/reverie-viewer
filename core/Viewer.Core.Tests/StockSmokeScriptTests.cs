@@ -20,7 +20,7 @@ public sealed class StockSmokeScriptTests
     private static string Script => Path.Combine(TestPaths.RepoRoot, "tools", "stock-smoke.ps1");
     private static readonly string[] SettingNames =
         ["NV_TEST_ACCOUNTS", "NV_STOCK_ACCOUNT_A", "NV_STOCK_ACCOUNT_B", "NV_STOCK_REGION", "NV_STOCK_GRID_INFO_URL", "NV_STOCK_SERVER_CONTROL",
-         "NV_CLAIM_WRAPPER", "NV_CLAIM_LANE", "NV_CLAIM_ORDER", "NV_STOCK_SMOKE_CLAIMED", "CLAIM_TOKEN", "NV_CLAIM_CHECK_SCRIPT", "NV_CLAIM_KINDS", "NV_AVATAR_POOL", "NV_PROTECTED_ACCOUNTS", "CLAIM_HOLD_FILES"];
+         "NV_CLAIM_WRAPPER", "NV_CLAIM_LANE", "NV_CLAIM_ORDER", "NV_STOCK_SMOKE_CLAIMED", "CLAIM_TOKEN", "NV_CLAIM_CHECK_SCRIPT", "NV_CLAIM_KINDS", "NV_AVATAR_POOL", "NV_PROTECTED_ACCOUNTS", "NV_STOCK_USER_DB", "NV_STOCK_SERVER_CLAIM", "NV_RUN_RECORDS"];
 
     private sealed record Setup(string Root, string Sandbox, string Accounts, string Exe, string Control, string GridInfo);
 
@@ -223,7 +223,7 @@ public sealed class StockSmokeScriptTests
             "  status) exit 1 ;;",
             "  *) exit 0 ;;",
             "esac", ""));
-        // aliases of this test's own: a stop keeper holds its accounts, so two tests must not share one
+        // aliases of this test's own, and a folder of its own for the run records
         string tag = Guid.NewGuid().ToString("N")[..8];
         var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Script, "-Sandbox", s.Sandbox,
             "-Credentials", s.Accounts, "-Exe", s.Exe, "-GridInfoUrl", s.GridInfo, "-ServerControl", s.Control,
@@ -231,22 +231,10 @@ public sealed class StockSmokeScriptTests
         var environment = SettingNames.ToDictionary(n => n, _ => (string?)null);
         environment["NV_STOCK_SETTINGS"] = Path.Combine(s.Root, "no-such-settings.env");
         environment["NV_NO_JOB_GUARD"] = null;
+        environment["NV_RUN_RECORDS"] = Path.Combine(s.Root, "records");
         var r = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(3), environment);
         _out.WriteLine($"exit {r.ExitCode}\n{r.Output}");
-        WaitForTheKeeper(s.Sandbox);   // it acts after the run has ended, and it must ask nothing more of the server
         return (r.ExitCode, r.Output, File.Exists(calls) ? File.ReadAllLines(calls) : []);
-    }
-
-    private static void WaitForTheKeeper(string sandbox)
-    {
-        string ready = Assert.Single(Directory.GetFiles(sandbox, "stop-keeper-*.json.ready"));
-        int pid = int.Parse(File.ReadAllText(ready).Trim());
-        try
-        {
-            using var keeper = System.Diagnostics.Process.GetProcessById(pid);
-            Assert.True(keeper.WaitForExit(TimeSpan.FromSeconds(90)), "the stop keeper was still running 90 s after the run had ended");
-        }
-        catch (ArgumentException) { }   // it has ended already
     }
 
     [Fact]
