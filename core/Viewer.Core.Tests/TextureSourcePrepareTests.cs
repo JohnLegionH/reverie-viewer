@@ -138,4 +138,24 @@ public class TextureSourcePrepareTests
         WaitIdle(s);
         Assert.Equal(0, Volatile.Read(ref calls));
     }
+
+    /// <summary>What a decode thread made is published or disposed (an engine call: the image's Dispose) before Dispose
+    /// returns, never after it, and never at the same time as Dispose's own disposing.</summary>
+    [Fact]
+    public void Dispose_waits_until_a_prepared_level_is_published_or_disposed()
+    {
+        using var publishing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var s = Source(() => Task.CompletedTask);
+        s.Prepare = _ => new Made();
+        s.PublishedHook = () => { publishing.Set(); release.Wait(TimeSpan.FromSeconds(20)); };
+        Assert.Equal(MeshAvailability.Pending, s.TryGetLevel(Id, 0, out _));
+        Assert.True(publishing.Wait(TimeSpan.FromSeconds(20)));
+        var disposing = Task.Run(s.Dispose);
+        // a fixed window, because it proves something does NOT happen: Dispose has not returned while the decode thread still works on what it made
+        Assert.False(disposing.Wait(TimeSpan.FromMilliseconds(300)), "Dispose returned while a decode thread was still publishing what it prepared");
+        release.Set();
+        Assert.True(disposing.Wait(TimeSpan.FromSeconds(20)), "Dispose did not return once the decode thread was done");
+        WaitIdle(s);
+    }
 }

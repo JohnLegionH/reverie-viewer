@@ -115,6 +115,9 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
     /// milliseconds; the limit only keeps a stuck one from holding the quit).</summary>
     internal TimeSpan PrepareWait { get; set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>Tests only: runs on the decode's task once a prepared level is published or disposed.</summary>
+    internal Action? PublishedHook { get; set; }
+
     /// <summary>The full-resolution image (sculpt maps, terrain layers): level 0, no mipmaps.</summary>
     public MeshAvailability TryGet(Guid id, out DecodedTexture? texture) => Get((id, 0, false), out texture);
 
@@ -175,32 +178,40 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
                     _refusals.AddOrUpdate(why, 1, (_, n) => n + 1);
                 if (result.Item1 is not null && _firstImage.TryGetValue(key.Id, out var fi) && fi.FirstImage == 0)
                     _firstImage.TryUpdate(key.Id, (fi.Asked, System.Diagnostics.Stopwatch.GetTimestamp()), fi);
-                if (key.Mips && result.Item1 is { } decoded && prepare is not null && EnterPrepare())
+                // the gate is held from Prepare until what it made is published or disposed (both engine calls), so
+                // Dispose waits for all of it, and only one of the two threads disposes a published object
+                bool gated = key.Mips && result.Item1 is not null && prepare is not null && EnterPrepare();
+                try
                 {
-                    var alloc = AllocationMeter.Shared.Begin(AllocKind.TexturePrepare);   // (measurement only)
-                    try { made = prepare(decoded); } catch (Exception) { made = null; }
-                    finally { alloc.End(); LeavePrepare(); }
-                    if (made is not null)
+                    if (gated && result.Item1 is { } decoded)
                     {
-                        // the engine image holds its own copy now, so the level keeps its size, level
-                        // and alpha class but not its pixels: the RGBA and the mip chain go back to the decode pool
-                        result = (decoded with { Rgba = [], Mips = null }, result.Item2);
-                        decoded.ReleasePixels();
+                        var alloc = AllocationMeter.Shared.Begin(AllocKind.TexturePrepare);   // (measurement only)
+                        try { made = prepare!(decoded); } catch (Exception) { made = null; }
+                        finally { alloc.End(); }
+                        if (made is not null)
+                        {
+                            // the engine image holds its own copy now, so the level keeps its size, level
+                            // and alpha class but not its pixels: the RGBA and the mip chain go back to the decode pool
+                            result = (decoded with { Rgba = [], Mips = null }, result.Item2);
+                            decoded.ReleasePixels();
+                        }
                     }
+                    // a prepared object is never lost. A decode restarted after a Release may finish second: the
+                    // first stays (another thread may be using its object) and the duplicate is disposed; a decode finishing
+                    // after Dispose disposes its own.
+                    if (!_done.TryAdd(key, (result.Item1, result.Item2, made)))
+                        (made as IDisposable)?.Dispose();
+                    if (_abandoned.TryRemove(key, out _))
+                    {
+                        // released while it ran: nobody wants it now
+                        if (_done.TryRemove(key, out var unwanted)) (unwanted.Prepared as IDisposable)?.Dispose();
+                        _forgotten.Enqueue(key);
+                    }
+                    if (_life.IsCancellationRequested && _done.TryRemove(key, out var late))
+                        (late.Prepared as IDisposable)?.Dispose();
+                    PublishedHook?.Invoke();
                 }
-                // a prepared object is never lost. A decode restarted after a Release may finish second: the
-                // first stays (another thread may be using its object) and the duplicate is disposed; a decode finishing
-                // after Dispose disposes its own.
-                if (!_done.TryAdd(key, (result.Item1, result.Item2, made)))
-                    (made as IDisposable)?.Dispose();
-                if (_abandoned.TryRemove(key, out _))
-                {
-                    // released while it ran: nobody wants it now
-                    if (_done.TryRemove(key, out var unwanted)) (unwanted.Prepared as IDisposable)?.Dispose();
-                    _forgotten.Enqueue(key);
-                }
-                if (_life.IsCancellationRequested && _done.TryRemove(key, out var late))
-                    (late.Prepared as IDisposable)?.Dispose();
+                finally { if (gated) LeavePrepare(); }
                 Interlocked.Decrement(ref _pending);
                 _arrived.Enqueue(key.Id);
             });
