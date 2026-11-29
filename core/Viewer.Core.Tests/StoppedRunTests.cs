@@ -262,6 +262,75 @@ public class StoppedRunTests : IDisposable
         Assert.Contains("confirmed=True running=False", _output.Result);
     }
 
+    // A program the stop cannot end: it takes the right to end it away from itself, for this user too, leaving only the rights to
+    // look at it and wait for it. A handle opened afterwards cannot end it. It ends by itself when the end file appears.
+    private string WriteUnendableProgram(string pidFile, string endFile)
+    {
+        string path = Path.Combine(_dir, "unendable.ps1");
+        File.WriteAllText(path, string.Join("\n",
+            "Add-Type -TypeDefinition @\"",
+            "using System; using System.Runtime.InteropServices; using System.Security.AccessControl;",
+            "public static class NvUnendable {",
+            "  [DllImport(\"kernel32.dll\")] static extern IntPtr GetCurrentProcess();",
+            "  [DllImport(\"advapi32.dll\", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr h, int info, byte[] descriptor);",
+            "  public static bool Apply() { var d = new RawSecurityDescriptor(\"D:(A;;0x00121400;;;WD)\"); var b = new byte[d.BinaryLength]; d.GetBinaryForm(b, 0); return SetKernelObjectSecurity(GetCurrentProcess(), 4, b); }",
+            "}",
+            "\"@",
+            "if (-not [NvUnendable]::Apply()) { exit 1 }",
+            $"Set-Content -LiteralPath '{pidFile}' -Value \"$PID\"",
+            "$until = (Get-Date).AddSeconds(180)",   // never outlives a failed test by long
+            $"while (-not (Test-Path -LiteralPath '{endFile}') -and (Get-Date) -lt $until) {{ Start-Sleep -Milliseconds 100 }}"));
+        return path;
+    }
+
+    // The whole stop check against a process that survives the stop. The run script is started by a stand-in for the claim
+    // wrapper, which releases (writes the marker) when the script ends, as the real wrapper does.
+    [Fact]
+    public void A_process_the_stop_cannot_end_is_reported_and_the_claim_is_kept_while_it_runs()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string pidFile = Path.Combine(_dir, "unendable-pid.txt"), endFile = Path.Combine(_dir, "end-it.txt"), released = Path.Combine(_dir, "claim-released.txt");
+        string said = Path.Combine(_dir, "run-said.txt");
+        string program = WriteUnendableProgram(pidFile, endFile);
+        string run = Path.Combine(_dir, "run-script.ps1");
+        File.WriteAllText(run, string.Join("\n",
+            $". '{Tool("claim-guard.ps1")}'",
+            "$psi = New-Object System.Diagnostics.ProcessStartInfo",
+            "$psi.FileName = (Get-Command powershell.exe).Source",
+            $"$psi.Arguments = '-NoProfile -ExecutionPolicy Bypass -File \"{program}\"'",
+            "$psi.UseShellExecute = $false",
+            "$null = [System.Diagnostics.Process]::Start($psi)",
+            $"while (-not (Test-Path -LiteralPath '{pidFile}')) {{ Start-Sleep -Milliseconds 100 }}",
+            "$confirmed = Stop-StartedProcesses -Seconds 3",
+            "[Console]::Out.WriteLine(\"confirmed=$confirmed\")",
+            "if (-not $confirmed) { exit 6 }"));
+        string wrapper = Path.Combine(_dir, "claim-wrapper.ps1");
+        File.WriteAllText(wrapper, string.Join("\n",
+            "param([string]$PidFile)",
+            "$env:NV_CLAIM_CHECK_SCRIPT = $null",
+            $"& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '{run}' *>&1 | ForEach-Object {{ Add-Content -LiteralPath '{said}' -Value \"$_\" }}",
+            $"Set-Content -LiteralPath '{released}' -Value \"exit $LASTEXITCODE\""));
+        using var claim = StartLiveScript(wrapper, Path.Combine(_dir, "unused.txt"));
+        try
+        {
+            string Said() { try { return File.Exists(said) ? File.ReadAllText(said) : ""; } catch (IOException) { return ""; } }
+            var until = DateTime.UtcNow.AddSeconds(90);
+            while (DateTime.UtcNow < until && !Said().Contains("STOP NOT CONFIRMED") && !File.Exists(released)) Thread.Sleep(100);
+            Assert.Contains("STOP NOT CONFIRMED", Said());
+            _pids.Add(int.Parse(File.ReadAllText(pidFile).Trim()));
+            // a fixed window: the claim must stay kept while the survivor runs
+            Thread.Sleep(TimeSpan.FromSeconds(5));
+            Assert.False(File.Exists(released), "the claim was released while a process the run started was still running");
+            Assert.True(Running(_pids[^1]), "the planted process ended: the stop could end it after all");
+
+            File.WriteAllText(endFile, "end");
+            Assert.True(claim.WaitForExit(TimeSpan.FromSeconds(60)), "the run did not end after the survivor had ended");
+            Assert.Equal("exit 6", File.ReadAllText(released).Trim());
+            Assert.Contains("confirmed=False", Said());
+        }
+        finally { File.WriteAllText(endFile, "end"); }
+    }
+
     [Theory]
     [InlineData("render.ps1")]
     [InlineData("stock-smoke.ps1")]

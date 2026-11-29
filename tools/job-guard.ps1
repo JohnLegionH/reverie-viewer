@@ -19,6 +19,9 @@
 # do not pass: they say STOP NOT CONFIRMED.
 # No script under tools\ takes a claim of its own (StoppedRunTests scans for it): a claim belongs to whoever starts the whole run.
 # NV_NO_JOB_GUARD=1 skips the join (the tests use it as the negative control).
+# A stop that is not confirmed keeps the run's claim: a claim is released when the script that runs under it ends, so while a
+# process the run started is still running the script does not end. It waits for it, saying so, for at most
+# NV_STOP_HOLD_SECONDS (default 3600), and then fails.
 # =====================================================================================
 if (-not ([System.Management.Automation.PSTypeName]'NvJobGuard').Type) {
     Add-Type -TypeDefinition @"
@@ -97,6 +100,22 @@ if ($env:NV_NO_JOB_GUARD -ne "1") {
     if ($jobGuardProblem) { [Console]::Out.WriteLine("job-guard: this script's process tree is not tied to it ($jobGuardProblem)") }
 }
 
+# After a stop that was not confirmed: waits while any of $Survivors (script block: the processes still running) is left, so the
+# script, and with it the claim it runs under, does not end under them. Bounded by NV_STOP_HOLD_SECONDS (default 3600).
+function Wait-StopSurvivors([scriptblock]$Survivors) {
+    $limit = 3600
+    if ($env:NV_STOP_HOLD_SECONDS -match '^\d+$') { $limit = [int]$env:NV_STOP_HOLD_SECONDS }
+    $until = (Get-Date).AddSeconds($limit); $said = (Get-Date)
+    [Console]::Out.WriteLine("job-guard: keeping the claim: this run does not end while they are running (at most $limit s); end them by hand")
+    while ((Get-Date) -lt $until) {
+        $left = @(& $Survivors)
+        if ($left.Count -eq 0) { [Console]::Out.WriteLine("job-guard: they have ended now; the run ends, still failed"); return }
+        if (((Get-Date) - $said).TotalSeconds -ge 60) { $said = (Get-Date); [Console]::Out.WriteLine("job-guard: still keeping the claim: " + (($left | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ", ")) }
+        Start-Sleep -Milliseconds 500
+    }
+    [Console]::Out.WriteLine("job-guard: the $limit s are over and they are still running; the run ends, failed")
+}
+
 # Waits until every process object in $Processes has ended, ending any that has not; $true when all are gone within $Seconds.
 # The objects are taken while the processes run, so a process id used again later is never touched.
 function Confirm-ProcessesEnded([object[]]$Processes, [int]$Seconds = 30) {
@@ -108,6 +127,7 @@ function Confirm-ProcessesEnded([object[]]$Processes, [int]$Seconds = 30) {
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $until)
     [Console]::Out.WriteLine("job-guard: STOP NOT CONFIRMED: still running: " + (($left | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ", "))
+    Wait-StopSurvivors { $left | Where-Object { -not $_.HasExited } }
     return $false
 }
 
@@ -129,5 +149,6 @@ function Stop-StartedProcesses([int]$Seconds = 30) {
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $until)
     [Console]::Out.WriteLine("job-guard: STOP NOT CONFIRMED: still running: " + (($left | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ", "))
+    Wait-StopSurvivors { $left | Where-Object { -not $_.HasExited } }
     return $false
 }
