@@ -14,7 +14,9 @@
 #
 # Nothing is installed and no system setting changes: a job object is a per-process kernel object. Jobs nest (Windows 8 and
 # later), so a script started inside another job (a nested script, a terminal's own job) still joins its own. A process that
-# cannot join (an older Windows, a job that forbids it) logs one line and carries on as before.
+# cannot join (an older Windows, a job that forbids it) logs one line and carries on. The run scripts that end by confirming
+# that what they started has ended (Stop-StartedProcesses) cannot confirm it then, or with the join skipped, and on purpose
+# do not pass: they say STOP NOT CONFIRMED.
 # No script under tools\ takes a claim of its own (StoppedRunTests scans for it): a claim belongs to whoever starts the whole run.
 # NV_NO_JOB_GUARD=1 skips the join (the tests use it as the negative control).
 # =====================================================================================
@@ -91,7 +93,8 @@ public static class NvJobGuard
 }
 if ($env:NV_NO_JOB_GUARD -ne "1") {
     $jobGuardProblem = [NvJobGuard]::Join()
-    if ($jobGuardProblem) { Write-Output "job-guard: this script's process tree is not tied to it ($jobGuardProblem)" }
+    # to the console, not the pipeline: this file is also loaded inside a function, whose result the line would join
+    if ($jobGuardProblem) { [Console]::Out.WriteLine("job-guard: this script's process tree is not tied to it ($jobGuardProblem)") }
 }
 
 # Waits until every process object in $Processes has ended, ending any that has not; $true when all are gone within $Seconds.

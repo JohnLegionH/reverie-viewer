@@ -278,6 +278,27 @@ public class StoppedRunTests : IDisposable
         Assert.Matches(@"Confirm-ProcessesEnded\b", driver[driver.IndexOf("function Stop-LiveViewer", StringComparison.Ordinal)..]);
     }
 
+    // The guard is loaded inside a function by the live driver, so anything it writes to the pipeline would join that function's
+    // result: a start that failed would then return two values, which PowerShell takes as true.
+    [Fact]
+    public void A_refused_join_is_said_without_changing_what_the_calling_function_returns()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string path = Path.Combine(_dir, "refused-join.ps1");
+        File.WriteAllText(path, string.Join("\n",
+            "param([string]$PidFile)",
+            "Add-Type -TypeDefinition 'public static class NvJobGuard { public static string Join() { return \"stand-in refusal\"; } }'",
+            $"function Start-Thing {{ . '{Tool("job-guard.ps1")}'; return $false }}",
+            "$result = @(Start-Thing)",
+            "Write-Output \"values=$($result.Count) taken-as=$([bool](Start-Thing))\""));
+        using var script = StartLiveScript(path, Path.Combine(_dir, "unused.txt"));
+
+        Assert.True(script.WaitForExit(TimeSpan.FromSeconds(90)), "the script did not end");
+        Assert.True(_output!.Wait(TimeSpan.FromSeconds(30)), "the script's output did not end");
+        Assert.Contains("stand-in refusal", _output.Result);
+        Assert.Contains("values=1 taken-as=False", _output.Result);
+    }
+
     [Fact]
     public void No_script_under_tools_takes_a_claim()
     {
