@@ -86,6 +86,7 @@ function Start-LiveViewer([string]$Sandbox, [string]$Exe, [int]$StartSeconds = 6
     . (Join-Path $PSScriptRoot "claim-guard.ps1")
     Assert-ClaimGranted   # no viewer without a granted lane claim (claim-guard.ps1), whoever dot-sources the driver
     $godot = Join-Path $PSScriptRoot "godot.ps1"
+    $script:LdSandbox = $Sandbox
     $appdata =Join-Path $Sandbox "appdata"; $local = Join-Path $Sandbox "localappdata"; $log = Join-Path $Sandbox "run.log"
     $script:LdProc = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-File", "`"$godot`"",
         "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "$TimeoutSeconds", "-HangSnapshotSeconds", "0",
@@ -101,6 +102,10 @@ function Start-LiveViewer([string]$Sandbox, [string]$Exe, [int]$StartSeconds = 6
 }
 
 function Enter-LiveWorld([string]$Credentials, [string]$Account, [string]$LoginUri, [string]$Start, [int]$Seconds = 150) {
+    # waits out the clean-up of an earlier stopped run for this account; a stop from here on still logs it out (stop-keeper.ps1)
+    Wait-StopKeeper -Accounts $Account
+    Start-StopKeeper -Folder $script:LdSandbox -Accounts $Account
+    Add-StopKeeperViewer (Join-Path $script:LdSandbox "localappdata")
     $login = Invoke-LiveRaw "session" (@{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $LoginUri; start = $Start } | ConvertTo-Json -Compress)
     Write-LiveNote "login requested: $($login.Status)"
     return Wait-LiveUntil { $o = Invoke-LiveApi "observe"; if ($o -and $o.stage -eq "InWorld" -and $o.terrain.complete -and $o.self) { $o } } $Seconds
@@ -146,10 +151,10 @@ function Get-LiveTree([int]$rootId) {
 }
 
 function Stop-LiveViewer([int]$Seconds = 60) {
-    $asked = $false
+    $asked = $false; $loggedOut = $false
     $tree = @(if ($script:LdProc -and -not $script:LdProc.HasExited) { Get-LiveTree $script:LdProc.Id })
     if ($script:LdPort -and $script:LdToken) {
-        try { [void](Invoke-LiveRaw "session" '{"action":"logout"}'); Start-Sleep -Seconds 3; [void](Invoke-LiveRaw "quit"); $asked = $true } catch { }
+        try { $lo = Invoke-LiveRaw "session" '{"action":"logout"}'; try { $loggedOut = [bool]($lo.Body | ConvertFrom-Json).ended } catch { }; Start-Sleep -Seconds 3; [void](Invoke-LiveRaw "quit"); $asked = $true } catch { }
     }
     if (-not $script:LdProc) { return }
     if (-not ($asked -and $script:LdProc.WaitForExit($Seconds * 1000))) {
@@ -157,6 +162,7 @@ function Stop-LiveViewer([int]$Seconds = 60) {
         Write-LiveNote ("the viewer did not quit when asked: stopping the {0} processes it started" -f $tree.Count)
     }
     # every one of them is gone before this returns, so before the caller releases its claim
+    if ($loggedOut) { Complete-StopKeeper }   # otherwise the stop keeper tries the logout again when the script ends
     if (Confirm-ProcessesEnded $tree) { Write-LiveNote ("stop confirmed: the {0} processes of the viewer have ended" -f $tree.Count) }
     else { throw "the viewer's processes could not all be stopped; do not release the claim" }
 }

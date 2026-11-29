@@ -58,6 +58,10 @@ elseif ($OtherClientPattern -ne "none") {
     $agent = @(Find-OtherClients -Pattern $OtherClientPattern)   # by executable, never by command-line text
     if ($agent.Count -gt 0) { $problems.Add("another test client is running ($($agent.Count) process(es)): the test account may be in use") }
 }
+# an earlier run that was stopped part way may still be logging this account out
+if (-not $DryRun) {
+Wait-StopKeeper -Accounts $Account
+}
 $viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like "Reverie*.exe" })
 if ($viewers.Count -gt 0) { $problems.Add("a viewer process is already running ($($viewers.Count)): one account in one session at a time") }
 $loginUri = $null
@@ -99,6 +103,9 @@ Write-Output ""
 Write-Output "LIVE LOGIN $LoginNumber STARTING - no grid restarts, heavy builds or test runs, or other test clients until LIVE LOGIN $LoginNumber DONE"
 Write-Output ""
 $script:t0 = Get-Date
+# a stop of this run from here on still logs the account out (stop-keeper.ps1)
+Start-StopKeeper -Folder $Sandbox -Accounts $Account
+Add-StopKeeperViewer $local
 $userArgs = "--automation" + $(if ($Mode -eq "whole") { " --texture-fetch=whole" } else { "" })
 $argLine = "--rendering-driver vulkan -- $userArgs"
 $p = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
@@ -187,6 +194,7 @@ if ($RegionServerLog) {
     viewer_exited = $p.HasExited; heavy_processes_at_start = $heavy.Count; events = $events;
     token_in_log = ((Get-Content -Raw -LiteralPath $log) -match [regex]::Escape($token)) } |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Sandbox "summary.json") -Encoding utf8
+if ($after.ended -and $p.HasExited) { Complete-StopKeeper }
 # the viewer and everything else this run started is ended and confirmed gone before the run ends, and so before its claim
 $allEnded = Stop-StartedProcesses
 Write-Output ""

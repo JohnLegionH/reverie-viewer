@@ -368,6 +368,166 @@ public class StoppedRunTests : IDisposable
         Assert.Contains("values=1 taken-as=False", _output.Result);
     }
 
+    // A stand-in for a run that has logged a viewer in and started a server: an automation port of this test's own that records
+    // what it is asked, a token file as a viewer writes it, and a server stop script that records that it was called.
+    private sealed class StandInViewer : IDisposable
+    {
+        private readonly System.Net.Sockets.TcpListener _listener = new(System.Net.IPAddress.Loopback, 0);
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Asked = new();
+        public int Port { get; }
+
+        public StandInViewer()
+        {
+            _listener.Start();
+            Port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
+            new Thread(Serve) { IsBackground = true }.Start();
+        }
+
+        private void Serve()
+        {
+            try
+            {
+                while (true)
+                {
+                    using var client = _listener.AcceptTcpClient();
+                    client.ReceiveTimeout = 5000;
+                    var stream = client.GetStream();
+                    var buffer = new byte[4096];
+                    string request = "";
+                    try
+                    {
+                        while (!request.EndsWith('}'))
+                        {
+                            int n = stream.Read(buffer, 0, buffer.Length);
+                            if (n == 0) break;
+                            request += System.Text.Encoding.UTF8.GetString(buffer, 0, n);
+                        }
+                    }
+                    catch (IOException) { }
+                    if (request.Length == 0) continue;
+                    string command = request.Split(' ')[1];
+                    Asked.Enqueue(command + " " + request[(request.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..]);
+                    var reply = System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                    stream.Write(reply, 0, reply.Length);
+                    if (command == "/v1/quit") { client.Close(); _listener.Stop(); return; }
+                }
+            }
+            catch (System.Net.Sockets.SocketException) { }
+            catch (ObjectDisposedException) { }
+        }
+
+        public void Dispose() => _listener.Stop();
+    }
+
+    private (string Script, string Folder, string Stops) WriteLoggedInRun(StandInViewer viewer, string then)
+    {
+        string folder = Path.Combine(_dir, "evidence-" + Guid.NewGuid().ToString("N"));
+        string local = Path.Combine(folder, "localappdata");
+        Directory.CreateDirectory(Path.Combine(local, "ReverieViewer", "Automation"));
+        File.WriteAllText(Path.Combine(local, "ReverieViewer", "Automation", "automation-1.json"), $"{{\"port\":{viewer.Port},\"token\":\"stand-in-token\"}}");
+        string stops = Path.Combine(folder, "server-stops.txt");
+        string stopScript = Path.Combine(folder, "server-stand-in.ps1");
+        File.WriteAllText(stopScript, string.Join("\n",
+            "param([string]$Action, [string]$Control, [string]$Lane, [string]$LogFolder)",
+            $"Add-Content -LiteralPath '{stops}' -Value \"$Action $Control $Lane\""));
+        string path = Path.Combine(folder, "logged-in-run.ps1");
+        File.WriteAllText(path, string.Join("\n",
+            "param([string]$PidFile)",
+            "$ErrorActionPreference = 'Stop'",
+            $". '{Tool("job-guard.ps1")}'",
+            "$account = 'stand-in-' + [IO.Path]::GetFileName($PidFile)",
+            "Wait-StopKeeper -Accounts $account",
+            $"Start-StopKeeper -Folder '{folder}' -Accounts $account",
+            $"Add-StopKeeperViewer '{local}'",
+            $"Set-StopKeeperServer -Script '{stopScript}' -Control 'control-stand-in' -Lane 'lane-stand-in'",
+            "Set-Content -LiteralPath $PidFile -Value 'logged-in'",
+            then));
+        return (path, folder, stops);
+    }
+
+    private static bool WaitFor(Func<bool> done, int seconds)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (!done() && DateTime.UtcNow < until) Thread.Sleep(100);
+        return done();
+    }
+
+    [Fact]
+    public void A_run_stopped_part_way_has_its_viewer_logged_out_and_its_server_stopped()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string ready = Path.Combine(_dir, "ready-stopped.txt");
+        var run = WriteLoggedInRun(viewer, "Start-Sleep -Seconds 600");
+        using var script = StartLiveScript(run.Script, ready);
+        Assert.True(WaitFor(() => File.Exists(ready) || script.HasExited, 90), "the run did not get as far as its login");
+        Assert.True(File.Exists(ready), "the run ended before it was logged in");
+
+        script.Kill(entireProcessTree: false);
+
+        Assert.True(WaitFor(() => viewer.Asked.Count >= 2 && File.Exists(run.Stops), 90), $"asked of the viewer: [{string.Join("; ", viewer.Asked)}]; server stop called: {File.Exists(run.Stops)}");
+        Assert.Equal(new[] { "/v1/session {\"action\":\"logout\"}", "/v1/quit {}" }, viewer.Asked.ToArray());
+        Assert.True(WaitFor(() => { try { return File.ReadAllText(run.Stops).Trim() == "stop control-stand-in lane-stand-in"; } catch (IOException) { return false; } }, 30));
+        string log = Path.Combine(run.Folder, "stop-keeper.log");
+        Assert.True(WaitFor(() => { try { return File.ReadAllText(log).Contains("clean-up finished"); } catch (IOException) { return false; } }, 60));
+        Assert.DoesNotContain("stand-in-token", File.ReadAllText(log));
+    }
+
+    [Fact]
+    public void The_next_run_for_an_account_waits_until_the_stopped_runs_clean_up_is_over()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string ready = Path.Combine(_dir, "ready-next.txt");
+        var run = WriteLoggedInRun(viewer, "Start-Sleep -Seconds 600");
+        using var script = StartLiveScript(run.Script, ready);
+        Assert.True(WaitFor(() => File.Exists(ready) || script.HasExited, 90), "the run did not get as far as its login");
+        Assert.True(File.Exists(ready), "the run ended before it was logged in");
+        string next = Path.Combine(_dir, "next-run.ps1");
+        File.WriteAllText(next, string.Join("\n",
+            "param([string]$PidFile)",
+            $". '{Tool("job-guard.ps1")}'",
+            "Wait-StopKeeper -Accounts 'stand-in-ready-next.txt'",
+            $"[Console]::Out.WriteLine(\"stopped-before-next=$(Test-Path -LiteralPath '{run.Stops}')\")"));
+
+        script.Kill(entireProcessTree: false);
+        using var second = StartLiveScript(next, Path.Combine(_dir, "unused.txt"));
+
+        Assert.True(second.WaitForExit(TimeSpan.FromSeconds(120)), "the next run did not get past its wait");
+        Assert.True(_output!.Wait(TimeSpan.FromSeconds(30)), "the next run's output did not end");
+        Assert.Contains("stopped-before-next=True", _output.Result);
+    }
+
+    [Fact]
+    public void A_run_that_finished_its_own_logouts_is_left_alone()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string ready = Path.Combine(_dir, "ready-finished.txt");
+        var run = WriteLoggedInRun(viewer, "Complete-StopKeeper");
+        using var script = StartLiveScript(run.Script, ready);
+        Assert.True(script.WaitForExit(TimeSpan.FromSeconds(90)), "the run did not end");
+        Assert.True(File.Exists(ready), "the run ended before it was logged in");
+
+        // a fixed window: it proves that nothing is asked or stopped
+        Thread.Sleep(TimeSpan.FromSeconds(5));
+        Assert.Empty(viewer.Asked);
+        Assert.False(File.Exists(run.Stops));
+    }
+
+    [Theory]
+    [InlineData("stock-smoke.ps1")]
+    [InlineData("live-check.ps1")]
+    [InlineData("live-driver.ps1")]
+    public void The_scripts_that_log_in_hand_their_logins_to_the_stop_keeper(string name)
+    {
+        string text = File.ReadAllText(Tool(name));
+        Assert.Matches(@"(?m)^\s*Wait-StopKeeper\b", text);
+        Assert.Matches(@"(?m)^\s*Start-StopKeeper\b", text);
+        Assert.Matches(@"(?m)^\s*Add-StopKeeperViewer\b", text);
+        Assert.Matches(@"\bComplete-StopKeeper\b", text);
+    }
+
     [Fact]
     public void No_script_under_tools_takes_a_claim()
     {

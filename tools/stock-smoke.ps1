@@ -130,6 +130,8 @@ if ($DryRun) { Write-Output "dry run: nothing started, nothing logged in"; exit 
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted   # no viewer or engine process without a granted lane claim (claim-guard.ps1)
 if ($CheckClaimsOnly) { Write-Output "claims accepted: nothing started"; exit 0 }
+# an earlier run that was stopped part way may still be logging these accounts out
+Wait-StopKeeper -Accounts $AccountA, $AccountB
 $viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like $ViewerProcessName -and $_.CommandLine -match "--automation" })
 if ($viewers.Count -gt 0) { Write-Output "BLOCKED: a viewer that can log in is already running ($($viewers.Count)): one account in one session at a time"; exit 3 }
 
@@ -171,6 +173,7 @@ function Start-Viewer([string]$label) {
     $local = Join-Path $Sandbox "localappdata-$label"
     $appdata = Join-Path $Sandbox "appdata-$label"
     New-Item -ItemType Directory -Force -Path $appdata | Out-Null
+    Add-StopKeeperViewer $local
     $vlog = Join-Path $Sandbox "viewer-$label.log"
     $vp = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
         "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "1500", "-HangSnapshotSeconds", "0",
@@ -223,9 +226,14 @@ function Step([string]$n, [string]$name, [scriptblock]$body) {
 }
 
 try {
+    # a stop of this run from here on still logs both accounts out and shuts the server down (stop-keeper.ps1)
+    Start-StopKeeper -Folder $Sandbox -Accounts $AccountA, $AccountB
     # 1 the server
     Step "1" "server" {
+        # the keeper stops only a server this run starts: one that is up before the start belongs to someone else
+        if ((Server "status") -ne 0) { Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $(if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }) }
         $code = Server "start"
+        if ($code -eq 1) { Set-StopKeeperServer }
         # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
         # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
         $script:serverStarted = ($code -ne 1)
@@ -389,8 +397,11 @@ finally {
         $statusCode = Server "status"
         $pass7 = ($stopCode -eq 0) -and ($statusCode -ne 0)
         Record "7" "server stopped" $pass7 "stop exit $stopCode, status exit $statusCode (1 means down)"
+        if ($pass7) { Set-StopKeeperServer }
     } else { $pass7 = $false; Record "7" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
     $allPass = $allPass -and $pass7
+    # both logouts answered and the server is down (or was never ours): the keeper has nothing left to do. Otherwise it tries again.
+    if ($loA.ended -and $loB.ended -and ($pass7 -or -not $serverStarted)) { Complete-StopKeeper }
     # after the viewers and the server were asked to stop: whatever else this run started is ended and confirmed gone
     if (-not (Stop-StartedProcesses)) { $allPass = $false }
     $ranSteps = @($report.steps | ForEach-Object { $_.step })
