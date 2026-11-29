@@ -57,6 +57,8 @@ public sealed class PackTests : IDisposable
         public string? RedirectTo { get; set; }
         /// <summary>Sends half the body and then nothing, with the connection held open.</summary>
         public bool Stall { get; set; }
+        /// <summary>The server waits this long before it answers, as it does when the machine gives it no thread for a while.</summary>
+        public TimeSpan AnswerAfter { get; set; }
 
         private async Task Serve(TcpClient client)
         {
@@ -76,6 +78,7 @@ public sealed class PackTests : IDisposable
                 string answer = redirect
                     ? $"HTTP/1.0 302 Found\r\nLocation: {RedirectTo}\r\nContent-Length: 0\r\n\r\n"
                     : "HTTP/1.0 200 OK\r\n" + (NoLength ? "" : $"Content-Length: {StatedLength ?? Body.Length}\r\n") + "\r\n";
+                await Task.Delay(AnswerAfter, _stop.Token);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(answer), _stop.Token);
                 if (redirect)
                     return;
@@ -115,7 +118,9 @@ public sealed class PackTests : IDisposable
     private static PackOffer OfferFor(PackServer server, byte[] body, string version = "1.0.0") =>
         new("video", version, server.Url(), body.Length, Hash(body));
 
-    private PackStore Store() => new(Root, allowLoopbackHttp: true, idleTimeout: TimeSpan.FromSeconds(2));
+    /// <summary>A store with the viewer's own idle limit. A short limit is a bound on the wall clock that a loaded machine can pass,
+    /// so only the test about the limit sets one.</summary>
+    private PackStore Store(TimeSpan? idleTimeout = null) => new(Root, allowLoopbackHttp: true, idleTimeout);
 
     private int FilesUnderRoot() => Directory.Exists(Root) ? Directory.GetFiles(Root, "*", SearchOption.AllDirectories).Length : 0;
 
@@ -191,6 +196,14 @@ public sealed class PackTests : IDisposable
         Assert.NotNull(Store().Find("video"));
     }
 
+    /// <summary>The other test classes run beside this one in the same process and can keep the server from answering for seconds.</summary>
+    [Fact]
+    public async Task A_reply_that_comes_late_does_not_fail_a_test_that_is_not_about_the_idle_limit()
+    {
+        using var server = new PackServer { Body = GoodZip(), AnswerAfter = TimeSpan.FromSeconds(3) };
+        Assert.Equal(PackInstallResult.Installed, await Store().InstallAsync(OfferFor(server, server.Body)));
+    }
+
     [Fact]
     public async Task A_wrong_hash_is_discarded()
     {
@@ -226,7 +239,7 @@ public sealed class PackTests : IDisposable
     {
         var zip = GoodZip();
         using var server = new PackServer { Body = zip, Stall = true };
-        var result = await Store().InstallAsync(OfferFor(server, zip)).WaitAsync(TimeSpan.FromSeconds(30));
+        var result = await Store(TimeSpan.FromSeconds(2)).InstallAsync(OfferFor(server, zip)).WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(PackInstallResult.DownloadFailed, result);
         Assert.Equal(0, FilesUnderRoot());
     }
