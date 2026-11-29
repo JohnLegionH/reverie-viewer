@@ -164,8 +164,11 @@ function Stop-StartedProcesses([int]$Seconds = 30) {
 # anything touches the accounts, Start-StopKeeper before the first login, Add-StopKeeperViewer for each viewer as it is
 # started, Set-StopKeeperServer for a server the run starts (called with no argument once the run has stopped it), and
 # Complete-StopKeeper once the run has logged everything out itself.
-$script:stopKeeper = $null     # the keeper the calls below write to
-$script:stopKeepers = @()      # every keeper this script started: each holds its accounts until the script ends
+# set once only: a script may load this file again (the live driver does, inside a function) and must not forget its keepers
+if (-not (Get-Variable -Name stopKeepers -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:stopKeeper = $null     # the keeper the calls below write to
+    $script:stopKeepers = @()      # every keeper this script started: each holds its accounts until the script ends
+}
 
 # Waits until no earlier run's clean-up is still going for any of the accounts. An account this run's own keeper covers is skipped.
 function Wait-StopKeeper([string[]]$Accounts, [int]$Seconds = 300) {
@@ -225,9 +228,9 @@ function Add-StopKeeperViewer([string]$LocalAppData) {
     Save-StopKeeperState
 }
 
-function Set-StopKeeperServer([string]$Script, [string]$Control, [string]$Lane) {
+function Set-StopKeeperServer([string]$Script, [string]$Control, [string]$Lane, [int]$StartProcessId = 0) {
     if (-not $script:stopKeeper) { return }
-    $script:stopKeeper.State.server = if ($Script) { [ordered]@{ script = $Script; control = $Control; lane = $Lane } } else { $null }
+    $script:stopKeeper.State.server = if ($Script) { [ordered]@{ script = $Script; control = $Control; lane = $Lane; startPid = $StartProcessId } } else { $null }
     Save-StopKeeperState
 }
 

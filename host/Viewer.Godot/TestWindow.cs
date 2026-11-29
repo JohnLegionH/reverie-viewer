@@ -156,7 +156,9 @@ public static class TestWindow
     /// </summary>
     public static void RestoreOffScreen(IntPtr h, int x, int y)
     {
-        int ex = GetWindowLong(h, GwlExStyle);
+        // a test window is not a tool window of its own: the style is dropped from what was read, in case the launcher's restore had it
+        // set for its one call at that moment, so it is not left on
+        int ex = GetWindowLong(h, GwlExStyle) & ~WsExToolWindow;
         int coming = ex | WsExLayered | WsExNoActivate;
         SetWindowLong(h, GwlExStyle, coming);
         SetLayeredWindowAttributes(h, 0, 0, LwaAlpha);

@@ -196,13 +196,14 @@ function Login($v, [string]$account, [string]$start) {
 function Others($obs) { @($obs.presentation.avatars.each | Where-Object { -not $_.self }) }
 # the server script runs with its output in files: the server it starts inherits the output handles, and a pipe would stay open
 # until the server ended (this call would never return)
-function Server([string]$action) {
+function Server([string]$action, [scriptblock]$started = $null) {
     $o = Join-Path $Sandbox "server-$action.out"; $e = Join-Path $Sandbox "server-$action.err"
     $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
     $p = Start-Process -FilePath "powershell" -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e -ArgumentList @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$serverScript`"", "-Action", $action, "-Control", "`"$ServerControl`"",
         "-GridInfoUrl", "`"$GridInfoUrl`"", "-Lane", $lane, "-LogFolder", "`"$Sandbox`"")
     $null = $p.Handle
+    if ($started) { & $started $p.Id }
     $p.WaitForExit()
     foreach ($f in @($o, $e)) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue | ForEach-Object { Add-Content -LiteralPath $textLog -Value "$_" -Encoding utf8 } } }
     return $p.ExitCode
@@ -230,10 +231,11 @@ try {
     Start-StopKeeper -Folder $Sandbox -Accounts $AccountA, $AccountB
     # 1 the server
     Step "1" "server" {
-        # the keeper stops only a server this run starts: one that is up before the start belongs to someone else
-        if ((Server "status") -ne 0) { Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $(if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }) }
-        $code = Server "start"
-        if ($code -eq 1) { Set-StopKeeperServer }
+        # the keeper stops only a server this run starts: while the start is going it waits for it, and a refused start (the
+        # server is someone else's) is never followed by a stop
+        $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
+        $code = Server "start" { param($startId) Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane -StartProcessId $startId }
+        if ($code -eq 1) { Set-StopKeeperServer } else { Set-StopKeeperServer -Script $serverScript -Control $ServerControl -Lane $lane }
         # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
         # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
         $script:serverStarted = ($code -ne 1)

@@ -91,7 +91,19 @@ try {
     # a viewer that was asked to quit is given its time to close, which is when its automation port stops answering
     $until = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $until -and @($ports | Where-Object { Test-Port $_ }).Count -gt 0) { Start-Sleep -Milliseconds 250 }
-    if ($s.server) {
+    $stopServer = [bool]$s.server
+    if ($stopServer -and $s.server.startPid) {
+        # the run ended while the server's start was still going: it is waited for, and a start that was refused (exit 1) means the
+        # server is someone else's and is left alone
+        $start = Get-Process -Id ([int]$s.server.startPid) -ErrorAction SilentlyContinue
+        if ($start) {
+            $null = $start.Handle
+            if (-not $start.WaitForExit(400000)) { Say "the server's start is still going after 400 s" }
+            elseif ($start.ExitCode -eq 1) { Say "the server's start was refused: the server is not this run's, left alone"; $stopServer = $false }
+            else { Say "the server's start ended with exit $($start.ExitCode)" }
+        }
+    }
+    if ($stopServer) {
         $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $s.server.script -Action stop -Control $s.server.control -Lane $s.server.lane -LogFolder (Split-Path -Parent $State) 2>&1
         $code = $LASTEXITCODE
         foreach ($line in @($out)) { Say "server stop: $line" }

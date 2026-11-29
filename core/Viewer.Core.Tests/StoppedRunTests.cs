@@ -515,6 +515,52 @@ public class StoppedRunTests : IDisposable
         Assert.False(File.Exists(run.Stops));
     }
 
+    // The live driver loads the guard again inside a function each time it starts a viewer: that must not make the script forget
+    // the keeper it already has, or its second login would wait for its own keeper.
+    [Fact]
+    public void A_second_login_after_the_guard_is_loaded_again_does_not_wait_for_the_runs_own_keeper()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string ready = Path.Combine(_dir, "ready-again.txt");
+        var run = WriteLoggedInRun(viewer, string.Join("\n",
+            "Complete-StopKeeper",
+            $"function Start-Again {{ . '{Tool("job-guard.ps1")}'; Wait-StopKeeper -Accounts $account -Seconds 5 }}",
+            "Start-Again",
+            "[Console]::Out.WriteLine('second login reached')"));
+        using var script = StartLiveScript(run.Script, ready);
+
+        Assert.True(script.WaitForExit(TimeSpan.FromSeconds(90)), "the run did not end");
+        Assert.True(_output!.Wait(TimeSpan.FromSeconds(30)), "the run's output did not end");
+        Assert.Contains("second login reached", _output.Result);
+    }
+
+    // A run stopped while the server's start is still going: the keeper waits for that start, and stops the server only when the
+    // start was not refused (a refused start means the server is someone else's).
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public void A_server_start_still_going_decides_whether_the_stopped_runs_server_is_shut_down(int startExit, bool stopped)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var viewer = new StandInViewer();
+        string ready = Path.Combine(_dir, "ready-start-" + startExit + ".txt");
+        var run = WriteLoggedInRun(viewer, string.Join("\n",
+            $"$start = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-Command', '\"Start-Sleep -Seconds 8; exit {startExit}\"'",
+            "$stand = Get-ChildItem -LiteralPath (Split-Path -Parent $PSCommandPath) -Filter 'server-stand-in.ps1'",
+            "Set-StopKeeperServer -Script $stand.FullName -Control 'control-stand-in' -Lane 'lane-stand-in' -StartProcessId $start.Id",
+            "Set-Content -LiteralPath \"$PidFile.starting\" -Value 'starting'",
+            "Start-Sleep -Seconds 600"));
+        using var script = StartLiveScript(run.Script, ready);
+        Assert.True(WaitFor(() => File.Exists(ready + ".starting") || script.HasExited, 90), "the run did not get as far as the server start");
+
+        script.Kill(entireProcessTree: false);
+
+        string log = Path.Combine(run.Folder, "stop-keeper.log");
+        Assert.True(WaitFor(() => { try { return File.ReadAllText(log).Contains("clean-up finished"); } catch (IOException) { return false; } }, 90), "the clean-up did not finish");
+        Assert.Equal(stopped, File.Exists(run.Stops));
+    }
+
     [Theory]
     [InlineData("stock-smoke.ps1")]
     [InlineData("live-check.ps1")]
