@@ -10,8 +10,9 @@
 # after each other must see the same folder). It names the run's own process, the claim wrappers around it, the claims it runs
 # under, its sandbox and, when it starts a server, how to stop that server. A run that finished cleanly marks its record done.
 # For each record of the same kind that is not done and whose run is no longer running:
-#   1 processes  whatever the dead run started and is still running is ended: processes under its process id, and processes
-#                whose command line names its sandbox folder (a fresh folder per run, so no other run's).
+#   1 processes  what the job guard did not end: a PowerShell or viewer process whose command line names the dead run's sandbox
+#                folder (a fresh folder per run, so no other run's). Nothing is ended by its parent's process id, which Windows
+#                gives out again.
 #   2 server     only a server that run started: if it is still up and the run's claim on it is still held, so it is that run's,
 #                it is stopped through its own stop script (a clean shutdown, never a kill).
 #   3 online     with that server down and its user database named (NV_STOCK_USER_DB: the SQLite file of a stand-alone TEST
@@ -148,24 +149,11 @@ function Stop-RunLeftovers($State) {
     # this process and everything above it is never ended
     $mine = @{}; $at = [int]$PID
     while ($at -and -not $mine[$at]) { $mine[$at] = $true; $p = $all | Where-Object { [int]$_.ProcessId -eq $at } | Select-Object -First 1; $at = if ($p) { [int]$p.ParentProcessId } else { 0 } }
-    $ownerStart = if ($State.owner.start) { (New-Object DateTime ([long]$State.owner.start), ([DateTimeKind]::Utc)) } else { $null }
     $found = @{}
-    if ($ownerStart) {
-        # its children: a child that started after it, then theirs. (A child is not older than its parent.)
-        $queue = New-Object System.Collections.Generic.Queue[object]; $queue.Enqueue(@([int]$State.owner.pid, $ownerStart))
-        while ($queue.Count -gt 0) {
-            $parent = $queue.Dequeue()
-            foreach ($c in $all) {
-                if ([int]$c.ParentProcessId -eq $parent[0] -and $c.CreationDate -and $c.CreationDate.ToUniversalTime() -ge $parent[1] -and -not $found[[int]$c.ProcessId]) {
-                    $found[[int]$c.ProcessId] = $c; $queue.Enqueue(@([int]$c.ProcessId, $c.CreationDate.ToUniversalTime()))
-                }
-            }
-        }
-    }
     if ($State.sandbox) {
         $needle = ([string]$State.sandbox).TrimEnd('\')
         $pattern = [regex]::Escape($needle) -replace '\\\\', '[\\/]'
-        foreach ($c in $all) { if ($c.CommandLine -and $c.CommandLine -match ($pattern + '(?![A-Za-z0-9_.-])')) { $found[[int]$c.ProcessId] = $c } }
+        foreach ($c in $all) { if ($c.Name -match '^(powershell\.exe|Reverie.*\.exe)$' -and $c.CommandLine -and $c.CommandLine -match ($pattern + '(?![A-Za-z0-9_.-])')) { $found[[int]$c.ProcessId] = $c } }
     }
     foreach ($id in @($found.Keys)) {
         if ($mine[$id]) { continue }
@@ -184,7 +172,8 @@ function Invoke-RunServer($Server, [string]$Action, [string]$LogFolder) {
 function Invoke-RunCleanup([string]$Kind) {
     $folder = Get-RunRecordFolder
     foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter "$Kind-*.json" -ErrorAction SilentlyContinue)) {
-        $state = Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json
+        try { $state = Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json }
+        catch { Write-Host "run-cleanup: $($file.Name) cannot be read: left as it is"; continue }
         if ($state.done -or (Test-RunProcess $state.owner)) { continue }
         Write-Host "run-cleanup: an earlier $Kind run ended without finishing ($($file.Name))"
         $complete = $true
@@ -202,16 +191,18 @@ function Invoke-RunCleanup([string]$Kind) {
         foreach ($t in @($state.claims)) { if ($t) { $release.Add([string]$t) } }
         if ($state.server) {
             $logs = $folder
-            $up = (Invoke-RunServer $state.server "status" $logs) -eq 0
+            $status = Invoke-RunServer $state.server "status" $logs   # 0 up, 1 down, anything else: not known
+            $up = $status -ne 1
             $serverClaims = @(@($state.server.claims) | Where-Object { $_ })
-            if ($up) {
+            if ($status -eq 0) {
                 # up: it is the dead run's only while that run's claim on it is still held
                 $held = @(Get-RunHeldTokens)
                 $ours = @($serverClaims | Where-Object { $held -contains $_ }).Count -gt 0
-                if ($ours) { [void](Invoke-RunServer $state.server "stop" $logs); $up = (Invoke-RunServer $state.server "status" $logs) -eq 0 }
+                if ($ours) { [void](Invoke-RunServer $state.server "stop" $logs); $up = (Invoke-RunServer $state.server "status" $logs) -ne 1 }
                 else { Write-Host "run-cleanup: a server is up that cannot be shown to be the earlier run's: left alone" }
             }
-            if (-not $up) {
+            if ($up) { $complete = $false; Write-Host "run-cleanup: that server is not shown to be down: its marks and claim are left, and looked at again next time" }
+            else {
                 if ($state.server.userDb) {
                     try { $n = Invoke-RunSql $state.server.userDb ("UPDATE GridUser SET Online='false' WHERE lower(Online)='true' AND CAST(Login AS INTEGER) >= " + [long]$state.started)
                           Write-Host "run-cleanup: cleared $n online mark(s) on the test server's user database" }
@@ -225,6 +216,9 @@ function Invoke-RunCleanup([string]$Kind) {
             }
         }
         if ($wrapperAlive) { Write-Host "run-cleanup: a claim wrapper of that run is still running: its claims are its own to release"; $complete = $false }
+        elseif (@(@($state.wrappers) | Where-Object { $_ }).Count -eq 0) {
+            if ($release.Count -gt 0) { Write-Host "run-cleanup: that run had no claim wrapper on record, so its claims cannot be shown to be left over: not released" }
+        }
         elseif ($release.Count -gt 0) {
             if (-not (Get-RunLaneLock)) { Write-Host "run-cleanup: no lane lock named: claims left as they are"; $complete = $false }
             else {

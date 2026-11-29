@@ -478,6 +478,50 @@ public class StoppedRunTests : IDisposable
         Assert.Equal("token-of-the-server", Lines(l.Releases));
     }
 
+    [Fact]
+    public void A_dead_run_with_no_claim_wrapper_on_record_has_no_claim_released_for_it()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var l = NewLeftovers();
+        WriteRecord(l, "live-check", NoSuchProcess, NoSuchProcess, null, "$r.State.wrappers = @()");
+
+        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
+
+        Assert.Equal("", Lines(l.Releases));
+    }
+
+    [Fact]
+    public void A_process_under_the_dead_runs_old_id_that_does_not_name_its_folder_is_left_alone()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var l = NewLeftovers();
+        using var someoneElses = StartSleeper("a child of whoever has the process id now");
+        // the record's owner has this test's process id and another start time: the id was given to another process since
+        WriteRecord(l, "live-check", NoSuchProcess, NoSuchProcess, null, $"$r.State.owner = @{{ pid = {Environment.ProcessId}; start = '1' }}");
+
+        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
+
+        Assert.True(Running(someoneElses.Id), "a process that is not the dead run's was ended");
+    }
+
+    [Theory]
+    [InlineData("3", "the status could not be read")]
+    [InlineData("0", "it is up and cannot be shown to be the dead run's")]
+    public void A_server_not_shown_to_be_down_keeps_its_marks_and_claim_and_is_looked_at_again(string statusExit, string why)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var l = NewLeftovers(serverStatusExit: statusExit);
+        WriteRecord(l, "stock-smoke", NoSuchProcess, NoSuchProcess, null,
+            $"$r.State.server = @{{ script = '{l.Server}'; control = 'control'; lane = 'example'; claims = @('a-claim-not-held-now'); userDb = '' }}");
+
+        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
+        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
+
+        Assert.DoesNotContain("a-claim-not-held-now", Lines(l.Releases));
+        Assert.True(Lines(l.Calls).Split((char)10).Count(c => c == "status") == 2, why + ": the record was closed");
+        Assert.DoesNotContain("stop", Lines(l.Calls));
+    }
+
     [Theory]
     [InlineData("live-check", true)]
     [InlineData("live-driver", true)]

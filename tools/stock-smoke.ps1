@@ -201,16 +201,14 @@ function Login($v, [string]$account, [string]$start) {
 function Others($obs) { @($obs.presentation.avatars.each | Where-Object { -not $_.self }) }
 # the server script runs with its output in files: the server it starts inherits the output handles, and a pipe would stay open
 # until the server ended (this call would never return)
-function Server([string]$action, [scriptblock]$started = $null) {
+function Server([string]$action) {
     $o = Join-Path $Sandbox "server-$action.out"; $e = Join-Path $Sandbox "server-$action.err"
     $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
     $p = Start-Process -FilePath "powershell" -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e -ArgumentList @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$serverScript`"", "-Action", $action, "-Control", "`"$ServerControl`"",
         "-GridInfoUrl", "`"$GridInfoUrl`"", "-Lane", $lane, "-LogFolder", "`"$Sandbox`"")
     $null = $p.Handle
-    if ($started) { while (-not $p.WaitForExit(500)) { & $started } }
     $p.WaitForExit()
-    if ($started) { & $started }
     foreach ($f in @($o, $e)) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue | ForEach-Object { Add-Content -LiteralPath $textLog -Value "$_" -Encoding utf8 } } }
     return $p.ExitCode
 }
@@ -236,16 +234,15 @@ $record = New-RunRecord -Kind "stock-smoke" -Accounts $AccountA, $AccountB -Sand
 try {
     # 1 the server
     Step "1" "server" {
-        # the record names the server before it is started, and the claim its control script takes for it as soon as that appears
-        # (one that was already held before the start is someone else's); a refused start takes the server out of the record
+        # the record names the server before it is started; a refused start takes it out again. The claim its control script takes
+        # is recorded only once the start has returned without a refusal: only then is the claim on that name this run's
         $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
-        $script:claimsBefore = @(if ($env:NV_STOCK_SERVER_CLAIM) { Get-RunClaims @($env:NV_STOCK_SERVER_CLAIM) })
         $record.State.server = [pscustomobject]@{ script = $serverScript; control = $ServerControl; lane = $lane; claims = @(); userDb = [string]$env:NV_STOCK_USER_DB }
         Save-RunRecord $record
-        $code = Server "start" {
-            if (-not $env:NV_STOCK_SERVER_CLAIM -or @($record.State.server.claims).Count -gt 0) { return }
-            $new = @(Get-RunClaims @($env:NV_STOCK_SERVER_CLAIM) | Where-Object { $script:claimsBefore -notcontains $_ })
-            if ($new.Count -gt 0) { $record.State.server.claims = $new; Save-RunRecord $record }
+        $code = Server "start"
+        if ($code -ne 1 -and $env:NV_STOCK_SERVER_CLAIM) {
+            $record.State.server.claims = @(Get-RunClaims @($env:NV_STOCK_SERVER_CLAIM) | Where-Object { $_ -ne $env:CLAIM_TOKEN })
+            Save-RunRecord $record
         }
         if ($code -eq 1) { $record.State.server = $null; Save-RunRecord $record }
         # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
