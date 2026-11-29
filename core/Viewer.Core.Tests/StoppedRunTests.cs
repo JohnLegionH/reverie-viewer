@@ -394,7 +394,7 @@ public class StoppedRunTests : IDisposable
         string path = Path.Combine(_dir, "lines-" + Guid.NewGuid().ToString("N")[..8] + ".ps1");
         File.WriteAllText(path, string.Join("\n", new[] { "$ErrorActionPreference = 'Stop'", $". '{Tool("run-cleanup.ps1")}'" }.Concat(lines)));
         var r = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], TimeSpan.FromMinutes(2),
-            new Dictionary<string, string?> { ["NV_RUN_RECORDS"] = l.Records, ["NV_LANE_LOCK"] = l.LaneLock, ["CLAIM_TOKEN"] = null, ["NV_CLAIM_WRAPPER"] = null });
+            new Dictionary<string, string?> { ["NV_RUN_RECORDS"] = l.Records, ["NV_LANE_LOCK"] = l.LaneLock, ["CLAIM_TOKEN"] = null, ["NV_CLAIM_WRAPPER"] = null, ["NV_RUN_SETTLE_SECONDS"] = "1" });
         Assert.True(r.ExitCode == 0, r.Output);
         return r.Output;
     }
@@ -462,6 +462,35 @@ public class StoppedRunTests : IDisposable
 
         Assert.True(Lines(l.Releases) == "", why + ": a claim was released");
         Assert.True(Running(alive.Id), why + ": a running process was ended");
+    }
+
+    [Fact]
+    public void The_claim_on_a_downed_server_is_released_even_while_the_dead_runs_wrapper_is_still_ending()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var l = NewLeftovers();
+        using var wrapper = StartSleeper("stand-in for a claim wrapper that is still releasing");
+        WriteRecord(l, "stock-smoke", NoSuchProcess, wrapper.Id, null,
+            $"$r.State.server = @{{ script = '{l.Server}'; control = 'control'; lane = 'example'; claims = @('token-of-the-server'); userDb = '' }}");
+
+        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
+
+        Assert.Equal("token-of-the-server", Lines(l.Releases));
+    }
+
+    [Theory]
+    [InlineData("live-check", true)]
+    [InlineData("live-driver", true)]
+    [InlineData("stock-smoke", false)]
+    public void After_a_dead_live_run_the_next_start_waits_for_the_region_to_drop_its_account(string kind, bool waits)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var l = NewLeftovers();
+        WriteRecord(l, kind, NoSuchProcess, NoSuchProcess, null);
+
+        string output = RunCleanupLines(l, $"Invoke-RunCleanup -Kind '{kind}'");
+
+        Assert.Equal(waits, output.Contains("waiting 1 s for the region to drop the dead viewer's account"));
     }
 
     [Fact]

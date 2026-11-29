@@ -21,6 +21,8 @@
 #                claims the record names (its avatar claims by account, the claim it is directly under, and the claim on its server,
 #                found by the resource name in NV_STOCK_SERVER_CLAIM) are released through the lane lock's own release (lane-lock.sh beside NV_CLAIM_WRAPPER,
 #                or NV_LANE_LOCK). The claim this run itself is under is never released.
+# A live check or live driver logs in to a region that is already running, whose online marks are in a grid's database: after a
+# dead one, the clean-up waits (NV_RUN_SETTLE_SECONDS, default 90) for the region to time the dead viewer out.
 # A run whose own claim must be free before it can be claimed again (every process of the earlier run ended at once, as at a
 # restart of the computer) is cleaned up before the new claim is asked for:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File <repo>\tools\run-cleanup.ps1 -CleanKind live-check|live-driver|stock-smoke
@@ -187,6 +189,14 @@ function Invoke-RunCleanup([string]$Kind) {
         Write-Host "run-cleanup: an earlier $Kind run ended without finishing ($($file.Name))"
         $complete = $true
         Stop-RunLeftovers $state
+        if ($Kind -like "live-*") {
+            # A running region goes on counting a viewer that ended without logging out until it times it out, and refuses the
+            # account's next login until then. Its marks are in the grid's own database, which is never touched: the next start waits.
+            $settle = 90
+            if ($env:NV_RUN_SETTLE_SECONDS -match '^\d{1,4}$') { $settle = [int]$env:NV_RUN_SETTLE_SECONDS }
+            Write-Host "run-cleanup: waiting $settle s for the region to drop the dead viewer's account"
+            Start-Sleep -Seconds $settle
+        }
         $wrapperAlive = @(@($state.wrappers) | Where-Object { Test-RunProcess $_ }).Count -gt 0
         $release = New-Object System.Collections.Generic.List[string]
         foreach ($t in @($state.claims)) { if ($t) { $release.Add([string]$t) } }
@@ -207,7 +217,11 @@ function Invoke-RunCleanup([string]$Kind) {
                           Write-Host "run-cleanup: cleared $n online mark(s) on the test server's user database" }
                     catch { Write-Host "run-cleanup: the online marks were not cleared: $($_.Exception.Message)"; $complete = $false }
                 } else { Write-Host "run-cleanup: no user database named (NV_STOCK_USER_DB): online marks left as they are" }
-                foreach ($t in $serverClaims) { $release.Add([string]$t) }
+                # the claim on the server is the server's, which is down: no wrapper releases it
+                foreach ($t in $serverClaims) {
+                    if (-not (Get-RunLaneLock)) { $complete = $false; continue }
+                    foreach ($line in @(Invoke-RunLaneLock @("release", $t, "run-cleanup: the server the claim was for is down"))) { Write-Host "run-cleanup: $line" }
+                }
             }
         }
         if ($wrapperAlive) { Write-Host "run-cleanup: a claim wrapper of that run is still running: its claims are its own to release"; $complete = $false }
