@@ -9,8 +9,7 @@ using Xunit;
 namespace Viewer.Core.Tests;
 
 /// <summary>
-/// Dragging your own avatar up and down in each camera view: the camera stops short of straight overhead and straight underneath in
-/// every one, and the press that starts the drag turns the avatar as the official viewer does (llagentcamera.cpp setFocusOnAvatar:
+/// Dragging your own avatar up and down in each camera view: the picture never turns over in any of them, and the press that starts the drag turns the avatar as the official viewer does (llagentcamera.cpp setFocusOnAvatar:
 /// the view's own angle is taken out, so in the front view the avatar keeps facing the camera). Each test builds its own camera.
 /// </summary>
 public sealed class CameraViewDragTests
@@ -80,7 +79,10 @@ public sealed class CameraViewDragTests
         {
             float fromUp = DegreesFromUp(sights[i]);
             Assert.True(sights[i].X * ahead > 0f, $"frame {i}: the camera passed over or under the avatar (sight {sights[i]})");
-            Assert.True(fromUp >= 4.9f && fromUp <= 179.05f, $"frame {i}: {fromUp:F1} degrees from straight up");
+            // the official 5 degrees applies where the view looks along the avatar; looking back, the official viewer limits the
+            // pitch that raises the sight by the agent's pitch alone, and only straight up itself is kept off limits
+            float highest = ahead > 0f ? 4.9f : 0.95f;
+            Assert.True(fromUp >= highest && fromUp <= 179.05f, $"frame {i}: {fromUp:F1} degrees from straight up");
         }
     }
 
@@ -99,7 +101,7 @@ public sealed class CameraViewDragTests
     [Theory]
     [InlineData("front", 0f)]
     [InlineData("rear", 0f)]
-    [InlineData("side", 35f)]   // the official formula takes the side view's offset angle, not its line of sight
+    [InlineData("side", 35.53f)]   // the offset angle (35) turned about the camera's own up with its sight 11.31 degrees down, then flattened
     public void A_press_on_the_avatar_turns_it_by_the_official_amount(string view, float turnDegrees)
     {
         var camera = new AgentCamera { PositionHalfLife = 0, AvatarHeight = 1.9f };

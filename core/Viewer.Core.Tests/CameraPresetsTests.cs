@@ -64,16 +64,17 @@ public class CameraPresetsTests
     }
 
     [Fact]
-    public void A_view_taken_after_tilting_on_the_avatar_keeps_the_tilt()
+    public void A_view_taken_after_tilting_on_the_avatar_leaves_the_tilt_out_as_the_official_save_does()
     {
         var seen = new FollowCamera();
-        PoseOf(seen);
+        var level = PoseOf(seen);
         seen.OrbitOver(0.4f);
-        var before = PoseOf(seen);
+        var tilted = PoseOf(seen);
+        Assert.True((tilted.Eye - level.Eye).Length() > 0.5f, "the tilt did not move the camera");
         var (offset, focus) = seen.CurrentView();
         var picked = new FollowCamera();
         picked.ApplyView(offset, focus);
-        Same(before, PoseOf(picked));
+        Same(level, PoseOf(picked));
     }
 
     [Fact]
