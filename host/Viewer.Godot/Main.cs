@@ -78,7 +78,6 @@ public partial class Main : Node
     private float _lookDx, _lookDy;
     private Crosshair? _crosshair;
     private CanvasLayer? _crosshairLayer;
-    private bool _scriptedMouseLook;   // set while the automation API changes the view
     // the user's own avatar moved from the keyboard (set while a session is presented); the keys held, by key name
     private OwnAvatarDriver? _driver;
     private readonly System.Collections.Generic.Dictionary<string, Viewer.Motion.MoveCommand> _keysDown = new();
@@ -165,6 +164,12 @@ public partial class Main : Node
         CarrySettingsOver();   // before anything reads the settings
         _logger = new EngineLogger(EngineLog = new EngineLogRoute(Log));
         OS.AddLogger(_logger);
+        // the one way to the system pointer, in place before any window or control is made (a test viewer passes nothing on)
+        bool developmentBuild = false;
+#if NV_AUTOMATION
+        developmentBuild = true;
+#endif
+        PointerControl.Install(this, developmentBuild, OS.GetCmdlineUserArgs(), (what, passed) => Log.Info("pointer.request", CoreLog.F("request", what), CoreLog.F("passed-to-engine", passed)));
         // the kept collections, the Variant disposal's getter and queue, made before the first frame
         KeptCollections.PrepareAtStartup();
         Log.Info("godot.kept_setup", CoreLog.F("ms", Math.Round(KeptCollections.SetupMs, 3)), CoreLog.F("frame", KeptCollections.PreparedAtFrame),
@@ -408,8 +413,7 @@ public partial class Main : Node
         }
         if (on) _follow.EnterMouselook(); else _follow.LeaveMouselook();
         if (OwnAvatars is { } avatars) avatars.Scene.HideSelf = on;
-        // the real mouse is captured only when the real mouse or keyboard entered it: a scripted entry (the automation API) leaves the user's pointer alone
-        Input.MouseMode = on && !_scriptedMouseLook ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+        PointerControl.Gate.SetCaptured(on);   // a test viewer records this and leaves the system pointer alone
         if (_crosshair is not null) _crosshair.Visible = on && MouseLookSetting.ShowCrosshairs();
         Log.Info("mouselook", CoreLog.F("state", on ? "on" : "off"));
     }
@@ -721,7 +725,7 @@ public partial class Main : Node
                     Controls.MouseDown(MaskOf(b), validPoint: true, mouseSteering: steering);
                     _cameraTool = true;
                     _cameraToolPressAt = b.Position;
-                    if (!_scriptedMouseLook) Input.MouseMode = Input.MouseModeEnum.Captured;   // the pointer is hidden and held while the camera is dragged
+                    PointerControl.Gate.SetCaptured(true);   // the pointer is hidden and held while the camera is dragged
                     return true;
                 }
                 _steer.MouseDown(b.Position.X, b.Position.Y);
@@ -815,7 +819,7 @@ public partial class Main : Node
                 if (valid) FocusOnPick(pick);
                 Controls.MouseDown(MaskOf(b), valid);
                 _cameraTool = true;
-                if (!_scriptedMouseLook) Input.MouseMode = Input.MouseModeEnum.Captured;   // the pointer is hidden while the camera is dragged
+                PointerControl.Gate.SetCaptured(true);   // the pointer is hidden while the camera is dragged
                 return true;
             }
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } when _cameraTool:
@@ -825,10 +829,10 @@ public partial class Main : Node
                 _cameraTool = false;
                 if (!_mouseLook.Active)
                 {
-                    Input.MouseMode = Input.MouseModeEnum.Visible;
+                    PointerControl.Gate.SetCaptured(false);
                     // after mouse steering the pointer comes back where the button went down (lltoolfocus.cpp handleMouseUp); only a window
                     // that has the system's focus moves the pointer, so a window working in the background never takes it
-                    if (steered && _cameraToolPressAt is { } back && GetWindow().HasFocus()) GetViewport().WarpMouse(back);
+                    if (steered && _cameraToolPressAt is { } back && GetWindow().HasFocus()) PointerControl.Gate.Warp(back.X, back.Y);
                 }
                 _cameraToolPressAt = null;
                 return true;
@@ -1449,7 +1453,6 @@ public partial class Main : Node
     public object? AutomationMouseLook(string action, float dx, float dy, bool down)
     {
         if (_driver is null) return null;
-        _scriptedMouseLook = true;   // the pointer is not captured for a scripted change
         bool known = true;
         switch (action)
         {
@@ -1469,7 +1472,6 @@ public partial class Main : Node
             case "state": break;
             default: known = false; break;
         }
-        _scriptedMouseLook = false;
         var input = _driver.Input;
         return new
         {
@@ -1516,7 +1518,7 @@ public partial class Main : Node
             case "orbit_over_deg": _follow.UnlockView(); _follow.OrbitOver((float)(value * ToRad)); break;
             case "pan_left_m": _follow.UnlockView(); _follow.PanLeft((float)value); break;
             case "pan_up_m": _follow.UnlockView(); _follow.PanUp((float)value); break;
-            case "wheel": { bool past = _follow.ScrollWheel((float)value); _scriptedMouseLook = true; _mouseLook.WheelIn(past); _scriptedMouseLook = false; break; }
+            case "wheel": { bool past = _follow.ScrollWheel((float)value); _mouseLook.WheelIn(past); break; }
             case "reset": _follow.ResetView(changeCamera: true, turnAvatar: false); break;
             case "state": break;
             default: return null;
