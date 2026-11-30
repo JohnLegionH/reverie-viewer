@@ -109,7 +109,9 @@ if ($Stock -and -not $env:NV_SOUND_LIVE_INNER) {
     $started = $false; $runCode = 3
     try {
         $c = Invoke-StockServer "start"
-        $started = ($c -ne 1)   # exit 1 is a refusal: the server is someone else's and is not stopped here
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal, 3 started nothing, and 2 is a failed
+        # start that stock-server.ps1 has already stopped: a second stop could reach a server another run started since, and end its claim.
+        $started = (@(1, 2, 3) -notcontains $c)
         Write-Output "stock server start exit $c"
         if ($c -eq 0) {
             $env:NV_SOUND_LIVE_INNER = "1"

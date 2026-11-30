@@ -94,6 +94,9 @@ public sealed class DecodeScheduler : IDisposable
     public int Created { get { lock (_lock) return _created; } }
     public bool Stopped { get { lock (_lock) return _workers.All(w => w.WrittenOff); } }
 
+    /// <summary>Tests: decodes waiting for a decode thread.</summary>
+    internal int Queued => _queue.Count;
+
     /// <summary>Runs <paramref name="work"/> on a decode thread. Faults with <see cref="DecodeDeadlineException"/> past the
     /// deadline, <see cref="DecodeStoppedException"/> once decoding has stopped; otherwise the work's result or exception.
     /// <paramref name="what"/> names it in the log (an asset id, never bytes).</summary>

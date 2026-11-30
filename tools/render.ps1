@@ -308,6 +308,7 @@ if ($wantParallel) {
     # the exit code a single run over both backends gives: 3 only when no backend rendered a case, 2 for no section, 1 for any failure
     $final = if (@($codes | Where-Object { $_ -ne 3 }).Count -eq 0) { 3 } elseif ($codes -contains 2) { 2 } elseif (@($codes | Where-Object { $_ -notin @(0, 3) }).Count -gt 0) { 1 } else { 0 }
     Invoke-CrashTrim ($final -eq 0 -and $mnoGolden -eq 0)
+    if (-not (Stop-StartedProcesses) -and $final -eq 0) { $final = 1 }
     exit $final
 }
 . (Join-Path $PSScriptRoot "render-serve.ps1")
@@ -354,9 +355,12 @@ function Exit-Render([int]$code) {
     if ($code -eq 0 -and (@($cases | Where-Object Status -eq "NO RESULT").Count -gt 0 -or ($FailOnNoGolden -and @($cases | Where-Object Status -eq "NO GOLDEN").Count -gt 0))) { $code = 1 }
     if (-not $PlanOnly -and @($cases | Where-Object Status -ne "SKIP").Count -eq 0) {
         Write-Output "RENDERED NO CASE: $($cases.Count) case(s) reported, all skipped$(if ($OnlyCases) { " (-OnlyCases '$OnlyCases' matched none of the cases these sections render)" })"
+        [void](Stop-StartedProcesses)
         exit 3
     }
     Invoke-CrashTrim ($code -eq 0 -and @($cases | Where-Object Status -eq "NO GOLDEN").Count -eq 0)
+    # nothing the run started outlives it: ended and confirmed before the run ends, and so before its claim can be released
+    if (-not (Stop-StartedProcesses) -and $code -eq 0) { $code = 1 }
     exit $code
 }
 function Write-JUnit {
@@ -732,7 +736,7 @@ function Invoke-UiSceneCases {
     # every interface window and the in-world frame, each on its own, in the Classic look on each backend; the login screen and the in-world
     # frame also in High contrast. Goldens: fixtures\ui\golden-ui-<scene>-<look>-<backend>.png (-Propose writes a missing one; approved after
     # viewing). The negative control draws the in-world frame with the accent and the text colour replaced (--tr-alter=wrongtoken): the diff MUST fail.
-    $scenes = @("inworld", "inventory", "outfits", "people", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog", "permission", "inspect", "land", "personal", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview", "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "build", "build-look", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting", "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue", "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo", "gestures-used", "addons", "addon-ao", "addon-rlv", "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog")
+    $scenes = @("inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog", "permission", "inspect", "land", "personal", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview", "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "build", "build-look", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting", "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue", "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo", "gestures-used", "addons", "addon-ao", "addon-rlv", "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog", "music-ask", "music-ask-150", "music-ask-200", "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "hover", "hover-150", "hover-200", "hover-off")
     $plan = @()
     if ($UiSceneOnly) { $scenes = @($scenes | Where-Object { $_ -eq $UiSceneOnly }) }
     foreach ($sc in $scenes) { $plan += ,@($sc, "classic") }
@@ -754,6 +758,27 @@ function Invoke-UiSceneCases {
             $r = Invoke-Render $be "ui-$sc-$look-$be" "`"--tr-golden=$golden`" --tr-ui=$sc --tr-theme=$look"
             $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
             Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+        }
+        # the hover height window with a typed word's message (--tr-hover-message), at 100, 150 and 200 %: the usual picture, and
+        # the same layout with the window kept at the smallest supported size (--tr-ui-small-window)
+        foreach ($sc in @("hover", "hover-150", "hover-200")) {
+            if ($UiSceneOnly -and $sc -ne $UiSceneOnly) { continue }
+            foreach ($size in @("", "-small")) {
+                $name = "ui_${sc}-message${size}_classic_$be"
+                $golden = Join-Path $repo "fixtures\ui\golden-ui-$sc-message$size-classic-$be.png"
+                $drawn = "--tr-ui=$sc --tr-theme=classic --tr-hover-message$(if ($size) { " --tr-ui-small-window" })"
+                if (-not (Test-Path -LiteralPath $golden)) {
+                    $r = Invoke-Render $be "proposal-ui-$sc-message$size-classic-$be" $drawn
+                    if ($Propose -and $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be) {
+                        Copy-Item -LiteralPath (Join-Path $out "proposal-ui-$sc-message$size-classic-$be.png") -Destination (Get-ProposalTarget $golden)
+                        Add-Case $name "NO GOLDEN" "no golden: PROPOSED $(Get-ProposalTarget $golden) (not installed; approve it after viewing, then install it)" $r.Seconds
+                    } else { Add-Case $name (Get-NoGoldenStatus $r $be) "no committed golden $golden (render exit $($r.Exit): $(if ($r.Json) { $r.Json.failures -join ' | ' }))" $r.Seconds }
+                    continue
+                }
+                $r = Invoke-Render $be "ui-$sc-message$size-classic-$be" "`"--tr-golden=$golden`" $drawn"
+                $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
+                Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+            }
         }
         $golden = Join-Path $repo "fixtures\ui\golden-ui-appearance-shape-classic-$be.png"
         if (Test-Path -LiteralPath $golden) {
@@ -862,25 +887,21 @@ function Invoke-HandleCases {
 function Invoke-ProportionsCases {
     # the window's own 3D view shows a sphere and a cube as a circle and a square (--tr-proportions=PCT:STEP,...): windowed sizes of other proportions than the
     # screen's, a resize, the maximized window and the full-screen one, at 100 % and at 150 % content scale (the display scale of a 2560x1440 screen at 144 dpi).
-    # The window is the usual one (not the quarter-of-the-screen test window), as the run sets its own size. The negative control stretches the scene sideways
-    # (--tr-alter=stretch) and the run MUST fail.
-    $prior = $env:NV_TEST_WINDOW_FULL
-    $env:NV_TEST_WINDOW_FULL = "1"
-    try {
-        foreach ($be in $Backends) {
-            foreach ($c in @(@(100, "1280x720,1920x1080,2560x1080,1000x900,720x1000,maximized,fullscreen"), @(150, "1280x720,2560x1080,maximized,fullscreen"))) {
-                $name = "proportions_$($c[0])_$be"
-                $r = Invoke-Render $be $name "--tr-proportions=$($c[0]):$($c[1])"
-                $p = $r.Json.proportions
-                $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $p -and -not @($p.problems).Count -and @($p.steps).Count -gt 0
-                $steps = if ($p) { (@($p.steps | ForEach-Object { "$($_.step): picture $($_.picture), sphere $($_.sphere_width_over_height), cube $($_.cube_width_over_height)" }) -join "; ") } else { "no result" }
-                Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $steps$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + (@($r.Json.failures) -join ' | ') })" $r.Seconds
-            }
-            $n = Invoke-Render $be "proportions_negative_$be" "--tr-proportions=100:1280x720 --tr-alter=stretch"
-            if ($n.Exit -ne 0 -and @($n.Json.proportions.problems).Count -gt 0) { Add-Case "proportions_negative_$be" "PASS" "the stretched picture was rejected: $(@($n.Json.proportions.problems)[0])" $n.Seconds }
-            else { Add-Case "proportions_negative_$be" "FAIL" "the stretched picture was not rejected (exit $($n.Exit))" $n.Seconds }
+    # The run sets its own window sizes in the usual off-screen test window: maximized and full screen are drawn at those sizes without either window mode, which
+    # would put the window on a monitor. The negative control stretches the scene sideways (--tr-alter=stretch) and the run MUST fail.
+    foreach ($be in $Backends) {
+        foreach ($c in @(@(100, "1280x720,1920x1080,2560x1080,1000x900,720x1000,maximized,fullscreen"), @(150, "1280x720,2560x1080,maximized,fullscreen"))) {
+            $name = "proportions_$($c[0])_$be"
+            $r = Invoke-Render $be $name "--tr-proportions=$($c[0]):$($c[1])"
+            $p = $r.Json.proportions
+            $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $p -and -not @($p.problems).Count -and @($p.steps).Count -gt 0
+            $steps = if ($p) { (@($p.steps | ForEach-Object { "$($_.step): picture $($_.picture), sphere $($_.sphere_width_over_height), cube $($_.cube_width_over_height)" }) -join "; ") } else { "no result" }
+            Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $steps$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + (@($r.Json.failures) -join ' | ') })" $r.Seconds
         }
-    } finally { $env:NV_TEST_WINDOW_FULL = $prior }
+        $n = Invoke-Render $be "proportions_negative_$be" "--tr-proportions=100:1280x720 --tr-alter=stretch"
+        if ($n.Exit -ne 0 -and @($n.Json.proportions.problems).Count -gt 0) { Add-Case "proportions_negative_$be" "PASS" "the stretched picture was rejected: $(@($n.Json.proportions.problems)[0])" $n.Seconds }
+        else { Add-Case "proportions_negative_$be" "FAIL" "the stretched picture was not rejected (exit $($n.Exit))" $n.Seconds }
+    }
 }
 
 function Invoke-NeighbourCases {
@@ -1171,6 +1192,10 @@ foreach ($be in $Backends) {
     $x = Invoke-Render $be "haze-noexposure-$be" "--tr-haze=noexposure `"--tr-environment=$duskSky`""
     $okx = $x.Exit -ne 0 -and $x.Json.haze -and (($x.Json.haze.rows | Measure-Object max_error -Maximum).Maximum -gt $x.Json.haze.tolerance)
     Add-Case "haze_noexposure_$be" ($(if ($okx) { "PASS" } else { "FAIL" })) "the faces without the automatic exposure fail the model (exit $($x.Exit), largest error $(if ($x.Json.haze) { ($x.Json.haze.rows | Measure-Object max_error -Maximum).Maximum } else { 'none' }))" $x.Seconds
+    # the glow pass drawing beside the view (as while a glowing face is in view) must leave the view's exposure and colours as they are
+    $g = Invoke-Render $be "haze-glow-$be" "--tr-haze=glow `"--tr-environment=$duskSky`""
+    $okg = $g.Exit -eq 0 -and $g.Json.backend.driver -eq $be -and $g.Json.haze -and $g.Json.haze.glow_active -and $g.Json.haze.hdr_active -and $g.Json.haze.tonemap_ran -gt 0
+    Add-Case "haze_glow_$be" ($(if ($okg) { "PASS" } else { "FAIL" })) "with the glow pass drawing: glow active $(if ($g.Json.haze) { $g.Json.haze.glow_active }), largest error $(if ($g.Json.haze) { ($g.Json.haze.rows | Measure-Object max_error -Maximum).Maximum } else { 'none' })$(if (-not $okg -and $g.Json) { ' | ' + ($g.Json.failures -join ' | ') })" $g.Seconds
     $golden = Join-Path $repo "fixtures\environment\golden-shared-environment-dusk-$be.png"
     if (-not (Test-Path -LiteralPath $golden)) {
         $r = Invoke-Render $be "proposal-shared-env-$be" "--tr-trees=on --tr-sharedenv=dusk `"--tr-environment=$duskThick`""

@@ -17,14 +17,15 @@
 (^|/)LICENSE[A-Za-z0-9-]*\.txt$	none
 ^host/Viewer\.Godot/(WorldSoundPlayer|UiSoundPlayer|AddonSoundPlayer)\.cs$	smoke
 ^core/Viewer\.Core/Music/	smoke
-^host/Viewer\.Godot/Main\.Music\.cs$	ui,smoke
+^core/Viewer\.Core/Media/	smoke
+^host/Viewer\.Godot/Main\.(Music|MediaPacks)\.cs$	ui,smoke
 ^tools/[A-Za-z0-9-]+-live\.ps1$|^tools/live-smoke\.ps1$	none
 ^tools/(live-env|live-check|live-takeback|live-driver|other-clients|aim-lib|aim-check|automation|soak-live|login-proof|login-dialogs|prefs-auto-check|ui-checks|ui-sound-check|world-sound-check|window-check|window-record|contact-sheets|close-cycles|crash-trim|package|ship-export|rebuild-corej2k|nupkg-fixed-time|assert-[a-z-]+|boot-logo-check)\.ps1$	none
 ^tools/(select-checks\.ps1|CheckSelector\.cs|check-map\.tsv|check-areas\.tsv|test\.sh)$	none
 ^tools/(capture|laptop-kit|release)/	none
 # The check scripts themselves: a change to how checks run is proven by the full set.
 # full because: these scripts start, drive and guard every render and test run, so a change to one can alter any case and no narrower set shows it.
-^tools/(render|render-serve|godot|s1|build-stamp|test|test-launch|claim-guard|job-guard|own-processes|temp-root|fixtures-local|crash-watch|job-guard)\.ps1$	full
+^tools/(render|render-serve|godot|s1|build-stamp|test|test-launch|claim-guard|job-guard|run-cleanup|login-retry|own-processes|temp-root|fixtures-local|crash-watch|job-guard)\.ps1$	full
 # full because: it places the window every render run opens; a fault in it shows in any case.
 ^tools/TestWindowPlacement\.cs$	full
 ^tools/(stock-smoke|stock-server|stock-settings)\.ps1$	smoke
@@ -69,7 +70,7 @@
 ^host/Viewer\.Godot/(ShellTheme|ColourPickerWindow|ShellRoot|ChromeBars|FloaterFrame|FloaterResizeHandle|Main\.Chrome|Main\.Windows|Main\.TopBarCheck|Main\.ScreenChecks|TestRender\.Ui|TestRender\.UiChrome|TestRender\.UiExamples|TestRender\.FloaterDrag|TestRender\.Reverie|TestRender\.PrefsSound|TestRender\.PrefsLayout|TestRender\.PrefsSmall|PreferencePages.Sound|UnsavedQuestion|TestRender.Dialog|DisplayScaleProbe|Crosshair|PlaceholderFit|UiSound[A-Za-z]*)\.cs$	ui
 ^host/Viewer\.Godot/Reverie/	ui
 ^host/Viewer\.Godot/[A-Za-z]*(Panels?|Pages|Tab|View|Overlay)\.cs$	ui
-^host/Viewer\.Godot/Main\.(Prefs|Chat|GridPresentation|Notifications|Names|NameMenu|InterfaceSize|Notecards|Addons|Sounds|WorldSounds|ViewChecks|Aim|FrameBurst|FrameTime|LookProbe|MovingProbe|MeshProbe|AvatarProbe|WornTrace|CrossingFrames|HandoffFrames|LoginDump|InventoryMoveCheck|InventoryPointerCheck|TexturePreview)\.cs$	ui,smoke
+^host/Viewer\.Godot/Main\.(Prefs|Chat|GridPresentation|Notifications|Names|NameMenu|InterfaceSize|Notecards|Addons|Sounds|WorldSounds|AudioGenerators|ViewChecks|Aim|FrameBurst|FrameTime|LookProbe|MovingProbe|MeshProbe|AvatarProbe|WornTrace|CrossingFrames|HandoffFrames|LoginDump|InventoryMoveCheck|InventoryPointerCheck|TexturePreview)\.cs$	ui,smoke
 ^host/Viewer\.Shell/(Ui|Strings|Chat|Notifications|Social|Sound|Addons)/	ui
 ^host/Viewer\.Shell/(StringTable|Ellipsis|ClockText|BrandText|AboutText|KeyBindings|WindowMemory|ColourChart|MouseLookMode|MouseLookSettings|ContentCacheSetting|CacheUse|FrameTimeLogSettings|CloseRequest)\.cs$	ui
 ^core/Viewer\.Addons\.Api/|^addons/	ui
@@ -81,6 +82,7 @@
 ^core/Viewer\.Core/(Session|Net|Protocol|Identity)/	login
 ^core/Viewer\.Core/(Inventory|Map|Links|Social|Actions|Interaction|Assets|Physics|Scheduling|Diagnostics)/	smoke
 ^host/Viewer\.Godot/(Main\.(Inventory|Travel|Hypergrid|Links|Interact|Gestures|NewItems)|TestRender\.Interact)\.cs$	smoke,ui
+^host/Viewer\.Godot/ItemPropertiesPanel\.cs$	smoke,ui
 ^host/Viewer\.Godot/Automation/	smoke
 ^host/Viewer\.Shell/(Inventory|Travel|Interact|Links|Overrider)/	smoke,ui
 ^host/Viewer\.Automation/	smoke
@@ -136,9 +138,13 @@
 ^host/Viewer\.Godot/(LinkStrip|Main\.Window|MouseLookSetting)\.cs$|^host/Viewer\.Shell/WindowMenu\.cs$	ui
 # Interface: the Snapshot window and taking its pictures.
 ^host/Viewer\.Godot/(CameraControlsWindow|Main\.CameraControls)\.cs$|^host/Viewer\.Shell/CameraPresets\.cs$	ui
+^host/Viewer\.Godot/(HoverHeightWindow|Main\.HoverHeight|TestRender\.UiHover)\.cs$	ui,avatars,smoke
+^host/Viewer\.Godot/(NearbyTab|Main\.Nearby)\.cs$	ui,smoke
 ^host/Viewer\.Godot/(SnapshotWindow|Main\.Snapshot)\.cs$|^host/Viewer\.Shell/Ui/Snapshots/	ui,smoke
 # The soak run (test only) cycles the object scenes.
 ^host/Viewer\.Shell/SoakTools\.cs$	objects
 # The quit watchdog draws nothing, but it runs on the quit path: a stuck quit is ended by it. Only a real start followed by a real quit
 # exercises that, and the stock smoke does both, so it selects the smoke and no render case (a "none" here skipped the one check that reaches it).
 ^host/Viewer\.Shell/QuitWatchdog\.cs$	smoke
+# full because: panels and texture preparation both hand their work to the engine through the quit gate, so no narrower area covers its users.
+^host/Viewer\.Godot/EngineCalls\.cs$|^host/Viewer\.Shell/QuitGate\.cs$	full

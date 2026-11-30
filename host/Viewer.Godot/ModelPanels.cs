@@ -366,12 +366,12 @@ public partial class ModelUploadPanel : VBoxContainer
         var batch = new ModelUploadBatch(service, _list.Select(JobOf).ToArray());
         _batch = batch;
         var ct = _cts.Token;
-        batch.Changed += () => Callable.From(() => { if (generation == _generation) Refresh(); }).CallDeferred();
+        batch.Changed += () => EngineCalls.Post(() => { if (generation == _generation) Refresh(); });
         Task.Run(async () =>
         {
             try { await batch.CheckFeesAsync(ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            Callable.From(() => { if (generation == _generation) Refresh(); }).CallDeferred();
+            EngineCalls.Post(() => { if (generation == _generation) Refresh(); });
         });
         Refresh();
     }
@@ -387,14 +387,14 @@ public partial class ModelUploadPanel : VBoxContainer
         {
             try { await batch.RunAsync(ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (generation != _generation) return;
                 _running = false;
                 _ran = true;
                 Refresh();
                 Finished?.Invoke();
-            }).CallDeferred();
+            });
         });
         Refresh();
     }

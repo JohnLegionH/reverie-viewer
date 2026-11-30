@@ -26,6 +26,10 @@
 # The caller holds the claims (an avatar claim on the account and a build claim; tools\claim-guard.ps1 checks them).
 # =====================================================================================
 
+# what a live check starts ends with it, however it is stopped (job-guard.ps1); this also brings Confirm-ProcessesEnded
+. (Join-Path $PSScriptRoot "job-guard.ps1")
+. (Join-Path $PSScriptRoot "login-retry.ps1")
+
 $script:LdPort = $null; $script:LdToken = $null; $script:LdProc = $null
 $script:LdClock = [System.Diagnostics.Stopwatch]::StartNew()
 
@@ -98,7 +102,9 @@ function Start-LiveViewer([string]$Sandbox, [string]$Exe, [int]$StartSeconds = 6
 }
 
 function Enter-LiveWorld([string]$Credentials, [string]$Account, [string]$LoginUri, [string]$Start, [int]$Seconds = 150) {
-    $login = Invoke-LiveRaw "session" (@{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $LoginUri; start = $Start } | ConvertTo-Json -Compress)
+    $body = @{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $LoginUri; start = $Start } | ConvertTo-Json -Compress
+    # a login refused because the region still counts the account online (a viewer that ended without logging out) is tried once more
+    $login = Invoke-LoginWithRetry -Seconds $Seconds -Login { Invoke-LiveRaw "session" $body } -State { Invoke-LiveApi "session" @{ action = "state" } }
     Write-LiveNote "login requested: $($login.Status)"
     return Wait-LiveUntil { $o = Invoke-LiveApi "observe"; if ($o -and $o.stage -eq "InWorld" -and $o.terrain.complete -and $o.self) { $o } } $Seconds
 }
@@ -134,17 +140,26 @@ function Invoke-LiveClick([string]$name) {
     return @{ clicked = $true; reach = "visible"; detail = "$name pressed at [$(@($c.point) -join ',')]: $where" }
 }
 
+# The processes of $rootId and everything under it now, as process objects: taken while they run, before anything stops.
+function Get-LiveTree([int]$rootId) {
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $ids = New-Object System.Collections.Generic.List[int]; $ids.Add($rootId)
+    for ($i = 0; $i -lt $ids.Count; $i++) { foreach ($c in $all) { if ([int]$c.ParentProcessId -eq $ids[$i] -and -not $ids.Contains([int]$c.ProcessId)) { $ids.Add([int]$c.ProcessId) } } }
+    return @($ids | ForEach-Object { $p = Get-Process -Id $_ -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -ne "conhost") { $null = $p.Handle; $p } })
+}
+
 function Stop-LiveViewer([int]$Seconds = 60) {
     $asked = $false
+    $tree = @(if ($script:LdProc -and -not $script:LdProc.HasExited) { Get-LiveTree $script:LdProc.Id })
     if ($script:LdPort -and $script:LdToken) {
         try { [void](Invoke-LiveRaw "session" '{"action":"logout"}'); Start-Sleep -Seconds 3; [void](Invoke-LiveRaw "quit"); $asked = $true } catch { }
     }
     if (-not $script:LdProc) { return }
-    if ($asked -and $script:LdProc.WaitForExit($Seconds * 1000)) { return }
-    # it did not quit when asked (or could not be asked): the driver stops what it started, its whole process tree, so nothing is left running
-    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
-    $ids = New-Object System.Collections.Generic.List[int]; $ids.Add($script:LdProc.Id)
-    for ($i = 0; $i -lt $ids.Count; $i++) { foreach ($c in $all) { if ([int]$c.ParentProcessId -eq $ids[$i] -and -not $ids.Contains([int]$c.ProcessId)) { $ids.Add([int]$c.ProcessId) } } }
-    Write-LiveNote ("the viewer did not quit when asked: stopping the {0} processes it started" -f $ids.Count)
-    for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }
+    if (-not ($asked -and $script:LdProc.WaitForExit($Seconds * 1000))) {
+        # it did not quit when asked (or could not be asked): the driver stops what it started, so nothing is left running
+        Write-LiveNote ("the viewer did not quit when asked: stopping the {0} processes it started" -f $tree.Count)
+    }
+    # every one of them is gone before this returns, so before the caller releases its claim
+    if (Confirm-ProcessesEnded $tree) { Write-LiveNote ("stop confirmed: the {0} processes of the viewer have ended" -f $tree.Count) }
+    else { throw "the viewer's processes could not all be stopped; do not release the claim" }
 }

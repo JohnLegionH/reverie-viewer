@@ -35,6 +35,8 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
     private readonly ConcurrentQueue<(Guid, int, bool)> _forgotten = new();
     private readonly ConcurrentQueue<Guid> _arrived = new();
     private readonly CancellationTokenSource _life = new();
+    // closed by Dispose: no further Prepare starts, and Dispose waits for the ones running
+    private readonly QuitGate _prepareGate = new();
     private int _pending, _prefixDecodes, _moreFetches;
     private long _decodes, _decodeAllocated;
     private readonly ConcurrentDictionary<Guid, (long Asked, long FirstImage)> _firstImage = new();
@@ -107,6 +109,17 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
     /// IDisposable) when the level is released. A throw leaves the level without it (the host then prepares it itself).</summary>
     public Func<DecodedTexture, object?>? Prepare { get; set; }
 
+    /// <summary>How long <see cref="Dispose"/> waits for a <see cref="Prepare"/> already running (an engine image takes
+    /// milliseconds; the limit only keeps a stuck one from holding the quit).</summary>
+    internal TimeSpan PrepareWait { get; set; } = QuitWait.Limit;
+
+    /// <summary>Set once the viewer is quitting: <see cref="Dispose"/> then waits out of the quit's shared time instead of
+    /// <see cref="PrepareWait"/>.</summary>
+    public QuitWait? Quit { get; set; }
+
+    /// <summary>Tests only: runs on the decode's task once a prepared level is published or disposed.</summary>
+    internal Action? PublishedHook { get; set; }
+
     /// <summary>The full-resolution image (sculpt maps, terrain layers): level 0, no mipmaps.</summary>
     public MeshAvailability TryGet(Guid id, out DecodedTexture? texture) => Get((id, 0, false), out texture);
 
@@ -167,32 +180,40 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
                     _refusals.AddOrUpdate(why, 1, (_, n) => n + 1);
                 if (result.Item1 is not null && _firstImage.TryGetValue(key.Id, out var fi) && fi.FirstImage == 0)
                     _firstImage.TryUpdate(key.Id, (fi.Asked, System.Diagnostics.Stopwatch.GetTimestamp()), fi);
-                if (key.Mips && result.Item1 is { } decoded && prepare is not null)
+                // the gate is held from Prepare until what it made is published or disposed (both engine calls), so
+                // Dispose waits for all of it, and only one of the two threads disposes a published object
+                bool gated = key.Mips && result.Item1 is not null && prepare is not null && _prepareGate.TryEnter();
+                try
                 {
-                    var alloc = AllocationMeter.Shared.Begin(AllocKind.TexturePrepare);   // (measurement only)
-                    try { made = prepare(decoded); } catch (Exception) { made = null; }
-                    finally { alloc.End(); }
-                    if (made is not null)
+                    if (gated && result.Item1 is { } decoded)
                     {
-                        // the engine image holds its own copy now, so the level keeps its size, level
-                        // and alpha class but not its pixels: the RGBA and the mip chain go back to the decode pool
-                        result = (decoded with { Rgba = [], Mips = null }, result.Item2);
-                        decoded.ReleasePixels();
+                        var alloc = AllocationMeter.Shared.Begin(AllocKind.TexturePrepare);   // (measurement only)
+                        try { made = prepare!(decoded); } catch (Exception) { made = null; }
+                        finally { alloc.End(); }
+                        if (made is not null)
+                        {
+                            // the engine image holds its own copy now, so the level keeps its size, level
+                            // and alpha class but not its pixels: the RGBA and the mip chain go back to the decode pool
+                            result = (decoded with { Rgba = [], Mips = null }, result.Item2);
+                            decoded.ReleasePixels();
+                        }
                     }
+                    // a prepared object is never lost. A decode restarted after a Release may finish second: the
+                    // first stays (another thread may be using its object) and the duplicate is disposed; a decode finishing
+                    // after Dispose disposes its own.
+                    if (!_done.TryAdd(key, (result.Item1, result.Item2, made)))
+                        (made as IDisposable)?.Dispose();
+                    if (_abandoned.TryRemove(key, out _))
+                    {
+                        // released while it ran: nobody wants it now
+                        if (_done.TryRemove(key, out var unwanted)) (unwanted.Prepared as IDisposable)?.Dispose();
+                        _forgotten.Enqueue(key);
+                    }
+                    if (_life.IsCancellationRequested && _done.TryRemove(key, out var late))
+                        (late.Prepared as IDisposable)?.Dispose();
+                    PublishedHook?.Invoke();
                 }
-                // a prepared object is never lost. A decode restarted after a Release may finish second: the
-                // first stays (another thread may be using its object) and the duplicate is disposed; a decode finishing
-                // after Dispose disposes its own.
-                if (!_done.TryAdd(key, (result.Item1, result.Item2, made)))
-                    (made as IDisposable)?.Dispose();
-                if (_abandoned.TryRemove(key, out _))
-                {
-                    // released while it ran: nobody wants it now
-                    if (_done.TryRemove(key, out var unwanted)) (unwanted.Prepared as IDisposable)?.Dispose();
-                    _forgotten.Enqueue(key);
-                }
-                if (_life.IsCancellationRequested && _done.TryRemove(key, out var late))
-                    (late.Prepared as IDisposable)?.Dispose();
+                finally { if (gated) _prepareGate.Leave(); }
                 Interlocked.Decrement(ref _pending);
                 _arrived.Enqueue(key.Id);
             });
@@ -315,8 +336,15 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
         }
     }
 
+    /// <summary>Stops the decodes and frees what they made. Once it returns no <see cref="Prepare"/> is running or will
+    /// start (it waits up to <see cref="PrepareWait"/>, or what <see cref="Quit"/> has left, for one already running; past
+    /// that it is logged), so the host can let the engine shut down (<see cref="QuitGate"/>).</summary>
     public void Dispose()
     {
+        var wait = Quit ?? new QuitWait(PrepareWait);
+        var limit = wait.Left;
+        int still = _prepareGate.Close(wait);
+        if (still > 0) Log?.Warn("texture.prepare-still-running", CoreLog.F("count", still), CoreLog.F("waited-ms", limit.TotalMilliseconds));
         _life.Cancel();
         foreach (var r in _done.Values) (r.Prepared as IDisposable)?.Dispose();
         _done.Clear();

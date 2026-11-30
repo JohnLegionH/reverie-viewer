@@ -366,9 +366,15 @@ public class TestWindowPlacementTests
         Assert.Contains("New-TestLaunchFolder $exeDir $DiagDir ([NvTools.TestWindowPlacement]::LaunchKind($kind))", script);
         Assert.Contains("[NvTools.TestWindowPlacement]::OffScreenArgument($win)", script);
         Assert.Contains("[NvZOrder]::PlaceOff([NvZOrder]::Tree($p.Id), $offX, $offY, -not $windowSeenOff)", script);   // the first time only: a check may minimise it on purpose later
-        Assert.Contains("SetLayeredWindowAttributes", script);   // transparent while it is brought back, so it is never seen where the system first puts it
+        // the restore itself is in TestWindowPlacement.cs (OffScreenRestoreTests runs it); the launcher calls that one and no other
+        Assert.Contains("[NvTools.OffScreenRestore].GetMethod(\"Restore\")", script);
+        string restore = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "TestWindowPlacement.cs"));
+        Assert.Contains("SetLayeredWindowAttributes(h, 0, 0, LwaAlpha)", restore);   // transparent while it is brought back, so it is never seen on the way
         Assert.Contains("WsExNoActivate = 0x08000000", script);   // never made the active window, whatever window the person closes or minimises
-        Assert.DoesNotContain("SetWindowPlacement", script);      // the system moves a placement that is off every monitor back onto one
+        Assert.Contains("WsExNoActivate = 0x08000000", restore);
+        Assert.DoesNotContain("SetWindowPlacement", script);
+        // the system moves an ordinary window's off-screen placement back onto a monitor, so the placement is set only on a tool window
+        Assert.Matches(@"coming \| WsExToolWindow\);\s*SetWindowPlacement\(", restore);
         // an exported build already in a launch folder (S-1's planted override) starts as it is, from its own override.cfg
         Assert.Contains("launch.complete", script);
     }
@@ -381,7 +387,8 @@ public class TestWindowPlacementTests
         Assert.Contains("SetLayeredWindowAttributes", code);
         Assert.Contains("RestoreOffScreen(", code);
         Assert.Contains("SwShowMinNoActivate = 7", code);   // a stray no-focus setting on a start that opened minimised: shown minimised, not activated
-        Assert.DoesNotContain("SetWindowPlacement", code);
+        // restore and new place in one call, made while the window is a tool window: an ordinary window's off-screen placement is moved back onto a monitor
+        Assert.Matches(@"SetWindowLong\(h, GwlExStyle, coming \| WsExToolWindow\);\s*SetWindowPlacement\(h, ref placement\);\s*SetWindowLong\(h, GwlExStyle, coming\);", code);
     }
 
     [Fact]

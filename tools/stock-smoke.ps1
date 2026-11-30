@@ -205,7 +205,7 @@ function Server([string]$action) {
     return $p.ExitCode
 }
 
-$A = $null; $B = $null; $allPass = $true; $loginUri = $null; $serverStarted = $false; $startedViewers = @()
+$A = $null; $B = $null; $allPass = $true; $loginUri = $null; $serverStarted = $false; $startCode = $null; $startedViewers = @()
 # Stops a process this run started and every process under it (godot.ps1, the viewer, its crash watch), children first, by PID.
 function Stop-Tree([int]$rootId) {
     $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
@@ -222,13 +222,40 @@ function Step([string]$n, [string]$name, [scriptblock]$body) {
     if (-not $r.pass) { $script:allPass = $false }
 }
 
+# Before the server is started: the online marks a stopped run left on this run's accounts are reset (run-cleanup.ps1, which
+# does it only while the claim on the server is held and the server is confirmed down). The claim is asked for here, for that step
+# alone and without waiting: the wrapper that takes it ends it when the step ends, and the server's start then takes its own.
+function Reset-OnlineMarks {
+    if (-not $env:NV_STOCK_USER_DB -or -not $env:NV_STOCK_SERVER_CLAIM -or -not $env:NV_CLAIM_WRAPPER) {
+        Say "online marks left as they are (this needs NV_STOCK_USER_DB, NV_STOCK_SERVER_CLAIM and NV_CLAIM_WRAPPER)"
+        return
+    }
+    $bash = Find-Bash
+    if (-not $bash) { Say "online marks left as they are (bash not found)"; return }
+    $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
+    $order = if ($env:NV_CLAIM_ORDER) { @("--order", $env:NV_CLAIM_ORDER, "--label", "stock-marks") } else { @() }
+    $words = @((ToUnixPath $env:NV_CLAIM_WRAPPER)) + $order + @("--resource", $env:NV_STOCK_SERVER_CLAIM, $lane, "avatar", "stock marks", "--",
+        "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "run-cleanup.ps1"),
+        "-Database", $env:NV_STOCK_USER_DB, "-Accounts", "$AccountA,$AccountB", "-Control", $ServerControl, "-ServerClaim", $env:NV_STOCK_SERVER_CLAIM)
+    $waitBefore = $env:CLAIM_WAIT; $before = $ErrorActionPreference
+    $env:CLAIM_WAIT = "0"; $ErrorActionPreference = "Continue"   # the wrapper's progress goes to the error output
+    try { & $bash @words 2>&1 | ForEach-Object { Say "$_" }; $code = $LASTEXITCODE }
+    finally { $env:CLAIM_WAIT = $waitBefore; $ErrorActionPreference = $before }
+    if ($code -eq 125) { Say "the stock server claim was not granted: online marks left as they are" }
+    elseif ($code -ne 0) { Say "the step that resets the online marks failed (exit $code)" }
+}
+
 try {
+    Reset-OnlineMarks   # outside the step, whose own output is its result
     # 1 the server
     Step "1" "server" {
         $code = Server "start"
-        # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
-        # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
-        $script:serverStarted = ($code -ne 1)
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal (the server belongs to someone
+        # else), 3 started nothing, and 2 is a failed start that stock-server.ps1 has already stopped: a second stop could reach a
+        # server another run started since, and the control script's stop also ends whatever claim its token file then names.
+        # Any other result, a stop that failed included (4), is stopped at the end.
+        $script:serverStarted = (@(1, 2, 3) -notcontains $code)
+        $script:startCode = $code
         $uri = $null
         if ($code -eq 0) {
             try { $req = [System.Net.WebRequest]::Create($GridInfoUrl); $req.Timeout = 10000; $resp = $req.GetResponse()
@@ -389,8 +416,14 @@ finally {
         $statusCode = Server "status"
         $pass7 = ($stopCode -eq 0) -and ($statusCode -ne 0)
         Record "7" "server stopped" $pass7 "stop exit $stopCode, status exit $statusCode (1 means down)"
+    } elseif ($startCode -eq 2) {
+        $statusCode = Server "status"   # read only
+        $pass7 = ($statusCode -ne 0)
+        Record "7" "server stopped" $pass7 "stopped by the failed start itself, not stopped again; status exit $statusCode (1 means down)"
     } else { $pass7 = $false; Record "7" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
     $allPass = $allPass -and $pass7
+    # after the viewers and the server were asked to stop: whatever else this run started is ended and confirmed gone
+    if (-not (Stop-StartedProcesses)) { $allPass = $false }
     $ranSteps = @($report.steps | ForEach-Object { $_.step })
     foreach ($n in @("1", "2", "3", "4a", "4b", "5", "6", "7")) { if ($ranSteps -notcontains $n) { $report.steps += [ordered]@{ step = $n; name = "not run"; pass = $false; detail = "the run ended before this step" }; $allPass = $false } }
     $report.finished_utc = (Get-Date).ToUniversalTime().ToString("o")

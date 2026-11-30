@@ -40,6 +40,7 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted   # no viewer or engine process without a granted lane claim (claim-guard.ps1)
 $godot = Join-Path $PSScriptRoot "godot.ps1"
+. (Join-Path $PSScriptRoot "login-retry.ps1")
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Parent $PSScriptRoot) "host\Viewer.Godot\build\dev\Reverie.console.exe" }
 
 # ---------------- inputs and preconditions (also the whole of -DryRun) ----------------
@@ -108,7 +109,7 @@ Note "viewer started ($Mode) through godot.ps1, pid $($p.Id)"
 $tokDir = Join-Path $local "ReverieViewer\Automation"
 $tf = $null
 for ($i = 0; $i -lt ($StartSeconds * 4) -and -not $tf; $i++) { Start-Sleep -Milliseconds 250; $tf = @(Get-ChildItem -LiteralPath $tokDir -Filter "automation-*.json" -ErrorAction SilentlyContinue) | Select-Object -First 1 }
-if (-not $tf) { Note "no automation token file: stopping"; exit 5 }
+if (-not $tf) { Note "no automation token file: stopping"; [void](Stop-StartedProcesses); exit 5 }
 Start-Sleep -Milliseconds 300
 $j = Get-Content -Raw -LiteralPath $tf.FullName | ConvertFrom-Json
 $port = [int]$j.port; $token = [string]$j.token
@@ -120,7 +121,10 @@ function Observe([string]$phase) {
 }
 
 $start = "uri:" + $Region + "&128&128&25"
-$login = Invoke-Raw $port "session" $token (@{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $loginUri; start = $start } | ConvertTo-Json -Compress)
+$loginBody = @{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $loginUri; start = $start } | ConvertTo-Json -Compress
+# a login refused because the region still counts the account online (a viewer that ended without logging out) is tried once more
+$login = Invoke-LoginWithRetry -Login { Invoke-Raw $port "session" $token $loginBody } -State { Parse (Invoke-Raw $port "session" $token '{"action":"state"}').Body }
+$loginBody = $null
 $loginUri = $null
 Note "login requested: $($login.Status)"
 # settle: in world, terrain complete, objects stable for 3 polls (2 s apart), at most 150 s
@@ -187,7 +191,10 @@ if ($RegionServerLog) {
     viewer_exited = $p.HasExited; heavy_processes_at_start = $heavy.Count; events = $events;
     token_in_log = ((Get-Content -Raw -LiteralPath $log) -match [regex]::Escape($token)) } |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Sandbox "summary.json") -Encoding utf8
+# the viewer and everything else this run started is ended and confirmed gone before the run ends, and so before its claim
+$allEnded = Stop-StartedProcesses
 Write-Output ""
 if ($confirmed) { Write-Output "LIVE LOGIN $LoginNumber DONE - other work may run again" }
 elseif (-not $RegionServerLog) { Write-Output "LIVE LOGIN $LoginNumber ENDED - logout not yet confirmed (no -RegionServerLog): check the region server log before other work runs" }
 else { Write-Output "LIVE LOGIN $LoginNumber ENDED - logout NOT confirmed in the region server log: check before other work runs" }
+if (-not $allEnded) { exit 6 }

@@ -38,7 +38,8 @@ param(
     [string]$Symbol = "Ez",
     [string]$Exe = "",
     [string]$Settings = "",
-    [int]$StartSeconds = 150
+    [int]$StartSeconds = 150,
+    [string]$ViewerProcessName = "Reverie*.exe"   # the program name of a viewer that could be logged in already
 )
 $ErrorActionPreference = "Stop"
 $godot = Join-Path $PSScriptRoot "godot.ps1"
@@ -71,6 +72,8 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_GRIDP_LIVE_CLAIMED) {
     $wrapper = ToUnixPath $env:NV_CLAIM_WRAPPER
     $inner = @("powershell", "-NoProfile", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Variant", $Variant, "-Credentials", $Credentials, "-Account", $Account,
         "-Region", $Region, "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-GridName", $GridName, "-Symbol", $Symbol, "-Exe", $Exe, "-StartSeconds", "$StartSeconds")
+    # handed on only when set: the default is a wildcard, which the wrapper's bash could expand
+    if ($PSBoundParameters.ContainsKey("ViewerProcessName")) { $inner += @("-ViewerProcessName", $ViewerProcessName) }
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @($wrapper) + $order + @("--resource", $Account, $lane, "avatar", "gridp live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "gridp live", "--") + $inner
@@ -83,7 +86,7 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_GRIDP_LIVE_CLAIMED) {
 }
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted
-$viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like "Reverie*.exe" -and $_.CommandLine -match "--automation" })
+$viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like $ViewerProcessName -and $_.CommandLine -match "--automation" })
 if ($viewers.Count -gt 0) { Write-Output "BLOCKED: a viewer that can log in is already running"; exit 3 }
 
 # ---------------- helpers ----------------
@@ -147,7 +150,9 @@ $V = $null; $vp = $null; $loginUri = $null; $serverStarted = $false; $info = $nu
 try {
     Step "1" "server" {
         $code = Server "start"
-        $script:serverStarted = ($code -ne 1)
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal, 3 started nothing, and 2 is a failed
+        # start that stock-server.ps1 has already stopped: a second stop could reach a server another run started since, and end its claim.
+        $script:serverStarted = (@(1, 2, 3) -notcontains $code)
         $keys = ""
         if ($code -eq 0) {
             try { $req = [System.Net.WebRequest]::Create($GridInfoUrl); $req.Timeout = 10000; $resp = $req.GetResponse()

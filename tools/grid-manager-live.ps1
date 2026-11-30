@@ -35,6 +35,7 @@ param(
     [string]$Exe = "",
     [string]$Settings = "",
     [int]$StartSeconds = 150,
+    [string]$ViewerProcessName = "Reverie*.exe",   # the program name of a viewer that could be logged in already
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
@@ -80,6 +81,8 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_GRID_LIVE_CLAIMED) {
     $inner = @("powershell", "-NoProfile", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Credentials", $Credentials, "-Account", $Account,
         "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-Exe", $Exe, "-StartSeconds", "$StartSeconds")
     if ($loaded.File) { $inner += @("-Settings", $loaded.File) }
+    # handed on only when set: the default is a wildcard, which the wrapper's bash could expand
+    if ($PSBoundParameters.ContainsKey("ViewerProcessName")) { $inner += @("-ViewerProcessName", $ViewerProcessName) }
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @("bash", $wrapper) + $order + @("--resource", $Account, $lane, "avatar", "grid manager live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "grid manager live", "--") + $inner
@@ -97,7 +100,7 @@ if ($DryRun) { Write-Output "dry run: nothing started"; exit 0 }
 
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted
-$viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like "Reverie*.exe" -and $_.CommandLine -match "--automation" })
+$viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like $ViewerProcessName -and $_.CommandLine -match "--automation" })
 if ($viewers.Count -gt 0) { Write-Output "BLOCKED: a viewer that can log in is already running ($($viewers.Count)): one account in one session at a time"; exit 3 }
 
 # ---------------- helpers ----------------
@@ -207,7 +210,9 @@ function Step([string]$n, [string]$name, [scriptblock]$body) {
 try {
     $up = Step "1" "server" {
         $code = Server "start"
-        $script:serverStarted = ($code -ne 1)
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal, 3 started nothing, and 2 is a failed
+        # start that stock-server.ps1 has already stopped: a second stop could reach a server another run started since, and end its claim.
+        $script:serverStarted = (@(1, 2, 3) -notcontains $code)
         @{ pass = ($code -eq 0); detail = "start exit $code" }
     }
     if ($up) {

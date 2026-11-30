@@ -116,7 +116,7 @@ public partial class Main
                 }
                 own.Dispose();
                 if (item != Guid.Empty)
-                    Callable.From(ShowGesturesPlaying).CallDeferred();
+                    EngineCalls.Post(ShowGesturesPlaying);
             }
         });
     }
@@ -357,11 +357,12 @@ public partial class Main
         _gestureList.NewRequested = () => OnNewRequested("gesture", Guid.Empty);
     }
 
-    /// <summary>The inventory changed (on the network thread): the open window reads its rows again once, on the main thread.</summary>
+    /// <summary>The inventory changed (on the network thread): the open window reads its rows again once, on the main thread. An upload's
+    /// thread comes here too, when its new item arrives, so the post goes through the quit gate.</summary>
     private void OnGestureInventoryChanged()
     {
         if (Interlocked.Exchange(ref _gestureListDirty, 1) == 0)
-            Callable.From(() => { Interlocked.Exchange(ref _gestureListDirty, 0); RefreshGestureList(); }).CallDeferred();
+            EngineCalls.Post(() => { Interlocked.Exchange(ref _gestureListDirty, 0); RefreshGestureList(); });
     }
 
     /// <summary>The window's rows from the inventory and the active gestures; nothing is done while it is closed. The Gestures folder

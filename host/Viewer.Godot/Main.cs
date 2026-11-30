@@ -54,6 +54,8 @@ public partial class Main : Node
     // closing the window logs the session out first (bounded wait), then quits; set in the login mode only
     private CloseRequest? _close;
     private bool _quitting;
+    // the one limit every wait for background engine calls comes out of, from the moment the viewer is quitting (QuitGate)
+    private QuitWait? _quitWait;
 
     private Viewer.Core.Assets.IMeshTransport? _meshTransport;
     private MeshSource? _meshes;
@@ -417,11 +419,13 @@ public partial class Main : Node
     public void RequestClose()
     {
         _reconnect?.Forget();   // the user is leaving: the held login goes
+        _quitWait ??= new QuitWait(QuitWait.Limit);
         if (_close is null)
         {
             GetTree().Quit(0);
             return;
         }
+        _itemProperties?.Commit();   // text typed in Item Properties is saved while the session lives
         LetGoOfSelections();   // the region is told before the logout goes
         _close.Request();
         _shell?.Shell.Floaters.SavePlaces();   // the windows still open keep their places for the next run
@@ -1181,6 +1185,7 @@ public partial class Main : Node
         _handoffLedger.Exists = session.Identity.Holds;
         _handoffLedger.Locate = session.Identity.CurrentAvatar;
         _attachmentFrames = avatars;
+        _hoverAvatars = avatars;
         HookRiggedLogs(prims, session);
         _bindings ??= KeyBindings.Load(KeysFile(), Log);
         _driver = new OwnAvatarDriver(avatars.Scene, session.World,
@@ -1252,12 +1257,19 @@ public partial class Main : Node
         // together at the end.
         TeardownSteps.RunAll(msg => Log.Warn("teardown.step-failed", CoreLog.F("detail", msg)), (name, ms) => Log.Info("teardown.step-slow", CoreLog.F("step", name), CoreLog.F("ms", Math.Round(ms, 1))),
             ("ban wall", FreeBanWall),
+            // the tags are drawn over the main view, which stays: the frame loop that plans them stops with the world
+            ("name tags", () => { _nameTags?.HideAll(); _lastTags = []; }),
             ("glow", () => { if (_glow is not null) { RemoveChild(_glow); _glow.Free(); _glow = null; } }),
             ("neighbours", DetachNeighbours),
             ("presenter", () => _presenter?.Dispose()),
             ("avatar body", () => { _bodyHost?.Dispose(); _bodyHost = null; }),
             ("meshes", () => { _meshes?.Dispose(); _meshes = null; }),
-            ("textures", () => { _textures?.Dispose(); _textures = null; }),
+            ("textures", () =>
+            {
+                if (_textures is not null) _textures.Quit = _quitWait;   // null unless quitting
+                _textures?.Dispose();
+                _textures = null;
+            }),
             ("materials", () => { _materials?.Dispose(); _materials = null; }),
             ("animations", () => { _animations?.Dispose(); _animations = null; }),
             ("animation assets", () => { _animationAssets?.Dispose(); _animationAssets = null; }),
@@ -1675,11 +1687,19 @@ public partial class Main : Node
         _quitWatchdog.Enter("add-ons");
         try { _addons?.Dispose(); } catch (Exception) { /* each add-on is stopped on its own; shutdown goes on */ }
         _quitWatchdog.Enter("presentation");
+        // before the teardown: from here no panel's background work calls into the engine
+        _quitWait ??= new QuitWait(QuitWait.Limit);
+        int posting = EngineCalls.Close(_quitWait);
+        if (posting > 0) Log.Warn("quit.engine-call-still-running", CoreLog.F("count", posting));
         try { CrossingFramesFlush(); } catch (Exception) { /* a development trace; shutdown goes on */ }
         try { Unpresent(); }
         finally
         {
             // whatever happens above, the rest of the shutdown runs
+            // The engine frees the scene while its audio thread still mixes: each generator is stopped and kept until the audio
+            // thread has mixed past the stop (Main.AudioGenerators.cs).
+            _quitWatchdog.Enter("audio");
+            try { ReleaseAudioGenerators(); } catch (Exception e) { Log.Warn("quit.audio-failed", CoreLog.F("detail", e.Message)); }
             _quitWatchdog.Enter("variant-disposal");
             VariantDisposal.DrainAll("shutdown");   // nothing held is left to a finalizer
             // The engine corrupts its heap when it quits with resources we made still live: free any a failed teardown left.

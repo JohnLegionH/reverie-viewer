@@ -17,11 +17,14 @@
 # It stops when -StopFile appears, after -Samples samples (when given), or after -Seconds, prints a summary and exits:
 #   0  no sample taken while Windows was unlocked had a run window on a monitor or a run program in front;
 #   1  at least one did (the summary names the first such samples);
-#   2  it could not watch (bad arguments).
+#   2  it did not watch (bad arguments, a stop file already there, or no sample).
 # A minimised window is on no monitor (a test window opens minimised and its launcher brings it back off every monitor).
 # -Replay reads an earlier recording at <Out> (with or without the locked column: without it, the program in front tells) and prints
 # the same summary and exit code, watching nothing.
 #
+# A stop file that is already there when the recording starts was left by an earlier run: it is refused (exit 2, "NOT
+# RECORDING"), and nothing is removed or overwritten. A recording that ends with no sample taken, or a replayed one that
+# holds none, is "NOT RECORDING" too (exit 2), never a pass. A recording that starts says "RECORDING".
 # Usage: powershell -NoProfile -File <repo>\tools\window-record.ps1 -Out <file.tsv> -PathPrefix <folder>[,<folder>] [-StopFile <file>] [-Seconds 7200] [-IntervalMs 250] [-Samples <n>]
 #        powershell -NoProfile -File <repo>\tools\window-record.ps1 -Out <earlier file.tsv> -Replay
 # It starts no program, so it takes no claim of its own.
@@ -49,6 +52,7 @@ function Count-Sample([string]$line, [bool]$on, [bool]$fgRun, [bool]$hasWindows,
     if ($on -or $fgRun) { if ($isLocked) { $lockedBad.Add($line) } else { $bad.Add($line) } }
 }
 function Write-Summary {
+    if ($script:sampleCount -eq 0) { Write-Output "window-record: NOT RECORDING: no sample was taken, so this is not a pass"; exit 2 }
     Write-Output ("window-record: {0} samples, {1} with a run window up, {2} with a run window on a monitor or in front, {3} taken while Windows was locked ({4} of them with a run window on a monitor or in front, not counted)" -f $script:sampleCount, $script:runSeen, $bad.Count, $script:locked, $lockedBad.Count)
     foreach ($b in ($bad | Select-Object -First 10)) { Write-Output "  $b" }
     foreach ($b in ($lockedBad | Select-Object -First 3)) { Write-Output "  while locked: $b" }
@@ -69,6 +73,10 @@ if ($Replay) {
     Write-Summary
 }
 
+if (-not $Replay -and $StopFile -and (Test-Path -LiteralPath $StopFile)) {
+    Write-Output "window-record: NOT RECORDING: the stop file is already there, left by an earlier run: $StopFile (remove or rename it, or name another)"
+    exit 2
+}
 $prefixes = @($PathPrefix | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') + '\' })
 if ($prefixes.Count -eq 0 -or $Seconds -lt 1 -or $IntervalMs -lt 10 -or $Samples -lt 0) { Write-Output "window-record: give -PathPrefix, -Seconds of at least 1, -IntervalMs of at least 10 and -Samples of 0 or more"; exit 2 }
 Add-Type -TypeDefinition @"
@@ -130,6 +138,7 @@ public static class NvWr
 $dir = Split-Path -Parent ([IO.Path]::GetFullPath($Out))
 if ($dir) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 "utc`tfg_pid`tfg_name`tfg_is_run`trun_on_monitor`trun_windows`tlocked" | Set-Content -LiteralPath $Out -Encoding utf8
+Write-Output "window-record: RECORDING to $Out"
 $end = (Get-Date).AddSeconds($Seconds)
 while ((Get-Date) -lt $end) {
     if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }

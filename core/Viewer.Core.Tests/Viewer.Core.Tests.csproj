@@ -12,6 +12,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="JunitXml.TestLogger" />
     <PackageReference Include="Mono.Cecil" />
+    <!-- Only for the types TestWindow.cs names (below). No engine is started and nothing that needs one is called. -->
+    <PackageReference Include="GodotSharp" />
     <!-- Same suppression as Viewer.Core: the transitive stock native must not reach the test output.
          The joltc guard test proves it. -->
     <PackageReference Include="JoltPhysics.Native" ExcludeAssets="all" />
@@ -20,6 +22,8 @@
   <ItemGroup>
     <!-- The placement of a test run's window; tools\godot.ps1 compiles the same file, so the tests check what the scripts use. -->
     <Compile Include="..\..\tools\TestWindowPlacement.cs" Link="TestWindowPlacement.cs" />
+    <!-- The viewer's own handling of a test run's window, so its restore is checked on a real window. -->
+    <Compile Include="..\..\host\Viewer.Godot\TestWindow.cs" Link="TestWindow.cs" />
     <!-- The case selector; tools\select-checks.ps1 compiles the same file. -->
     <Compile Include="..\..\tools\CheckSelector.cs" Link="CheckSelector.cs" />
   </ItemGroup>
