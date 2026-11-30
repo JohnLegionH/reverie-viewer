@@ -985,6 +985,7 @@ public partial class Main : Node
             region_heading_deg = stated is null ? (double?)null : Deg(Viewer.Core.Avatars.AvatarMotion.Yaw(stated.Rotation)),
             drawn_soles = placed ? new[] { soles.X, soles.Y, soles.Z } : null,
             drawn_heading_deg = placed ? Deg(yaw) : (double?)null,
+            drawn_height = self.Size.Z > 0.1f ? self.Size.Z : AvatarScene.DefaultHeight,   // the camera follows the point half this height above the soles
             drawn_head = _bodyHost is not null && _bodyHost.TryDrawnHead(self.AgentId, out var headAt) ? new[] { headAt.X, headAt.Y, headAt.Z } : null,
             drawn_seat = _bodyHost is not null && _bodyHost.TryDrawnSeat(self.AgentId, out var seatAt) ? new[] { seatAt.X, seatAt.Y, seatAt.Z } : null,
             foot_plane = stated?.FootPlane is { } fp ? new[] { fp.X, fp.Y, fp.Z, fp.W } : null,   // the collision plane the region sends with the avatar (normal, offset)
