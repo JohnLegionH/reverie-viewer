@@ -71,7 +71,9 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_GRIDP_LIVE_CLAIMED) {
     $order = if ($env:NV_CLAIM_ORDER) { @("--order", $env:NV_CLAIM_ORDER, "--label", "gridp-live") } else { @() }
     $wrapper = ToUnixPath $env:NV_CLAIM_WRAPPER
     $inner = @("powershell", "-NoProfile", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Variant", $Variant, "-Credentials", $Credentials, "-Account", $Account,
-        "-Region", $Region, "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-GridName", $GridName, "-Symbol", $Symbol, "-Exe", $Exe, "-StartSeconds", "$StartSeconds", "-ViewerProcessName", $ViewerProcessName)
+        "-Region", $Region, "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-GridName", $GridName, "-Symbol", $Symbol, "-Exe", $Exe, "-StartSeconds", "$StartSeconds")
+    # handed on only when set: the default is a wildcard, which the wrapper's bash could expand
+    if ($PSBoundParameters.ContainsKey("ViewerProcessName")) { $inner += @("-ViewerProcessName", $ViewerProcessName) }
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @($wrapper) + $order + @("--resource", $Account, $lane, "avatar", "gridp live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "gridp live", "--") + $inner

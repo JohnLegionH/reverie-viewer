@@ -74,7 +74,9 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_GRIDS_LIVE_CLAIMED) {
     $wrapper = ToUnixPath $env:NV_CLAIM_WRAPPER
     $inner = @("powershell", "-NoProfile", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Credentials", $Credentials, "-Account", $Account,
         "-Region", $Region, "-LargeRegion", $LargeRegion, "-LargeSize", "$LargeSize", "-TestName", $TestName, "-GridInfoUrl", $GridInfoUrl,
-        "-ServerControl", $ServerControl, "-Exe", $Exe, "-StartSeconds", "$StartSeconds", "-ViewerProcessName", $ViewerProcessName)
+        "-ServerControl", $ServerControl, "-Exe", $Exe, "-StartSeconds", "$StartSeconds")
+    # handed on only when set: the default is a wildcard, which the wrapper's bash could expand
+    if ($PSBoundParameters.ContainsKey("ViewerProcessName")) { $inner += @("-ViewerProcessName", $ViewerProcessName) }
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @($wrapper) + $order + @("--resource", $Account, $lane, "avatar", "grids live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "grids live", "--") + $inner

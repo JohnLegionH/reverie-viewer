@@ -79,8 +79,10 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_GRID_LIVE_CLAIMED) {
     $order = if ($env:NV_CLAIM_ORDER) { @("--order", $env:NV_CLAIM_ORDER, "--label", "grid-manager-live") } else { @() }
     $wrapper = ToUnixPath $env:NV_CLAIM_WRAPPER
     $inner = @("powershell", "-NoProfile", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Credentials", $Credentials, "-Account", $Account,
-        "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-Exe", $Exe, "-StartSeconds", "$StartSeconds", "-ViewerProcessName", $ViewerProcessName)
+        "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-Exe", $Exe, "-StartSeconds", "$StartSeconds")
     if ($loaded.File) { $inner += @("-Settings", $loaded.File) }
+    # handed on only when set: the default is a wildcard, which the wrapper's bash could expand
+    if ($PSBoundParameters.ContainsKey("ViewerProcessName")) { $inner += @("-ViewerProcessName", $ViewerProcessName) }
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @("bash", $wrapper) + $order + @("--resource", $Account, $lane, "avatar", "grid manager live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "grid manager live", "--") + $inner

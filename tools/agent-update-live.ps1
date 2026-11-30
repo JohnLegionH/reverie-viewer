@@ -71,7 +71,9 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_AGENT_LIVE_CLAIMED) {
     $wrapper = ToUnixPath $env:NV_CLAIM_WRAPPER
     $inner = @("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Credentials", $Credentials,
         "-Account", $Account, "-Region", $Region, "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-Exe", $Exe,
-        "-StartSeconds", "$StartSeconds", "-ViewerProcessName", $ViewerProcessName, "-StillSeconds", "$StillSeconds")
+        "-StartSeconds", "$StartSeconds", "-StillSeconds", "$StillSeconds")
+    # handed on only when set: the default is a wildcard, which the wrapper's bash could expand
+    if ($PSBoundParameters.ContainsKey("ViewerProcessName")) { $inner += @("-ViewerProcessName", $ViewerProcessName) }
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @("bash", $wrapper) + $order + @("--resource", $Account, $lane, "avatar", "agent update live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "agent update live", "--") + $inner
