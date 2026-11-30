@@ -64,6 +64,16 @@ public class QuitGateSiteScanTests
         Assert.Equal(posts, parts.Sum(p => Regex.Matches(p, @"\bEngineCalls\.Post\(").Count));
     }
 
+    /// <summary>A finished upload fetches its new item on the upload's thread, and the inventory's Changed event runs there too,
+    /// down to the gestures' handler: so that handler posts through the gate as the panels do.</summary>
+    [Fact]
+    public void The_inventory_handler_an_upload_reaches_posts_through_the_quit_gate()
+    {
+        var body = Method("Main.Gestures.cs", "", "private void OnGestureInventoryChanged()");
+        Assert.DoesNotMatch(@"\bCallable\b|\bCallDeferred\b", body);
+        Assert.Matches(@"\bEngineCalls\.Post\(", body);
+    }
+
     [Fact]
     public void The_host_posts_through_the_gate_and_closes_it_before_the_presentation_is_torn_down()
     {
