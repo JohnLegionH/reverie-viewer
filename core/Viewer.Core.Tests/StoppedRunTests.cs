@@ -548,15 +548,38 @@ public class StoppedRunTests : IDisposable
         string code = string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith('#')));
         Assert.DoesNotMatch(@"(?i)\brelease\b|force-release|\bacquire\b|\brenew\b|claim\.sh", code);
         Assert.DoesNotMatch(@"(?i)Stop-Process|\.Kill\(|taskkill|\bkill\b|Stop-Service|Invoke-CimMethod|Terminate|Start-Process|-Action\b|\bstop\b|\bshutdown\b", code);
-        Assert.DoesNotMatch(@"(?i)Set-Content|Add-Content|Out-File|New-Item|Move-Item|Copy-Item|Remove-Item|Rename-Item|WriteAll|AppendAll|StreamWriter|(?<![0-9&])>(?![&0-9])", code);
         // no file calls of the runtime's own, no short names of the commands above, no text run as code, no redirect to a file
         Assert.DoesNotMatch(@"(?i)\[(System\.)?IO\.(File|Directory|FileStream)\]|Invoke-Expression|\bScriptBlock\]::Create", code);
-        Assert.DoesNotMatch(@"(?im)(^|[;|{(]\s*)(rm|del|ri|rd|rmdir|erase|mv|mi|move|cp|cpi|copy|sc|ac|ni|md|ren|kill|spps|iex|saps|start)\s", code);
         Assert.DoesNotMatch(@">(?!&1)", code);
         Assert.Single(Regex.Matches(code, @"(?i)\bUPDATE\b"));
         Assert.DoesNotMatch(@"(?i)\b(INSERT|DELETE|DROP|CREATE TABLE|ALTER|REPLACE INTO|PRAGMA|VACUUM)\b", code);
         Assert.Contains("2 | 0x40, IntPtr.Zero", code);   // the user file is opened to read and write, never to be made
         Assert.Contains("?mode=ro' AS accounts", code);   // the accounts file only to be read
+    }
+
+    // Everything the script can call, read from its parse tree: a command, a method or a redirect into a file that is not listed
+    // here fails, whatever it is named. So nothing that changes a file, a claim or a process can be added unnoticed.
+    [Fact]
+    public void What_is_done_before_a_start_calls_only_what_is_listed()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string output = PowerShellLines(
+            $"$ast = [System.Management.Automation.Language.Parser]::ParseFile({PsText(Tool("run-cleanup.ps1"))}, [ref]$null, [ref]$null)",
+            "foreach ($n in $ast.FindAll({ $true }, $true)) {",
+            "    if ($n -is [System.Management.Automation.Language.CommandAst]) { $name = $n.GetCommandName(); if (-not $name) { $name = $n.CommandElements[0].Extent.Text }; Write-Output \"found command $name\" }",
+            "    if ($n -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) { Write-Output \"found method $($n.Member.Extent.Text)\" }",
+            "    if ($n -is [System.Management.Automation.Language.FileRedirectionAst]) { Write-Output \"found redirect $($n.Extent.Text)\" }",
+            "}");
+        var found = output.Split('\n').Select(x => x.Trim()).Where(x => x.StartsWith("found ")).Select(x => x[6..]).Distinct().ToArray();
+        var allowed = new[]
+        {
+            "command Get-Command", "command ForEach-Object", "command Join-Path", "command Where-Object", "command Select-Object", "command Test-Path",
+            "command Split-Path", "command Add-Type", "command Write-Output", "command $bash",
+            "command Get-UnixPath", "command Invoke-ReadingScript", "command Test-HoldsServerClaim", "command Get-ServerState", "command Reset-Marks", "command Invoke-MarkReset",
+            "method ToLower", "method Split", "method Replace", "method IsPathRooted", "method Run",
+        };
+        Assert.Contains("command $bash", found);
+        Assert.Empty(found.Except(allowed));
     }
 
     [Theory]
