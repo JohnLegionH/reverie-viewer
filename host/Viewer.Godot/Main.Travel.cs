@@ -86,7 +86,7 @@ public partial class Main
                 _travelPanels ??= TravelFeature.Install(_shell, UserSettings(null));
                 InstallEnvironmentMenu();
                 InstallSnapshot();   // World > Snapshot, made once, in the menu the travel windows make
-                InstallCameraControls();   // Avatar > Camera controls
+                InstallCameraControls();   // Me > Camera controls
                 AttachHover(session!);   // Avatar > Hover height
                 var s = session!;
                 var tiles = _mapTiles = new MapTileCache((key, ct) => s.FetchMapTileAsync(key, ct));

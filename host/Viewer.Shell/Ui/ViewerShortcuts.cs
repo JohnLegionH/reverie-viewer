@@ -16,7 +16,7 @@ public static class ViewerShortcuts
     public static IReadOnlyDictionary<string, string> ByEntry { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["content.inventory"] = "control|I",                     // Inventory
-        ["me.camera"] = "control|K",                             // Camera controls... (the Avatar menu)
+        ["me.camera"] = "control|K",                             // Camera controls... (the Me menu)
         ["me.hover"] = "control|alt|H",                          // Hover height... (the Avatar menu)
         ["me.preferences"] = "control|P",                        // Preferences
         ["me.quit"] = "control|Q",                               // Quit

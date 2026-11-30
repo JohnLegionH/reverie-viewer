@@ -8,7 +8,7 @@ using Viewer.Shell;
 
 namespace Viewer.Godot;
 
-/// <summary>Adds the Camera controls window to the shell: a floater and its entry in the Avatar menu, on Ctrl+K, as the official viewer's.</summary>
+/// <summary>Adds the Camera controls window to the shell: a floater and its entry in the Me menu, on Ctrl+K, as the official viewer's.</summary>
 public static class CameraControlsFeature
 {
     public const string FloaterId = "camera_controls";
