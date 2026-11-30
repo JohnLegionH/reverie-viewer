@@ -1,0 +1,124 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Numerics;
+using Viewer.Motion;
+using Viewer.Shell;
+using Xunit;
+
+namespace Viewer.Core.Tests;
+
+/// <summary>
+/// Dragging your own avatar up and down in each camera view: the camera stops short of straight overhead and straight underneath in
+/// every one, and the press that starts the drag turns the avatar as the official viewer does (llagentcamera.cpp setFocusOnAvatar:
+/// the view's own angle is taken out, so in the front view the avatar keeps facing the camera). Each test builds its own camera.
+/// </summary>
+public sealed class CameraViewDragTests
+{
+    private const double Frame = 1.0 / 60;
+    private const float ViewWidth = 2000f;
+    private static readonly Vector3 Centre = new(100, 100, 30);
+
+    private static CameraPreset View(string name) => name switch
+    {
+        "front" => CameraPresets.Front,
+        "side" => CameraPresets.Side,
+        "high-front" => new CameraPreset("high-front", new Vector3(1.2f, 0f, 3f), Vector3.Zero),
+        "high-rear" => new CameraPreset("high-rear", new Vector3(-1.2f, 0f, 3f), new Vector3(0f, 0f, 1f)),
+        _ => CameraPresets.Rear,
+    };
+
+    /// <summary>Presses on the avatar and drags vertically far past the limit, a few pixels a frame; returns every frame's line of
+    /// sight in the avatar's frame (x forward).</summary>
+    private static List<Vector3> Drag(string view, float pixelsDownPerFrame)
+    {
+        var camera = new AgentCamera { PositionHalfLife = 0, AvatarHeight = 1.9f };
+        float heading = 0.7f;
+        camera.FaceHeading += h => heading = h;
+        var preset = View(view);
+        camera.ApplyView(preset.Offset, preset.Focus);
+        camera.Pose(Centre, heading, 10.0);
+        camera.LockOnAvatarForSteering();
+        var tool = new CameraControls(camera);
+        tool.MouseDown(CameraMask.None, validPoint: true, mouseSteering: true);
+        var sights = new List<Vector3>();
+        for (int i = 0; i < 200; i++)
+        {
+            tool.MouseMoveScreen(0, pixelsDownPerFrame, CameraMask.None, ViewWidth);
+            var (eye, target) = camera.Pose(Centre, heading, 10.0);
+            sights.Add(Vector3.Transform(Vector3.Normalize(target - eye), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -heading)));
+        }
+        return sights;
+    }
+
+    private static float DegreesFromUp(Vector3 v) => MathF.Acos(Math.Clamp(v.Z, -1f, 1f)) * 180f / MathF.PI;
+
+    [Theory]
+    [InlineData("front", 8f)]
+    [InlineData("front", -8f)]
+    [InlineData("side", 8f)]
+    [InlineData("side", -8f)]
+    [InlineData("rear", 8f)]
+    [InlineData("rear", -8f)]
+    [InlineData("high-front", 8f)]
+    [InlineData("high-front", -8f)]
+    [InlineData("high-rear", 8f)]
+    [InlineData("high-rear", -8f)]
+    public void A_drag_past_the_limit_never_takes_the_camera_over_or_under_the_avatar(string view, float pixelsDownPerFrame)
+    {
+        var sights = Drag(view, pixelsDownPerFrame);
+        var preset = View(view);
+        float ahead = MathF.Sign((preset.Focus - AgentCamera.DefaultHeadOffset - preset.Offset).X);   // which way along the avatar the view looks
+        for (int i = 0; i < sights.Count; i++)
+        {
+            float fromUp = DegreesFromUp(sights[i]);
+            Assert.True(sights[i].X * ahead > 0f, $"frame {i}: the camera passed over or under the avatar (sight {sights[i]})");
+            Assert.True(fromUp >= 4.9f && fromUp <= 179.05f, $"frame {i}: {fromUp:F1} degrees from straight up");
+        }
+    }
+
+    [Theory]
+    [InlineData("front")]
+    [InlineData("rear")]
+    public void Both_directions_of_a_long_drag_come_to_a_stop_and_stay_there(string view)
+    {
+        foreach (float way in new[] { 8f, -8f })
+        {
+            var sights = Drag(view, way);
+            Assert.True((sights[^1] - sights[^20]).Length() < 0.002f, $"{view} {way}: still moving, {sights[^20]} to {sights[^1]}");
+        }
+    }
+
+    [Theory]
+    [InlineData("front", 0f)]
+    [InlineData("rear", 0f)]
+    [InlineData("side", 35f)]   // the official formula takes the side view's offset angle, not its line of sight
+    public void A_press_on_the_avatar_turns_it_by_the_official_amount(string view, float turnDegrees)
+    {
+        var camera = new AgentCamera { PositionHalfLife = 0, AvatarHeight = 1.9f };
+        float? faced = null;
+        camera.FaceHeading += h => faced = h;
+        var preset = View(view);
+        camera.ApplyView(preset.Offset, preset.Focus);
+        camera.Pose(Centre, 0.7f, 10.0);
+        camera.LockOnAvatarForSteering();
+        Assert.NotNull(faced);
+        Assert.Equal(0f, MathF.IEEERemainder(faced!.Value - 0.7f - turnDegrees * MathF.PI / 180f, 2 * MathF.PI), 3);
+    }
+
+    [Fact]
+    public void A_view_reset_from_a_moved_camera_in_the_front_view_turns_the_avatar_to_face_the_camera()
+    {
+        var camera = new AgentCamera { PositionHalfLife = 0, AvatarHeight = 1.9f };
+        float? faced = null;
+        camera.FaceHeading += h => faced = h;
+        camera.ApplyView(CameraPresets.Front.Offset, CameraPresets.Front.Focus);
+        camera.Pose(Centre, 0.7f, 10.0);
+        // the camera north of the avatar, looking south at it
+        camera.SetCameraPosAndFocus(Centre + new Vector3(0, 3, 1), Centre + new Vector3(0, 0, 1));
+        camera.Pose(Centre, 0.7f, 10.0);
+        camera.ResetView(changeCamera: true);
+        Assert.NotNull(faced);
+        Assert.Equal(0f, MathF.IEEERemainder(faced!.Value - MathF.PI / 2, 2 * MathF.PI), 3);
+    }
+}

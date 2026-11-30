@@ -376,7 +376,7 @@ public class AgentCamera
         if (Mode == CameraViewMode.ThirdPerson && SeatRotation is null)
         {
             var (forward, _) = Axes();
-            if (forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(MathF.Atan2(forward.Y, forward.X));
+            if (forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(HeadingFromCamera(forward));
             AvatarPitch = 0;
         }
         if (FocusOnAvatar) return;
@@ -387,30 +387,61 @@ public class AgentCamera
         _smoothedGlobal = null;
     }
 
-    /// <summary>LLAgent::pitch's limits: turning down stops with the at axis 179 degrees from up; turning up stops with the camera's
-    /// line to the focus 5 degrees from straight up.</summary>
+    /// <summary>The limits of a pitch on the avatar, the same in every view. LLAgent::pitch's two numbers: the agent's pitch stops
+    /// <see cref="AvatarLookDownLimit"/> short on the side that raises the camera (the other sign in a view that looks back at the avatar,
+    /// such as the front view), and the line of sight stops 5 degrees from straight up. The line of sight also stops a degree short of
+    /// straight down (cameraOrbitOver's 179 degrees), so no view takes the camera over the avatar's head and flips. The line of sight
+    /// is worked out for the pitch asked for, because it does not turn by the same angle as the agent does.</summary>
     private float LimitAvatarPitch(float angle)
     {
-        if (angle >= 0f)
+        var level = SightAt(0f, orbit: false);
+        var ahead = new Vector2(level.X, level.Y);
+        ahead = ahead.LengthSquared() < 1e-12f ? Vector2.UnitX : Vector2.Normalize(ahead);
+        float stop = AvatarLookDownLimit - MathF.PI / 2;
+        if (ahead.X >= 0f) { if (angle > 0f) angle = MathF.Max(0f, MathF.Min(angle, stop - AvatarPitch)); }
+        else if (angle < 0f) angle = MathF.Min(0f, MathF.Max(angle, -stop - AvatarPitch));
+
+        // how far inside the sight limits a pitch is (below zero: past one of them)
+        float Room(float pitch)
         {
-            float atFromUp = MathF.PI / 2 + AvatarPitch;
-            if (atFromUp + angle > AvatarLookDownLimit) angle = AvatarLookDownLimit - atFromUp;
+            var sight = SightAt(pitch, orbit: true);
+            float fromUp = MathF.Atan2(Vector2.Dot(new Vector2(sight.X, sight.Y), ahead), sight.Z);
+            if (fromUp < -MathF.PI / 2) fromUp += 2 * MathF.PI;   // past straight down counts on, not round to the other side
+            return MathF.Min(fromUp - AvatarLookUpLimit, SightDownLimit - fromUp);
         }
-        else if (_hasPose)
+
+        float floor = MathF.Min(0f, Room(AvatarPitch));   // a view already past a limit may still move back
+        if (Room(AvatarPitch + angle) >= floor) return angle;
+        float low = 0f, high = 1f;
+        for (int i = 0; i < 24; i++)
         {
-            var look = _lastTarget - _lastEye;
-            if (look.LengthSquared() > 1e-12f)
-            {
-                float lookFromUp = MathF.Acos(Math.Clamp(Vector3.Normalize(look).Z, -1f, 1f));
-                if (lookFromUp + angle < AvatarLookUpLimit) angle = AvatarLookUpLimit - lookFromUp;
-            }
+            float middle = (low + high) / 2;
+            if (Room(AvatarPitch + angle * middle) >= floor) low = middle; else high = middle;
         }
-        return angle;
+        return angle * low;
     }
+
+    /// <summary>The line of sight of the picked view with the agent pitched by <paramref name="pitch"/>, x forward before the turn about up
+    /// (which does not change how far it is from straight up); with <paramref name="orbit"/>, including the preset orbit's tilt.</summary>
+    private Vector3 SightAt(float pitch, bool orbit)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, pitch);
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, orbit ? OrbitPitch : 0f);
+        var eye = ThirdPersonHeadOffset + Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt) * TargetDistance;
+        return Vector3.Transform(_viewFocus, turn) - eye;
+    }
+
+    /// <summary>The heading the avatar takes when the focus comes back to it with its axes reset: where the camera looked, less the picked
+    /// view's own angle, so it faces away from the camera in the rear view and toward it in the front view (llagentcamera.cpp
+    /// setFocusOnAvatar: the camera frame turned by 180 degrees less the view offset's angle).</summary>
+    private float HeadingFromCamera(Vector3 forward) =>
+        MathF.IEEERemainder(MathF.Atan2(forward.Y, forward.X) + MathF.PI - MathF.Atan2(_viewOffset.Y, _viewOffset.X), 2 * MathF.PI);
 
     /// <summary>The agent's pitch limits (LLAgent::pitch: look_down_limit 179 degrees, look_up_limit 5 degrees) and the time constant a reset
     /// of the view levels the pitch with (resetView: LLSmoothInterpolation::getInterpolant(0.3)).</summary>
     public const float AvatarLookDownLimit = 179f * MathF.PI / 180f, AvatarLookUpLimit = 5f * MathF.PI / 180f, PitchLevelTimeConstant = 0.3f;
+    /// <summary>The nearest the line of sight comes to straight down in a pitch on the avatar, from straight up.</summary>
+    public const float SightDownLimit = 179f * MathF.PI / 180f;
 
     /// <summary>resetView leaving mouse steering: the at axis moves towards its flattened self by 1 - 2^(-dt / 0.3), and the frame is rebuilt from it.</summary>
     private void LevelAvatarPitch(double dt)
@@ -539,8 +570,7 @@ public class AgentCamera
             _focusIsAvatar = _focusIsObject = false;
             _smoothedOffset = null;
             _smoothedGlobal = null;
-            float heading = MathF.Atan2(forward.Y, forward.X);
-            if (turnAvatar && forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(heading);
+            if (turnAvatar && forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(HeadingFromCamera(forward));
         }
         OrbitYaw = OrbitPitch = 0;
         _smoothStop = false;
