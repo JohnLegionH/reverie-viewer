@@ -226,7 +226,9 @@ try {
     # 1 the server
     Step "1" "server" {
         $code = Server "start"
-        $script:serverStarted = ($code -ne 1)
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal, 3 started nothing, and 2 is a failed
+        # start that stock-server.ps1 has already stopped: a second stop could reach a server another run started since, and end its claim.
+        $script:serverStarted = (@(1, 2, 3) -notcontains $code)
         if ($code -eq 0) {
             try { $req = [System.Net.WebRequest]::Create($GridInfoUrl); $req.Timeout = 10000; $resp = $req.GetResponse()
                   try { $script:loginUri = ([xml](New-Object System.IO.StreamReader($resp.GetResponseStream())).ReadToEnd()).gridinfo.login } finally { $resp.Close() } } catch { }
@@ -396,7 +398,7 @@ finally {
         $statusCode = Server "status"
         $pass11 = ($stopCode -eq 0) -and ($statusCode -ne 0)
         Record "11" "server stopped" $pass11 "stop exit $stopCode, status exit $statusCode (1 means down)"
-    } else { $pass11 = $false; Record "11" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
+    } else { $pass11 = $false; Record "11" "server stopped" $false "the start was refused, or failed and was already stopped: not stopped here, so it was left alone" }
     $allPass = $allPass -and $pass11
     $report.finished_utc = (Get-Date).ToUniversalTime().ToString("o")
     $report.pass = [bool]$allPass

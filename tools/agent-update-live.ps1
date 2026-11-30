@@ -35,6 +35,7 @@ param(
     [string]$ServerControl = $env:NV_STOCK_SERVER_CONTROL,
     [string]$Exe = "",
     [int]$StartSeconds = 120,
+    [string]$ViewerProcessName = "Reverie*.exe",   # the program name of a viewer that could be logged in already
     [int]$StillSeconds = 30,
     [switch]$DryRun
 )
@@ -70,7 +71,7 @@ if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_AGENT_LIVE_CLAIMED) {
     $wrapper = ToUnixPath $env:NV_CLAIM_WRAPPER
     $inner = @("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-Sandbox", $Sandbox, "-Credentials", $Credentials,
         "-Account", $Account, "-Region", $Region, "-GridInfoUrl", $GridInfoUrl, "-ServerControl", $ServerControl, "-Exe", $Exe,
-        "-StartSeconds", "$StartSeconds", "-StillSeconds", "$StillSeconds")
+        "-StartSeconds", "$StartSeconds", "-ViewerProcessName", $ViewerProcessName, "-StillSeconds", "$StillSeconds")
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $cmd = @("bash", $wrapper) + $order + @("--resource", $Account, $lane, "avatar", "agent update live", "--",
             "bash", $wrapper) + $order + @("--resource", (ToUnixPath $repoRoot), $lane, "build", "agent update live", "--") + $inner
@@ -88,7 +89,7 @@ if ($DryRun) { Write-Output "dry run: nothing started, nothing logged in"; exit 
 
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted   # no viewer or engine process without a granted lane claim (claim-guard.ps1)
-$viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like "Reverie*.exe" -and $_.CommandLine -match "--automation" })
+$viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like $ViewerProcessName -and $_.CommandLine -match "--automation" })
 if ($viewers.Count -gt 0) { Write-Output "BLOCKED: a viewer that can log in is already running ($($viewers.Count)): one account in one session at a time"; exit 3 }
 
 New-Item -ItemType Directory -Force -Path $Sandbox | Out-Null
@@ -171,7 +172,9 @@ function Step([string]$n, [string]$name, [scriptblock]$body) {
 try {
     Step "1" "server" {
         $code = Server "start"
-        $script:serverStarted = ($code -ne 1)
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal, 3 started nothing, and 2 is a failed
+        # start that stock-server.ps1 has already stopped: a second stop could reach a server another run started since, and end its claim.
+        $script:serverStarted = (@(1, 2, 3) -notcontains $code)
         if ($code -eq 0) {
             try { $req = [System.Net.WebRequest]::Create($GridInfoUrl); $req.Timeout = 10000; $resp = $req.GetResponse()
                   try { $script:loginUri = ([xml](New-Object System.IO.StreamReader($resp.GetResponseStream())).ReadToEnd()).gridinfo.login } finally { $resp.Close() } } catch { }
