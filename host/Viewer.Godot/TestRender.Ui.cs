@@ -80,7 +80,19 @@ public partial class TestRender
         "music-ask", "music-ask-150", "music-ask-200",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
+        "camera", "camera-150", "camera-200",
     ];
+
+    /// <summary>The Camera controls window with two saved views, one of them picked, so every control is in its working state.</summary>
+    private static void ExampleCameraControls(ShellRoot shell, SettingsService settings)
+    {
+        var saved = new CameraPresets();
+        saved.Save("Close up", new System.Numerics.Vector3(-1.2f, 0f, 0.4f), new System.Numerics.Vector3(0.5f, 0f, 0.8f));
+        saved.Save("A view with a much longer name than usual", new System.Numerics.Vector3(-4f, 1f, 2f), new System.Numerics.Vector3(1f, 0f, 1f));
+        settings.SetText(CameraControlsWindow.SavedKey, saved.ToText());
+        settings.SetText(CameraControlsWindow.PickedKey, "A view with a much longer name than usual");
+        CameraControlsFeature.Install(shell, settings, _ => { }, () => (CameraPresets.Rear.Offset, CameraPresets.Rear.Focus));
+    }
 
     /// <summary>A question box is as tall as what it holds: every line of its words shown, its buttons inside it, and no more than two lines'
     /// worth of empty space between the words and the buttons.</summary>
@@ -398,7 +410,7 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("inventory", StringComparison.Ordinal) || scene.StartsWith("itemproperties", StringComparison.Ordinal)))
             scene = scene[..^4];
-        else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal)))
+        else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal)))
             scene = scene[..^4];
         else if (pct != 100)
             scene = "preferences-sound";
@@ -583,6 +595,8 @@ public partial class TestRender
                     ExampleCommandList(shell, settings, prefs, scene);
                 if (scene.StartsWith("hover", StringComparison.Ordinal))
                     hoverShown = HoverHeightFeature.Install(shell);
+                if (scene == "camera")
+                    ExampleCameraControls(shell, settings);
                 open = scene switch
                 {
                     "inworld" => "",
@@ -591,6 +605,7 @@ public partial class TestRender
                     "outfits" => OutfitFeature.FloaterId,
                     "people" or "people-nearby" or "people-rows" => PeopleFeature.PeopleId,
                     "hover" or "hover-off" => HoverHeightFeature.FloaterId,
+                    "camera" => CameraControlsFeature.FloaterId,
                     "conversations" => ChatFeature.ConversationsId,
                     "map" => TravelFeature.MapId,
                     "minimap" => TravelFeature.MiniMapId,
