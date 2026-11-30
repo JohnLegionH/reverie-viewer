@@ -116,7 +116,7 @@ public partial class Main
                 }
                 own.Dispose();
                 if (item != Guid.Empty)
-                    Callable.From(ShowGesturesPlaying).CallDeferred();
+                    EngineCalls.Post(ShowGesturesPlaying);
             }
         });
     }

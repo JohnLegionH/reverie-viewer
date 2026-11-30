@@ -35,10 +35,8 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
     private readonly ConcurrentQueue<(Guid, int, bool)> _forgotten = new();
     private readonly ConcurrentQueue<Guid> _arrived = new();
     private readonly CancellationTokenSource _life = new();
-    // Prepare calls running now, and whether Dispose has closed the door on new ones (both under _prepareGate)
-    private readonly object _prepareGate = new();
-    private int _preparing;
-    private bool _closed;
+    // closed by Dispose: no further Prepare starts, and Dispose waits for the ones running
+    private readonly QuitGate _prepareGate = new();
     private int _pending, _prefixDecodes, _moreFetches;
     private long _decodes, _decodeAllocated;
     private readonly ConcurrentDictionary<Guid, (long Asked, long FirstImage)> _firstImage = new();
@@ -113,7 +111,11 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
 
     /// <summary>How long <see cref="Dispose"/> waits for a <see cref="Prepare"/> already running (an engine image takes
     /// milliseconds; the limit only keeps a stuck one from holding the quit).</summary>
-    internal TimeSpan PrepareWait { get; set; } = TimeSpan.FromSeconds(2);
+    internal TimeSpan PrepareWait { get; set; } = QuitWait.Limit;
+
+    /// <summary>Set once the viewer is quitting: <see cref="Dispose"/> then waits out of the quit's shared time instead of
+    /// <see cref="PrepareWait"/>.</summary>
+    public QuitWait? Quit { get; set; }
 
     /// <summary>Tests only: runs on the decode's task once a prepared level is published or disposed.</summary>
     internal Action? PublishedHook { get; set; }
@@ -180,7 +182,7 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
                     _firstImage.TryUpdate(key.Id, (fi.Asked, System.Diagnostics.Stopwatch.GetTimestamp()), fi);
                 // the gate is held from Prepare until what it made is published or disposed (both engine calls), so
                 // Dispose waits for all of it, and only one of the two threads disposes a published object
-                bool gated = key.Mips && result.Item1 is not null && prepare is not null && EnterPrepare();
+                bool gated = key.Mips && result.Item1 is not null && prepare is not null && _prepareGate.TryEnter();
                 try
                 {
                     if (gated && result.Item1 is { } decoded)
@@ -211,7 +213,7 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
                         (late.Prepared as IDisposable)?.Dispose();
                     PublishedHook?.Invoke();
                 }
-                finally { if (gated) LeavePrepare(); }
+                finally { if (gated) _prepareGate.Leave(); }
                 Interlocked.Decrement(ref _pending);
                 _arrived.Enqueue(key.Id);
             });
@@ -334,46 +336,15 @@ public sealed class TextureSource(SessionAssets assets, DecodeScheduler? decoder
         }
     }
 
-    /// <summary>A decode thread may call <see cref="Prepare"/> only while this source is open. The host's Prepare makes
-    /// engine objects, and the engine's shutdown follows the viewer's cleanup at once: in Godot 4.7.2 Main::cleanup
-    /// (main/main.cpp) runs ScriptServer::finish_languages, whose CSharpLanguage::finalize (modules/mono/csharp_script.cpp)
-    /// releases and clears every instance binding without the lock a new object's binding is made under. An image made
-    /// from a decode thread at that moment ends the process with an access violation.</summary>
-    private bool EnterPrepare()
-    {
-        lock (_prepareGate)
-        {
-            if (_closed) return false;
-            _preparing++;
-            return true;
-        }
-    }
-
-    private void LeavePrepare()
-    {
-        lock (_prepareGate)
-            if (--_preparing == 0) Monitor.PulseAll(_prepareGate);
-    }
-
     /// <summary>Stops the decodes and frees what they made. Once it returns no <see cref="Prepare"/> is running or will
-    /// start (it waits up to <see cref="PrepareWait"/> for one already running; past that it is logged), so the host
-    /// can let the engine shut down.</summary>
+    /// start (it waits up to <see cref="PrepareWait"/>, or what <see cref="Quit"/> has left, for one already running; past
+    /// that it is logged), so the host can let the engine shut down (<see cref="QuitGate"/>).</summary>
     public void Dispose()
     {
-        int still;
-        lock (_prepareGate)
-        {
-            _closed = true;
-            var until = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(PrepareWait.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
-            while (_preparing > 0)
-            {
-                long left = until - System.Diagnostics.Stopwatch.GetTimestamp();
-                if (left <= 0) break;
-                Monitor.Wait(_prepareGate, TimeSpan.FromSeconds((double)left / System.Diagnostics.Stopwatch.Frequency));
-            }
-            still = _preparing;
-        }
-        if (still > 0) Log?.Warn("texture.prepare-still-running", CoreLog.F("count", still), CoreLog.F("waited-ms", PrepareWait.TotalMilliseconds));
+        var wait = Quit ?? new QuitWait(PrepareWait);
+        var limit = wait.Left;
+        int still = _prepareGate.Close(wait);
+        if (still > 0) Log?.Warn("texture.prepare-still-running", CoreLog.F("count", still), CoreLog.F("waited-ms", limit.TotalMilliseconds));
         _life.Cancel();
         foreach (var r in _done.Values) (r.Prepared as IDisposable)?.Dispose();
         _done.Clear();

@@ -72,7 +72,7 @@ public partial class Main
                     decoded = Viewer.Core.Protocol.LmvTexture.Decode(fetched.Bytes.ToArray()).Texture;
             }
             catch (System.Exception ex) when (ex is not System.OutOfMemoryException) { decoded = null; }
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (_previewing != shown || _texturePreview is null)
                     return;   // another texture was opened meanwhile
@@ -80,7 +80,7 @@ public partial class Main
                     _texturePreview.Failed();
                 else
                     _texturePreview.ShowImage(Image.CreateFromData(decoded.Width, decoded.Height, false, Image.Format.Rgba8, decoded.Rgba), decoded.FullWidth, decoded.FullHeight);
-            }).CallDeferred();
+            });
         });
     }
 

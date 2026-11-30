@@ -248,14 +248,14 @@ public partial class TextureUploadPanel : VBoxContainer
         {
             try { await probe.CheckPriceAsync(ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (generation != _generation) return;
                 _checking = false;
                 _shownPrice = probe.PricePerItem;
                 _priceError = probe.PriceError;
                 Refresh();
-            }).CallDeferred();
+            });
         });
         Refresh();
     }
@@ -269,7 +269,7 @@ public partial class TextureUploadPanel : VBoxContainer
         _running = true;
         int generation = _generation;
         var ct = _cts.Token;
-        batch.Changed += () => Callable.From(() => { if (generation == _generation) Refresh(); }).CallDeferred();
+        batch.Changed += () => EngineCalls.Post(() => { if (generation == _generation) Refresh(); });
         Task.Run(async () =>
         {
             try
@@ -280,7 +280,7 @@ public partial class TextureUploadPanel : VBoxContainer
                     await batch.RunAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { return; }
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (generation != _generation) return;
                 _running = false;
@@ -292,7 +292,7 @@ public partial class TextureUploadPanel : VBoxContainer
                 }
                 Refresh();
                 if (_batch is not null) Finished?.Invoke();
-            }).CallDeferred();
+            });
         });
         Refresh();
     }

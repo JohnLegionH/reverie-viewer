@@ -54,6 +54,8 @@ public partial class Main : Node
     // closing the window logs the session out first (bounded wait), then quits; set in the login mode only
     private CloseRequest? _close;
     private bool _quitting;
+    // the one limit every wait for background engine calls comes out of, from the moment the viewer is quitting (QuitGate)
+    private QuitWait? _quitWait;
 
     private Viewer.Core.Assets.IMeshTransport? _meshTransport;
     private MeshSource? _meshes;
@@ -417,6 +419,7 @@ public partial class Main : Node
     public void RequestClose()
     {
         _reconnect?.Forget();   // the user is leaving: the held login goes
+        _quitWait ??= new QuitWait(QuitWait.Limit);
         if (_close is null)
         {
             GetTree().Quit(0);
@@ -1261,7 +1264,12 @@ public partial class Main : Node
             ("presenter", () => _presenter?.Dispose()),
             ("avatar body", () => { _bodyHost?.Dispose(); _bodyHost = null; }),
             ("meshes", () => { _meshes?.Dispose(); _meshes = null; }),
-            ("textures", () => { _textures?.Dispose(); _textures = null; }),
+            ("textures", () =>
+            {
+                if (_textures is not null) _textures.Quit = _quitWait;   // null unless quitting
+                _textures?.Dispose();
+                _textures = null;
+            }),
             ("materials", () => { _materials?.Dispose(); _materials = null; }),
             ("animations", () => { _animations?.Dispose(); _animations = null; }),
             ("animation assets", () => { _animationAssets?.Dispose(); _animationAssets = null; }),
@@ -1679,6 +1687,10 @@ public partial class Main : Node
         _quitWatchdog.Enter("add-ons");
         try { _addons?.Dispose(); } catch (Exception) { /* each add-on is stopped on its own; shutdown goes on */ }
         _quitWatchdog.Enter("presentation");
+        // before the teardown: from here no panel's background work calls into the engine
+        _quitWait ??= new QuitWait(QuitWait.Limit);
+        int posting = EngineCalls.Close(_quitWait);
+        if (posting > 0) Log.Warn("quit.engine-call-still-running", CoreLog.F("count", posting));
         try { CrossingFramesFlush(); } catch (Exception) { /* a development trace; shutdown goes on */ }
         try { Unpresent(); }
         finally
