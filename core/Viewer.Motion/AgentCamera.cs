@@ -394,21 +394,13 @@ public class AgentCamera
     /// is worked out for the pitch asked for, because it does not turn by the same angle as the agent does.</summary>
     private float LimitAvatarPitch(float angle)
     {
-        var level = SightAt(0f, orbit: false);
-        var ahead = new Vector2(level.X, level.Y);
-        ahead = ahead.LengthSquared() < 1e-12f ? Vector2.UnitX : Vector2.Normalize(ahead);
+        var ahead = ViewAhead();
+        float distance = _hasPose ? _targetDistance : TargetDistance;   // the distance as last posed: a wall may have brought the camera closer
         float stop = AvatarLookDownLimit - MathF.PI / 2;
         if (ahead.X >= 0f) { if (angle > 0f) angle = MathF.Max(0f, MathF.Min(angle, stop - AvatarPitch)); }
         else if (angle < 0f) angle = MathF.Min(0f, MathF.Max(angle, -stop - AvatarPitch));
 
-        // how far inside the sight limits a pitch is (below zero: past one of them)
-        float Room(float pitch)
-        {
-            var sight = SightAt(pitch, orbit: true);
-            float fromUp = MathF.Atan2(Vector2.Dot(new Vector2(sight.X, sight.Y), ahead), sight.Z);
-            if (fromUp < -MathF.PI / 2) fromUp += 2 * MathF.PI;   // past straight down counts on, not round to the other side
-            return MathF.Min(fromUp - AvatarLookUpLimit, SightDownLimit - fromUp);
-        }
+        float Room(float pitch) => SightRoom(pitch, distance, ahead);
 
         float floor = MathF.Min(0f, Room(AvatarPitch));   // a view already past a limit may still move back
         if (Room(AvatarPitch + angle) >= floor) return angle;
@@ -421,13 +413,49 @@ public class AgentCamera
         return angle * low;
     }
 
+    /// <summary>Which way along the avatar the picked view looks, level and not turned.</summary>
+    private Vector2 ViewAhead()
+    {
+        var level = SightAt(0f, TargetDistance, orbit: false);
+        var ahead = new Vector2(level.X, level.Y);
+        return ahead.LengthSquared() < 1e-12f ? Vector2.UnitX : Vector2.Normalize(ahead);
+    }
+
+    /// <summary>How far inside the limits of the line of sight a pitch is at a distance (below zero: past one of them).</summary>
+    private float SightRoom(float pitch, float distance, Vector2 ahead)
+    {
+        var sight = SightAt(pitch, distance, orbit: true);
+        float fromUp = MathF.Atan2(Vector2.Dot(new Vector2(sight.X, sight.Y), ahead), sight.Z);
+        if (fromUp < -MathF.PI / 2) fromUp += 2 * MathF.PI;   // past straight down counts on, not round to the other side
+        return MathF.Min(fromUp - AvatarLookUpLimit, SightDownLimit - fromUp);
+    }
+
+    /// <summary>A zoom or a wall that brings the camera closer turns the line of sight further at the same pitch: the pitch then comes back
+    /// towards level until the sight is inside its limits again. True when it did. A view past a limit even when level is left alone.</summary>
+    private bool HoldPitchInLimits(float distance)
+    {
+        if (AvatarPitch == 0f || SeatRotation is not null) return false;
+        var ahead = ViewAhead();
+        if (SightRoom(AvatarPitch, distance, ahead) >= -1e-4f || SightRoom(0f, distance, ahead) < 0f) return false;
+        float low = 0f, high = 1f;
+        for (int i = 0; i < 24; i++)
+        {
+            float middle = (low + high) / 2;
+            if (SightRoom(AvatarPitch * middle, distance, ahead) >= 0f) low = middle; else high = middle;
+        }
+        float held = AvatarPitch * low;
+        PitchAvatar?.Invoke(held - AvatarPitch);
+        AvatarPitch = held;
+        return true;
+    }
+
     /// <summary>The line of sight of the picked view with the agent pitched by <paramref name="pitch"/>, x forward before the turn about up
     /// (which does not change how far it is from straight up); with <paramref name="orbit"/>, including the preset orbit's tilt.</summary>
-    private Vector3 SightAt(float pitch, bool orbit)
+    private Vector3 SightAt(float pitch, float distance, bool orbit)
     {
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, pitch);
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, orbit ? OrbitPitch : 0f);
-        var eye = ThirdPersonHeadOffset + Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt) * TargetDistance;
+        var eye = ThirdPersonHeadOffset + Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt) * distance;
         return Vector3.Transform(_viewFocus, turn) - eye;
     }
 
@@ -653,7 +681,7 @@ public class AgentCamera
         return (eye, target);
     }
 
-    private (Vector3, Vector3) RearPose(Vector3 anchor, float heading, double dt, Vector3 velocity, float secondsInAir)
+    private (Vector3, Vector3) RearPose(Vector3 anchor, float heading, double dt, Vector3 velocity, float secondsInAir, bool holdPitch = true)
     {
         var baseAt = anchor + ThirdPersonHeadOffset;
         var turn = AvatarFrame(heading) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, OrbitYaw);
@@ -685,6 +713,8 @@ public class AgentCamera
         }
         target = MathF.Max(target, MinDistance);
         _targetDistance = target;
+        // posed again with the pitch brought back, since the pitch also decides where a wall is met
+        if (holdPitch && HoldPitchInLimits(target)) return RearPose(anchor, heading, dt, velocity, secondsInAir, holdPitch: false);
         _distance = _distance < 0 ? target : target + (_distance - target) * (float)Math.Pow(0.5, Math.Max(0, dt) / ZoomHalfLife);
         var eye = baseAt + direction * _distance;
 

@@ -30,12 +30,15 @@ public sealed class CameraViewDragTests
 
     /// <summary>Presses on the avatar and drags vertically far past the limit, a few pixels a frame; returns every frame's line of
     /// sight in the avatar's frame (x forward).</summary>
-    private static List<Vector3> Drag(string view, float pixelsDownPerFrame)
+    private static List<Vector3> Drag(string view, float pixelsDownPerFrame) => Drag(view, pixelsDownPerFrame, out _);
+
+    private static List<Vector3> Drag(string view, float pixelsDownPerFrame, out AgentCamera dragged)
     {
         var camera = new AgentCamera { PositionHalfLife = 0, AvatarHeight = 1.9f };
         float heading = 0.7f;
         camera.FaceHeading += h => heading = h;
         var preset = View(view);
+        dragged = camera;
         camera.ApplyView(preset.Offset, preset.Focus);
         camera.Pose(Centre, heading, 10.0);
         camera.LockOnAvatarForSteering();
@@ -66,8 +69,12 @@ public sealed class CameraViewDragTests
     [InlineData("high-rear", -8f)]
     public void A_drag_past_the_limit_never_takes_the_camera_over_or_under_the_avatar(string view, float pixelsDownPerFrame)
     {
-        var sights = Drag(view, pixelsDownPerFrame);
+        var sights = Drag(view, pixelsDownPerFrame, out var camera);
         var preset = View(view);
+        // the drag went all the way to a stop: the 89 degree stop, or one of the two limits of the line of sight
+        float end = DegreesFromUp(sights[^1]), pitched = MathF.Abs(camera.AvatarPitch) * 180f / MathF.PI;
+        Assert.True(pitched > 88.5f || end < 6.5f || end > 177.5f, $"stopped early: pitch {pitched:F1}, {end:F1} degrees from straight up");
+        Assert.True((sights[0] - sights[^1]).Length() > 0.05f, "the drag did not move the camera");
         float ahead = MathF.Sign((preset.Focus - AgentCamera.DefaultHeadOffset - preset.Offset).X);   // which way along the avatar the view looks
         for (int i = 0; i < sights.Count; i++)
         {
@@ -120,5 +127,41 @@ public sealed class CameraViewDragTests
         camera.ResetView(changeCamera: true);
         Assert.NotNull(faced);
         Assert.Equal(0f, MathF.IEEERemainder(faced!.Value - MathF.PI / 2, 2 * MathF.PI), 3);
+    }
+
+    private static void WithinTheLimits(string when, Vector3 sight)
+    {
+        float fromUp = DegreesFromUp(sight);
+        Assert.True(sight.X > 0f, $"{when}: the camera passed over or under the avatar (sight {sight})");
+        Assert.True(fromUp >= 4.9f && fromUp <= 179.05f, $"{when}: {fromUp:F1} degrees from straight up");
+    }
+
+    [Fact]
+    public void Zooming_in_after_a_drag_to_the_stop_keeps_the_camera_short_of_straight_overhead_and_underneath()
+    {
+        foreach (float way in new[] { -8f, 8f })
+        {
+            Drag("rear", way, out var camera);
+            camera.SetZoom(AgentCamera.MinZoom);
+            for (int i = 0; i < 30; i++)
+            {
+                var (eye, target) = camera.Pose(Centre, 0.7f, 1.0 / 60);
+                WithinTheLimits($"zoomed in after dragging {way}, frame {i}", Vector3.Transform(Vector3.Normalize(target - eye), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -0.7f)));
+            }
+        }
+    }
+
+    [Fact]
+    public void A_wall_that_brings_the_camera_close_does_not_let_a_drag_take_it_past_straight_up()
+    {
+        var camera = new AgentCamera { PositionHalfLife = 0, AvatarHeight = 1.9f };
+        camera.Pose(Centre, 0f, 10.0);
+        camera.CollidePlane = new Vector4(1f, 0f, 0f, Centre.X - 0.7f);   // a wall 0.7 m behind the avatar, which faces east
+        for (int i = 0; i < 200; i++)
+        {
+            camera.OrbitOver(-8f * 2 * MathF.PI / ViewWidth);
+            var (eye, target) = camera.Pose(Centre, 0f, 10.0);
+            WithinTheLimits($"frame {i}", Vector3.Normalize(target - eye));
+        }
     }
 }
