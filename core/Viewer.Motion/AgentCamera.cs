@@ -278,7 +278,11 @@ public class AgentCamera
         // with the focus moved off the avatar the view is what the last frame showed, taken back into the avatar's frame
         if (!FocusOnAvatar && _hasPose && _anchor is { } anchor)
         {
-            var back = Quaternion.Conjugate(AvatarFrame(_heading));
+            // the agent's whole frame, its pitch included (llagentcamera.cpp getCurrentCameraOffset, getCurrentFocusOffset and
+            // getCurrentAvatarRotation), so a tilt made by dragging before the focus left the avatar is not saved either
+            var agent = AvatarFrame(_heading);
+            if (SeatRotation is null && AvatarPitch != 0f) agent *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, AvatarPitch);
+            var back = Quaternion.Conjugate(agent);
             return (Vector3.Transform(_lastEye - anchor - ThirdPersonHeadOffset, back), Vector3.Transform(_lastTarget - anchor, back));
         }
         // the agent's own tilt (from a drag on the avatar) is not part of a saved view: the official viewer saves the picked view's

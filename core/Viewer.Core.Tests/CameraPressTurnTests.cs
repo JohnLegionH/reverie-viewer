@@ -135,6 +135,33 @@ public sealed class CameraPressTurnTests
         }
     }
 
+    [Theory]
+    [InlineData(40f)]
+    [InlineData(81f)]
+    [InlineData(89f)]
+    public void A_view_saved_with_the_focus_off_the_avatar_after_a_tilt_does_not_spin_it_either(float tiltDegrees)
+    {
+        var rig = new Rig(CameraPresets.Rear);
+        rig.Press();
+        rig.Camera.OrbitOver(tiltDegrees * MathF.PI / 180f);
+        rig.Settle();
+        rig.Camera.UnlockView();   // an Alt-click or a camera key: the focus leaves the avatar and the tilt stays on the agent
+        rig.Settle();
+        var (offset, focus) = rig.Camera.CurrentView();
+        // taken back through the agent's whole rotation, its pitch included, as the official viewer does (llagentcamera.cpp
+        // getCurrentCameraOffset and getCurrentAvatarRotation), so the tilt cancels out of the saved offset
+        Assert.True((offset - CameraPresets.Rear.Offset).Length() < 0.01f, $"saved offset {offset}");
+        rig.Preset = new CameraPreset("unlocked", offset, focus);
+        rig.Camera.ApplyView(offset, focus);
+        rig.Settle();
+        for (int press = 1; press <= 3; press++)
+        {
+            var (turn, off) = rig.Press();
+            Assert.True(MathF.Abs(turn) < 0.5f && MathF.Abs(off) < 0.1f, $"press {press}: turned {turn:F1} degrees, {off:F1} from the official turn");
+            rig.Settle();
+        }
+    }
+
     [Fact]
     public void In_a_view_looking_back_the_lowering_drag_goes_on_to_the_official_pitch_stop()
     {

@@ -64,7 +64,7 @@ public sealed class PointerGateTests
         Assert.Equal(test, PointerGate.IsTestViewer(developmentBuild, argument.Length == 0 ? [] : [argument]));
 
     /// <summary>The engine calls that hold, confine, hide or move the system pointer, as C# and the engine's script spell them.</summary>
-    private static readonly Regex PointerCall = new(@"\bMouseMode\s*=(?!=)|\bMouseSetMode\b|\bSetMouseMode\b|\bWarpMouse\b|\bmouse_mode\b|\bwarp_mouse\b|\bmouse_set_mode\b|\bMouseWarp\b");
+    private static readonly Regex PointerCall = new(@"\bMouseMode\s*=(?!=)|\bMouseSetMode\b|\bSetMouseMode\b|\bWarpMouse\b|\bmouse_mode\b|\bwarp_mouse\b|\bmouse_set_mode\b|\bMouseWarp\b|PropertyName\.MouseMode\b|\bSetCursorPos\b|\bClipCursor\b");
 
     private const string TheOnePlace = "host/Viewer.Godot/PointerControl.cs";
 
