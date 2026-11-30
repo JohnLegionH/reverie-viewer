@@ -40,7 +40,7 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted   # no viewer or engine process without a granted lane claim (claim-guard.ps1)
 $godot = Join-Path $PSScriptRoot "godot.ps1"
-. (Join-Path $PSScriptRoot "run-cleanup.ps1")
+. (Join-Path $PSScriptRoot "login-retry.ps1")
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Parent $PSScriptRoot) "host\Viewer.Godot\build\dev\Reverie.console.exe" }
 
 # ---------------- inputs and preconditions (also the whole of -DryRun) ----------------
@@ -58,10 +58,6 @@ elseif ($OtherClientPattern -ne "none") {
     . (Join-Path $PSScriptRoot "other-clients.ps1")
     $agent = @(Find-OtherClients -Pattern $OtherClientPattern)   # by executable, never by command-line text
     if ($agent.Count -gt 0) { $problems.Add("another test client is running ($($agent.Count) process(es)): the test account may be in use") }
-}
-# what a dead earlier run left (a viewer still running, claims nobody will release) is cleaned up first
-if (-not $DryRun) {
-Invoke-RunCleanup -Kind "live-check"
 }
 $viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like "Reverie*.exe" })
 if ($viewers.Count -gt 0) { $problems.Add("a viewer process is already running ($($viewers.Count)): one account in one session at a time") }
@@ -104,7 +100,6 @@ Write-Output ""
 Write-Output "LIVE LOGIN $LoginNumber STARTING - no grid restarts, heavy builds or test runs, or other test clients until LIVE LOGIN $LoginNumber DONE"
 Write-Output ""
 $script:t0 = Get-Date
-$record = New-RunRecord -Kind "live-check" -Accounts $Account -Sandbox $Sandbox
 $userArgs = "--automation" + $(if ($Mode -eq "whole") { " --texture-fetch=whole" } else { "" })
 $argLine = "--rendering-driver vulkan -- $userArgs"
 $p = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
@@ -126,7 +121,10 @@ function Observe([string]$phase) {
 }
 
 $start = "uri:" + $Region + "&128&128&25"
-$login = Invoke-Raw $port "session" $token (@{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $loginUri; start = $start } | ConvertTo-Json -Compress)
+$loginBody = @{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $loginUri; start = $start } | ConvertTo-Json -Compress
+# a login refused because the region still counts the account online (a viewer that ended without logging out) is tried once more
+$login = Invoke-LoginWithRetry -Login { Invoke-Raw $port "session" $token $loginBody } -State { Parse (Invoke-Raw $port "session" $token '{"action":"state"}').Body }
+$loginBody = $null
 $loginUri = $null
 Note "login requested: $($login.Status)"
 # settle: in world, terrain complete, objects stable for 3 polls (2 s apart), at most 150 s
@@ -193,7 +191,6 @@ if ($RegionServerLog) {
     viewer_exited = $p.HasExited; heavy_processes_at_start = $heavy.Count; events = $events;
     token_in_log = ((Get-Content -Raw -LiteralPath $log) -match [regex]::Escape($token)) } |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Sandbox "summary.json") -Encoding utf8
-if ($after.ended -and $p.HasExited) { Complete-RunRecord $record }
 # the viewer and everything else this run started is ended and confirmed gone before the run ends, and so before its claim
 $allEnded = Stop-StartedProcesses
 Write-Output ""

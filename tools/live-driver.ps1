@@ -28,6 +28,7 @@
 
 # what a live check starts ends with it, however it is stopped (job-guard.ps1); this also brings Confirm-ProcessesEnded
 . (Join-Path $PSScriptRoot "job-guard.ps1")
+. (Join-Path $PSScriptRoot "login-retry.ps1")
 
 $script:LdPort = $null; $script:LdToken = $null; $script:LdProc = $null
 $script:LdClock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -86,10 +87,6 @@ function Start-LiveViewer([string]$Sandbox, [string]$Exe, [int]$StartSeconds = 6
     . (Join-Path $PSScriptRoot "claim-guard.ps1")
     Assert-ClaimGranted   # no viewer without a granted lane claim (claim-guard.ps1), whoever dot-sources the driver
     $godot = Join-Path $PSScriptRoot "godot.ps1"
-    # what a dead earlier run of the driver left is cleaned up before a viewer is started; the record is this viewer's
-    . (Join-Path $PSScriptRoot "run-cleanup.ps1")
-    Invoke-RunCleanup -Kind "live-driver"
-    $script:LdRecord = New-RunRecord -Kind "live-driver" -Accounts @() -Sandbox $Sandbox
     $appdata =Join-Path $Sandbox "appdata"; $local = Join-Path $Sandbox "localappdata"; $log = Join-Path $Sandbox "run.log"
     $script:LdProc = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-File", "`"$godot`"",
         "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "$TimeoutSeconds", "-HangSnapshotSeconds", "0",
@@ -105,12 +102,9 @@ function Start-LiveViewer([string]$Sandbox, [string]$Exe, [int]$StartSeconds = 6
 }
 
 function Enter-LiveWorld([string]$Credentials, [string]$Account, [string]$LoginUri, [string]$Start, [int]$Seconds = 150) {
-    if ($script:LdRecord) {   # the claim on the account is the run's too
-        . (Join-Path $PSScriptRoot "run-cleanup.ps1")
-        $script:LdRecord.State.claims = @(@($script:LdRecord.State.claims) + @(Get-RunClaims @($Account)) | Select-Object -Unique)
-        Save-RunRecord $script:LdRecord
-    }
-    $login = Invoke-LiveRaw "session" (@{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $LoginUri; start = $Start } | ConvertTo-Json -Compress)
+    $body = @{ action = "login"; accounts_file = $Credentials; account = $Account; login_uri = $LoginUri; start = $Start } | ConvertTo-Json -Compress
+    # a login refused because the region still counts the account online (a viewer that ended without logging out) is tried once more
+    $login = Invoke-LoginWithRetry -Seconds $Seconds -Login { Invoke-LiveRaw "session" $body } -State { Invoke-LiveApi "session" @{ action = "state" } }
     Write-LiveNote "login requested: $($login.Status)"
     return Wait-LiveUntil { $o = Invoke-LiveApi "observe"; if ($o -and $o.stage -eq "InWorld" -and $o.terrain.complete -and $o.self) { $o } } $Seconds
 }
@@ -155,10 +149,10 @@ function Get-LiveTree([int]$rootId) {
 }
 
 function Stop-LiveViewer([int]$Seconds = 60) {
-    $asked = $false; $loggedOut = $false
+    $asked = $false
     $tree = @(if ($script:LdProc -and -not $script:LdProc.HasExited) { Get-LiveTree $script:LdProc.Id })
     if ($script:LdPort -and $script:LdToken) {
-        try { $lo = Invoke-LiveRaw "session" '{"action":"logout"}'; try { $loggedOut = [bool]($lo.Body | ConvertFrom-Json).ended } catch { }; Start-Sleep -Seconds 3; [void](Invoke-LiveRaw "quit"); $asked = $true } catch { }
+        try { [void](Invoke-LiveRaw "session" '{"action":"logout"}'); Start-Sleep -Seconds 3; [void](Invoke-LiveRaw "quit"); $asked = $true } catch { }
     }
     if (-not $script:LdProc) { return }
     if (-not ($asked -and $script:LdProc.WaitForExit($Seconds * 1000))) {
@@ -166,7 +160,6 @@ function Stop-LiveViewer([int]$Seconds = 60) {
         Write-LiveNote ("the viewer did not quit when asked: stopping the {0} processes it started" -f $tree.Count)
     }
     # every one of them is gone before this returns, so before the caller releases its claim
-    if ($loggedOut -and $script:LdRecord) { . (Join-Path $PSScriptRoot "run-cleanup.ps1"); Complete-RunRecord $script:LdRecord }
     if (Confirm-ProcessesEnded $tree) { Write-LiveNote ("stop confirmed: the {0} processes of the viewer have ended" -f $tree.Count) }
     else { throw "the viewer's processes could not all be stopped; do not release the claim" }
 }

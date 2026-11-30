@@ -369,232 +369,198 @@ public class StoppedRunTests : IDisposable
         Assert.Contains("values=1 taken-as=False", _output.Result);
     }
 
-    // Stand-ins for what an earlier run left behind: a lane lock that records releases, a server control script that records
-    // what it is asked, and a user database of the kind a stand-alone test server keeps (SQLite, read through Windows' own library).
-    private sealed record Leftovers(string Records, string LaneLock, string Releases, string Server, string Calls, string UserDb);
+    // The one thing done before a start (tools\run-cleanup.ps1): the stock test server's online marks are reset. Stand-ins: a lane
+    // lock that records what it is asked and shows one held claim, a server control script, and user files of the kind a stand-alone
+    // test server keeps (SQLite, read through Windows' own library).
+    private sealed record Marks(string Root, string LaneLock, string Verbs, string Control, string UserDb, string AccountsDb);
 
-    private Leftovers NewLeftovers(string serverStatusExit = "1")
+    private Marks NewMarks(string statusLine = "[example] DOWN (no server process)", int statusExit = 1)
     {
-        string records = Path.Combine(_dir, "records");
-        string releases = Path.Combine(_dir, "releases.txt"), calls = Path.Combine(_dir, "calls.txt");
-        string laneLock = Path.Combine(_dir, "lane-lock.sh");
+        string root = Path.Combine(_dir, "marks");
+        Directory.CreateDirectory(root);
+        string laneLock = Path.Combine(root, "lane-lock.sh");
         File.WriteAllText(laneLock, string.Join("\n", "#!/usr/bin/env bash",
-            "case \"$1\" in", "  status) echo 'ACTIVE   avatar     lane=example since then  token=token-of-the-server  note: up  res=example-server' ;;", "  release) printf '%s\\n' \"$2\" >> \"$(dirname \"$0\")/releases.txt\" ;;", "esac", ""));
-        string server = Path.Combine(_dir, "server.ps1");
-        File.WriteAllText(server, string.Join("\n",
-            "param([string]$Action, [string]$Control, [string]$Lane, [string]$LogFolder)",
-            $"Add-Content -LiteralPath '{calls}' -Value $Action",
-            $"if ($Action -eq 'status') {{ exit {serverStatusExit} }}", "exit 0"));
-        return new Leftovers(records, laneLock, releases, server, calls, Path.Combine(_dir, "users.db"));
+            "printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/verbs.txt\"",
+            "[ \"$1\" = status ] && echo 'ACTIVE   avatar     lane=example since then  token=token-held  note: up  res=example-server'",
+            "exit 0", ""));
+        string control = Path.Combine(root, "control.sh");
+        File.WriteAllText(control, string.Join("\n", "#!/usr/bin/env bash",
+            "printf 'control %s\\n' \"$*\" >> \"$(dirname \"$0\")/verbs.txt\"",
+            $"echo '{statusLine}'", $"exit {statusExit}", ""));
+        var m = new Marks(root, laneLock, Path.Combine(root, "verbs.txt"), control, Path.Combine(root, "griduser.db"), Path.Combine(root, "userprofiles.db"));
+        Sql(m.AccountsDb,
+            "CREATE TABLE UserAccounts (PrincipalID TEXT, FirstName TEXT, LastName TEXT)",
+            "INSERT INTO UserAccounts VALUES ('id-1','Alpha','One'), ('id-2','Beta','One'), ('id-3','Gamma','One')");
+        Sql(m.UserDb,
+            "CREATE TABLE GridUser (UserID TEXT, Online TEXT)",
+            "INSERT INTO GridUser VALUES ('id-1','True'), ('id-2','True'), ('id-3','True')");
+        return m;
     }
 
-    // Runs PowerShell lines with the run clean-up loaded, and returns what they wrote.
-    private string RunCleanupLines(Leftovers l, params string[] lines)
+    private static string PsText(string s) => "'" + s.Replace("'", "''") + "'";
+
+    private string PowerShellLines(params string[] lines)
     {
         string path = Path.Combine(_dir, "lines-" + Guid.NewGuid().ToString("N")[..8] + ".ps1");
-        File.WriteAllText(path, string.Join("\n", new[] { "$ErrorActionPreference = 'Stop'", $". '{Tool("run-cleanup.ps1")}'" }.Concat(lines)));
+        File.WriteAllText(path, string.Join("\n", new[] { "$ErrorActionPreference = 'Stop'" }.Concat(lines)));
         var r = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], TimeSpan.FromMinutes(2),
-            new Dictionary<string, string?> { ["NV_RUN_RECORDS"] = l.Records, ["NV_LANE_LOCK"] = l.LaneLock, ["CLAIM_TOKEN"] = null, ["NV_CLAIM_WRAPPER"] = null, ["NV_RUN_SETTLE_SECONDS"] = "1" });
+            new Dictionary<string, string?> { ["NV_LOGIN_RETRY_SECONDS"] = "1" });
         Assert.True(r.ExitCode == 0, r.Output);
         return r.Output;
     }
 
-    // A record as a run writes it, then rewritten to belong to the given owner and claim wrapper (an id no process has: dead).
-    private void WriteRecord(Leftovers l, string kind, int ownerPid, int wrapperPid, string? sandbox, params string[] extra)
+    private const string SqliteType = "Add-Type -TypeDefinition @\"\nusing System; using System.Runtime.InteropServices; using System.Text;\npublic static class NvTestSql {\n" +
+        "  [DllImport(\"winsqlite3.dll\")] static extern int sqlite3_open_v2(byte[] f, out IntPtr db, int flags, IntPtr vfs);\n" +
+        "  [DllImport(\"winsqlite3.dll\")] static extern int sqlite3_exec(IntPtr db, byte[] sql, IntPtr c, IntPtr a, IntPtr e);\n" +
+        "  [DllImport(\"winsqlite3.dll\")] static extern int sqlite3_changes(IntPtr db);\n" +
+        "  [DllImport(\"winsqlite3.dll\")] static extern int sqlite3_close(IntPtr db);\n" +
+        "  public static int Run(string file, string sql) { IntPtr db; if (sqlite3_open_v2(Encoding.UTF8.GetBytes(file + \"\\0\"), out db, 6, IntPtr.Zero) != 0) throw new Exception(\"open\");\n" +
+        "    try { if (sqlite3_exec(db, Encoding.UTF8.GetBytes(sql + \"\\0\"), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) throw new Exception(\"sql\"); return sqlite3_changes(db); } finally { sqlite3_close(db); } } }\n\"@";
+
+    // Makes (when needed) and changes a SQLite file through Windows' own library.
+    private void Sql(string database, params string[] statements) =>
+        PowerShellLines(new[] { SqliteType }.Concat(statements.Select(s => $"[void][NvTestSql]::Run({PsText(database)}, {PsText(s)})")).ToArray());
+
+    // Which rows of the user file are marked online, by user id.
+    private string OnlineIds(Marks m)
     {
-        var lines = new List<string>
-        {
-            $"$r = New-RunRecord -Kind '{kind}' -Accounts 'alpha', 'beta' -Sandbox '{sandbox ?? Path.Combine(_dir, "sandbox-of-" + kind)}'",
-            "$r.State.claims = @('token-of-the-run')",
-            $"$r.State.owner = Get-RunProcessStamp {ownerPid}",
-            $"$r.State.wrappers = @(Get-RunProcessStamp {wrapperPid})",
-        };
-        lines.AddRange(extra);
-        lines.Add("Save-RunRecord $r");
-        RunCleanupLines(l, lines.ToArray());
+        string output = PowerShellLines(SqliteType,
+            $"foreach ($id in 'id-1','id-2','id-3') {{ if ([NvTestSql]::Run({PsText(m.UserDb)}, \"UPDATE GridUser SET Online=Online WHERE UserID='$id' AND lower(Online)='true'\") -eq 1) {{ Write-Output $id }} }}");
+        return string.Join(" ", output.Split('\n').Select(x => x.Trim()).Where(x => x.StartsWith("id-")));
     }
 
-    private const int NoSuchProcess = 999999999;
+    private (int Exit, string Output) RunReset(Marks m, string? claimToken = "token-held")
+    {
+        var r = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Tool("run-cleanup.ps1"),
+                "-Database", m.UserDb, "-Accounts", "alphaone,betaone", "-Control", m.Control, "-ServerClaim", "example-server"], TimeSpan.FromMinutes(2),
+            new Dictionary<string, string?> { ["NV_LANE_LOCK"] = m.LaneLock, ["CLAIM_TOKEN"] = claimToken, ["NV_CLAIM_WRAPPER"] = null });
+        return (r.ExitCode, r.Output);
+    }
 
     private static string Lines(string path) => File.Exists(path) ? File.ReadAllText(path).Replace("\r", "").Trim() : "";
 
-    private Process StartSleeper(string marker)
-    {
-        var psi = new ProcessStartInfo(WindowsPowerShell) { UseShellExecute = false, CreateNoWindow = true };
-        foreach (var a in new[] { "-NoProfile", "-Command", $"Start-Sleep -Seconds 600 # {marker}" }) psi.ArgumentList.Add(a);
-        var p = Process.Start(psi)!;
-        _pids.Add(p.Id);
-        return p;
-    }
+    private static Dictionary<string, string> Contents(string root) =>
+        Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(root, f), f => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))));
 
     [Fact]
-    public void The_next_start_ends_what_a_dead_run_left_running_and_releases_its_claims()
+    public void Holding_the_server_claim_with_the_server_down_resets_only_the_runs_accounts_and_writes_only_the_user_file()
     {
         if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        string sandbox = Path.Combine(_dir, "sandbox-dead");
-        using var left = StartSleeper(sandbox);
-        using var other = StartSleeper(Path.Combine(_dir, "sandbox-of-another-run"));
-        WriteRecord(l, "live-check", NoSuchProcess, NoSuchProcess, sandbox);
+        var m = NewMarks();
+        var before = Contents(m.Root);
 
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
+        var r = RunReset(m);
 
-        Assert.True(AllGone([left.Id], TimeSpan.FromSeconds(30)), "the process the dead run left was still running");
-        Assert.True(Running(other.Id), "a process that is not the dead run's was ended");
-        Assert.Equal("token-of-the-run", Lines(l.Releases));
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
-        Assert.Equal("token-of-the-run", Lines(l.Releases));   // a record is cleaned up once: nothing is released again
+        Assert.Equal(0, r.Exit);
+        Assert.Contains("reset 2 online mark(s)", r.Output);
+        Assert.Equal("id-3", OnlineIds(m));
+        var after = Contents(m.Root);
+        // the only files that differ: the user file, and the stand-ins' own record of what they were asked
+        var changed = after.Keys.Union(before.Keys).Where(k => before.GetValueOrDefault(k) != after.GetValueOrDefault(k)).Order().ToArray();
+        Assert.Equal(new[] { "griduser.db", "verbs.txt" }, changed);
+        // the lane lock is only read, and the server is only asked for its status
+        Assert.Equal("status\ncontrol status", Lines(m.Verbs));
     }
 
     [Theory]
-    [InlineData("the run is still going", true, false, "live-check")]
-    [InlineData("its claim wrapper is still going", false, true, "live-check")]
-    [InlineData("it was another kind of run", false, false, "stock-smoke")]
-    public void The_next_start_releases_no_claim_that_is_not_its_own_dead_runs(string why, bool ownerAlive, bool wrapperAlive, string cleaningKind)
+    [InlineData(null)]
+    [InlineData("a-token-that-holds-nothing")]
+    public void Without_holding_the_server_claim_nothing_is_reset_and_it_says_so(string? token)
     {
         if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        using var alive = StartSleeper("stand-in for a process that is still running");
-        WriteRecord(l, "live-check", ownerAlive ? alive.Id : NoSuchProcess, wrapperAlive ? alive.Id : NoSuchProcess, null);
+        var m = NewMarks();
 
-        RunCleanupLines(l, $"Invoke-RunCleanup -Kind '{cleaningKind}'");
+        var r = RunReset(m, token);
 
-        Assert.True(Lines(l.Releases) == "", why + ": a claim was released");
-        Assert.True(Running(alive.Id), why + ": a running process was ended");
-    }
-
-    [Fact]
-    public void The_claim_on_a_downed_server_is_released_even_while_the_dead_runs_wrapper_is_still_ending()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        using var wrapper = StartSleeper("stand-in for a claim wrapper that is still releasing");
-        WriteRecord(l, "stock-smoke", NoSuchProcess, wrapper.Id, null,
-            $"$r.State.server = @{{ script = '{l.Server}'; control = 'control'; lane = 'example'; claims = @('token-of-the-server'); userDb = '' }}");
-
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
-
-        Assert.Equal("token-of-the-server", Lines(l.Releases));
-    }
-
-    [Fact]
-    public void A_dead_run_with_no_claim_wrapper_on_record_has_no_claim_released_for_it()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        WriteRecord(l, "live-check", NoSuchProcess, NoSuchProcess, null, "$r.State.wrappers = @()");
-
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
-
-        Assert.Equal("", Lines(l.Releases));
-    }
-
-    [Fact]
-    public void A_process_under_the_dead_runs_old_id_that_does_not_name_its_folder_is_left_alone()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        using var someoneElses = StartSleeper("a child of whoever has the process id now");
-        // the record's owner has this test's process id and another start time: the id was given to another process since
-        WriteRecord(l, "live-check", NoSuchProcess, NoSuchProcess, null, $"$r.State.owner = @{{ pid = {Environment.ProcessId}; start = '1' }}");
-
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-check'");
-
-        Assert.True(Running(someoneElses.Id), "a process that is not the dead run's was ended");
+        Assert.Equal(0, r.Exit);
+        Assert.Contains("the stock server claim is not held", r.Output);
+        Assert.Equal("id-1 id-2 id-3", OnlineIds(m));
+        Assert.DoesNotContain("release", Lines(m.Verbs));
     }
 
     [Theory]
-    [InlineData("3", "the status could not be read")]
-    [InlineData("0", "it is up and cannot be shown to be the dead run's")]
-    public void A_server_not_shown_to_be_down_keeps_its_marks_and_claim_and_is_looked_at_again(string statusExit, string why)
+    [InlineData("[example] UP simulator pid 1", 0, "the server is up")]
+    [InlineData("[example] DOWN (no server process)", 3, "the server status is not clear")]
+    [InlineData("something went wrong", 1, "the server status is not clear")]
+    public void A_server_not_confirmed_down_has_no_mark_reset_and_it_says_so(string line, int exit, string said)
     {
         if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers(serverStatusExit: statusExit);
-        WriteRecord(l, "stock-smoke", NoSuchProcess, NoSuchProcess, null,
-            $"$r.State.server = @{{ script = '{l.Server}'; control = 'control'; lane = 'example'; claims = @('a-claim-not-held-now'); userDb = '' }}");
+        var m = NewMarks(line, exit);
 
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
+        var r = RunReset(m);
 
-        Assert.DoesNotContain("a-claim-not-held-now", Lines(l.Releases));
-        Assert.True(Lines(l.Calls).Split((char)10).Count(c => c == "status") == 2, why + ": the record was closed");
-        Assert.DoesNotContain("stop", Lines(l.Calls));
-    }
-
-    [Theory]
-    [InlineData("live-check", true)]
-    [InlineData("live-driver", true)]
-    [InlineData("stock-smoke", false)]
-    public void After_a_dead_live_run_the_next_start_waits_for_the_region_to_drop_its_account(string kind, bool waits)
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        WriteRecord(l, kind, NoSuchProcess, NoSuchProcess, null);
-
-        string output = RunCleanupLines(l, $"Invoke-RunCleanup -Kind '{kind}'");
-
-        Assert.Equal(waits, output.Contains("waiting 1 s for the region to drop the dead viewer's account"));
+        Assert.Equal(0, r.Exit);
+        Assert.Contains(said, r.Output);
+        Assert.Equal("id-1 id-2 id-3", OnlineIds(m));
+        Assert.Equal("status\ncontrol status", Lines(m.Verbs));
     }
 
     [Fact]
-    public void A_run_that_finished_cleanly_leaves_nothing_for_the_next_start()
+    public void What_is_done_before_a_start_cannot_release_a_claim_end_a_process_or_write_a_file()
     {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        WriteRecord(l, "live-driver", NoSuchProcess, NoSuchProcess, null);
-        RunCleanupLines(l, "$f = @(Get-ChildItem -LiteralPath $env:NV_RUN_RECORDS -Filter 'live-driver-*.json')[0].FullName",
-            "Complete-RunRecord @{ Path = $f; State = (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json) }");
-
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'live-driver'");
-
-        Assert.Equal("", Lines(l.Releases));
-    }
-
-    [Fact]
-    public void The_next_start_clears_the_online_marks_the_dead_run_made_on_the_server_it_started()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers();
-        // one mark from before the run, one made during it: only the second is the run's
-        RunCleanupLines(l, $"New-Item -ItemType File -Path '{l.UserDb}' | Out-Null",
-            $"[void](Invoke-RunSql '{l.UserDb}' \"CREATE TABLE GridUser (UserID TEXT, Online TEXT, Login TEXT)\")",
-            $"[void](Invoke-RunSql '{l.UserDb}' \"INSERT INTO GridUser VALUES ('before','True','1000'), ('during','True','4000000000')\")");
-        WriteRecord(l, "stock-smoke", NoSuchProcess, NoSuchProcess, null,
-            $"$r.State.server = @{{ script = '{l.Server}'; control = 'control'; lane = 'example'; claims = @('token-of-the-server'); userDb = '{l.UserDb}' }}");
-
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
-
-        string count = RunCleanupLines(l, $"Write-Output ('before=' + (Invoke-RunSql '{l.UserDb}' \"UPDATE GridUser SET Online=Online WHERE UserID='before' AND Online='True'\"))",
-            $"Write-Output ('during=' + (Invoke-RunSql '{l.UserDb}' \"UPDATE GridUser SET Online=Online WHERE UserID='during' AND Online='false'\"))");
-        Assert.Contains("before=1", count);
-        Assert.Contains("during=1", count);
-        Assert.Equal("status", Lines(l.Calls));   // the server was down: no stop is sent
-        Assert.Equal(new[] { "token-of-the-run", "token-of-the-server" }, Lines(l.Releases).Split('\n').Order().ToArray());
-    }
-
-    [Fact]
-    public void A_server_the_dead_run_started_that_is_still_up_is_stopped_through_its_stop_script()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var l = NewLeftovers(serverStatusExit: "0");
-        WriteRecord(l, "stock-smoke", NoSuchProcess, NoSuchProcess, null,
-            $"$r.State.server = @{{ script = '{l.Server}'; control = 'control'; lane = 'example'; claims = @('token-of-the-server'); userDb = '' }}");
-
-        RunCleanupLines(l, "Invoke-RunCleanup -Kind 'stock-smoke'");
-
-        Assert.Equal(new[] { "status", "stop", "status" }, Lines(l.Calls).Split('\n'));
+        string text = File.ReadAllText(Tool("run-cleanup.ps1"));
+        string code = string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith('#')));
+        Assert.DoesNotMatch(@"(?i)\brelease\b|force-release|\bacquire\b|\brenew\b|claim\.sh", code);
+        Assert.DoesNotMatch(@"(?i)Stop-Process|\.Kill\(|taskkill|\bkill\b|Stop-Service|Invoke-CimMethod|Terminate|Start-Process|-Action\b|\bstop\b|\bshutdown\b", code);
+        Assert.DoesNotMatch(@"(?i)Set-Content|Add-Content|Out-File|New-Item|Move-Item|Copy-Item|Remove-Item|Rename-Item|WriteAll|AppendAll|StreamWriter|(?<![0-9&])>(?![&0-9])", code);
+        Assert.Single(Regex.Matches(code, @"\bUPDATE\b"));
+        Assert.DoesNotMatch(@"\b(INSERT|DELETE|DROP|CREATE|ALTER|REPLACE INTO)\b", code);
     }
 
     [Theory]
     [InlineData("stock-smoke.ps1")]
     [InlineData("live-check.ps1")]
     [InlineData("live-driver.ps1")]
-    public void The_scripts_that_log_in_clean_up_after_their_dead_earlier_runs_first(string name)
+    public void The_scripts_that_log_in_keep_no_run_record_and_clean_up_no_other_run(string name)
+    {
+        Assert.DoesNotMatch(@"Invoke-RunCleanup|RunRecord|RunClaims|NV_RUN_RECORDS", File.ReadAllText(Tool(name)));
+    }
+
+    [Theory]
+    [InlineData("live-check.ps1")]
+    [InlineData("live-driver.ps1")]
+    public void A_live_login_goes_through_the_retry_and_opens_no_database(string name)
     {
         string text = File.ReadAllText(Tool(name));
-        Assert.Matches(@"(?m)^\s*Invoke-RunCleanup\b", text);
-        Assert.Matches(@"\bNew-RunRecord\b", text);
-        Assert.Matches(@"\bComplete-RunRecord\b", text);
+        Assert.Matches(@"Invoke-LoginWithRetry\b", text);
+        Assert.DoesNotMatch(@"(?i)sqlite|run-cleanup|\.db\b", text + File.ReadAllText(Tool("login-retry.ps1")));
+    }
+
+    // The login retry, with stand-ins for the login call and the viewer's session state.
+    private string RunLoginRetry(string firstState, string secondState) =>
+        PowerShellLines($". '{Tool("login-retry.ps1")}'",
+            "$script:logins = 0; $script:clock = [System.Diagnostics.Stopwatch]::StartNew(); $script:at = @()",
+            "$reply = Invoke-LoginWithRetry -Seconds 5 -Login { $script:logins++; $script:at += $script:clock.Elapsed.TotalSeconds; \"reply-$($script:logins)\" } `",
+            $"    -State {{ if ($script:logins -eq 1) {{ {firstState} }} else {{ {secondState} }} }}",
+            "$gap = if ($script:at.Count -gt 1) { $script:at[1] - $script:at[0] } else { 0 }",
+            "Write-Output \"logins=$($script:logins) reply=$reply waited=$($gap -ge 1)\"");
+
+    private const string Refused = "@{ busy = $false; has_session = $false; stage = 'Idle'; ended = $false; status = 'You appear to be already logged in.' }";
+    private const string InWorld = "@{ busy = $false; has_session = $true; stage = 'InWorld'; ended = $false; status = '' }";
+    private const string OtherFailure = "@{ busy = $false; has_session = $false; stage = 'Idle'; ended = $false; status = 'The password is wrong.' }";
+
+    [Fact]
+    public void A_login_refused_because_the_account_is_still_online_is_tried_once_more_after_the_wait()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Contains("logins=2 reply=reply-2 waited=True", RunLoginRetry(Refused, InWorld));
+    }
+
+    [Fact]
+    public void A_login_refused_twice_is_not_tried_a_third_time()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Contains("logins=2 reply=reply-2", RunLoginRetry(Refused, Refused));
+    }
+
+    [Theory]
+    [InlineData(InWorld)]
+    [InlineData(OtherFailure)]
+    public void Any_other_login_answer_is_not_tried_again(string state)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Contains("logins=1 reply=reply-1", RunLoginRetry(state, InWorld));
     }
 
     [Fact]

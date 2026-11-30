@@ -20,7 +20,7 @@ public sealed class StockSmokeScriptTests
     private static string Script => Path.Combine(TestPaths.RepoRoot, "tools", "stock-smoke.ps1");
     private static readonly string[] SettingNames =
         ["NV_TEST_ACCOUNTS", "NV_STOCK_ACCOUNT_A", "NV_STOCK_ACCOUNT_B", "NV_STOCK_REGION", "NV_STOCK_GRID_INFO_URL", "NV_STOCK_SERVER_CONTROL",
-         "NV_CLAIM_WRAPPER", "NV_CLAIM_LANE", "NV_CLAIM_ORDER", "NV_STOCK_SMOKE_CLAIMED", "CLAIM_TOKEN", "NV_CLAIM_CHECK_SCRIPT", "NV_CLAIM_KINDS", "NV_AVATAR_POOL", "NV_PROTECTED_ACCOUNTS", "NV_STOCK_USER_DB", "NV_STOCK_SERVER_CLAIM", "NV_RUN_RECORDS"];
+         "NV_CLAIM_WRAPPER", "NV_CLAIM_LANE", "NV_CLAIM_ORDER", "NV_STOCK_SMOKE_CLAIMED", "CLAIM_TOKEN", "NV_CLAIM_CHECK_SCRIPT", "NV_CLAIM_KINDS", "NV_AVATAR_POOL", "NV_PROTECTED_ACCOUNTS", "NV_STOCK_USER_DB", "NV_STOCK_SERVER_CLAIM"];
 
     private sealed record Setup(string Root, string Sandbox, string Accounts, string Exe, string Control, string GridInfo);
 
@@ -211,7 +211,7 @@ public sealed class StockSmokeScriptTests
 
     // The smoke run itself, as far as its server start takes it, against a stand-in control script that records what it is asked.
     // No claim wrapper and no guard; the viewer program is an empty file, so no viewer ever runs.
-    private (int Exit, string Output, string[] Calls) RunServerStart(int startExit)
+    private (int Exit, string Output, string[] Calls) RunServerStart(int startExit, bool resetMarks = false)
     {
         var s = NewSetup();
         string calls = Path.Combine(s.Root, "calls.txt");
@@ -223,7 +223,7 @@ public sealed class StockSmokeScriptTests
             "  status) exit 1 ;;",
             "  *) exit 0 ;;",
             "esac", ""));
-        // aliases of this test's own, and a folder of its own for the run records
+        // aliases of this test's own
         string tag = Guid.NewGuid().ToString("N")[..8];
         var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Script, "-Sandbox", s.Sandbox,
             "-Credentials", s.Accounts, "-Exe", s.Exe, "-GridInfoUrl", s.GridInfo, "-ServerControl", s.Control,
@@ -231,7 +231,14 @@ public sealed class StockSmokeScriptTests
         var environment = SettingNames.ToDictionary(n => n, _ => (string?)null);
         environment["NV_STOCK_SETTINGS"] = Path.Combine(s.Root, "no-such-settings.env");
         environment["NV_NO_JOB_GUARD"] = null;
-        environment["NV_RUN_RECORDS"] = Path.Combine(s.Root, "records");
+        if (resetMarks)
+        {
+            // a claim wrapper that records what it is asked, in the same list as the control script, and grants nothing
+            string wrapper = Path.Combine(s.Root, "claim.sh");
+            File.WriteAllText(wrapper, "#!/usr/bin/env bash\nprintf 'claim %s\\n' \"$*\" >> \"$(dirname \"$0\")/calls.txt\"\nexit 125\n");
+            environment["NV_CLAIM_WRAPPER"] = wrapper; environment["NV_STOCK_SMOKE_CLAIMED"] = "1";
+            environment["NV_STOCK_USER_DB"] = Path.Combine(s.Root, "griduser.db"); environment["NV_STOCK_SERVER_CLAIM"] = "example-server";
+        }
         var r = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(3), environment);
         _out.WriteLine($"exit {r.ExitCode}\n{r.Output}");
         return (r.ExitCode, r.Output, File.Exists(calls) ? File.ReadAllLines(calls) : []);
@@ -269,6 +276,17 @@ public sealed class StockSmokeScriptTests
         Assert.Contains("STEP 1 server: PASS  start exit 0; login address answered True", r.Output);
         Assert.Contains("STEP 7 server stopped: PASS", r.Output);
         Assert.Equal(new[] { "start viewer", "stop", "status" }, r.Calls);
+    }
+
+    [Fact]
+    public void Before_it_starts_the_server_the_run_asks_for_the_server_claim_to_reset_the_marks()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var r = RunServerStart(startExit: 1, resetMarks: true);
+        Assert.Equal(2, r.Calls.Length);
+        Assert.Matches(@"^claim --resource example-server viewer avatar .* -- powershell .*run-cleanup\.ps1", r.Calls[0]);
+        Assert.Equal("start viewer", r.Calls[1]);
+        Assert.Contains("the stock server claim was not granted: online marks left as they are", r.Output);
     }
 
     /// <summary>A program name no process on the machine carries, for the script's check that no viewer that can log in is running:

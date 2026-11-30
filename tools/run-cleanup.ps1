@@ -2,41 +2,67 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
 # =====================================================================================
-# run-cleanup.ps1 - what a run that logs accounts in does BEFORE it starts: it finishes what a dead earlier run of the same
-# kind left. A run that is stopped part way runs no more code, and no helper stays behind to do it for it: no program outlives
-# the run it serves. The job guard (job-guard.ps1) ends the run's process tree; what remains is cleaned up here, at the next start.
+# run-cleanup.ps1 - the one thing tools\stock-smoke.ps1 tidies before it starts the stock test server: the "online" marks of its
+# own two accounts in that server's own user file. A run that was stopped part way leaves them set, and the server then refuses
+# the account's next login.
 #
-# Each run keeps a record (one JSON file) in NV_RUN_RECORDS (default: nv-run-records in the temp folder; runs that are to clean up
-# after each other must see the same folder). It names the run's own process, the claim wrappers around it, the claims it runs
-# under, its sandbox and, when it starts a server, how to stop that server. A run that finished cleanly marks its record done.
-# For each record of the same kind that is not done and whose run is no longer running:
-#   1 processes  what the job guard did not end: a PowerShell or viewer process whose command line names the dead run's sandbox
-#                folder (a fresh folder per run, so no other run's). Nothing is ended by its parent's process id, which Windows
-#                gives out again.
-#   2 server     only a server that run started: if it is still up and the run's claim on it is still held, so it is that run's,
-#                it is stopped through its own stop script (a clean shutdown, never a kill).
-#   3 online     with that server down and its user database named (NV_STOCK_USER_DB: the SQLite file of a stand-alone TEST
-#                server), the "online" marks made by logins since the dead run started are cleared; left set, the server refuses
-#                the account's next login. Only a SQLite file is ever opened: no database server, so no running grid's database.
-#   4 claims     only when every claim wrapper recorded for that run is gone too (a live wrapper releases its own claim): the
-#                claims the record names (its avatar claims by account, the claim it is directly under, and the claim on its server,
-#                found by the resource name in NV_STOCK_SERVER_CLAIM) are released through the lane lock's own release (lane-lock.sh beside NV_CLAIM_WRAPPER,
-#                or NV_LANE_LOCK). The claim this run itself is under is never released.
-# A live check or live driver logs in to a region that is already running, whose online marks are in a grid's database: after a
-# dead one, the clean-up waits (NV_RUN_SETTLE_SECONDS, default 90) for the region to time the dead viewer out.
-# A run whose own claim must be free before it can be claimed again (every process of the earlier run ended at once, as at a
-# restart of the computer) is cleaned up before the new claim is asked for:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File <repo>\tools\run-cleanup.ps1 -CleanKind live-check|live-driver|stock-smoke
-# The stock smoke does this itself, before it runs itself under its claims.
+# It does this only when both are shown:
+#   1 this command runs under the claim on the stock server: CLAIM_TOKEN is a held avatar claim naming -ServerClaim (so nobody
+#     else can start that server through its control script while the file is changed);
+#   2 the server is down: the control script's status exits 1 and says DOWN. Exit 0 is up; anything else is not clear.
+# Otherwise it changes nothing and says why.
+#
+# It reaches nothing else. The lane lock is only asked for its status and the control script only for the server's status. The
+# one thing written is the user file named by -Database, a SQLite file of a stand-alone TEST server (no database server is ever
+# opened). The accounts' ids are read, read-only, from userprofiles.db beside it; an account is named by its first and last name
+# run together, in lower case. It ends no process and gives up no claim: a stopped run's claims are left to the lane lock's own
+# expiry, and its processes to the stop path (job-guard.ps1).
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File <repo>\tools\run-cleanup.ps1 -Database <user file> -Accounts <a,b>
+#     -Control <server control script> -ServerClaim <resource name>
+# The lane lock is lane-lock.sh beside NV_CLAIM_WRAPPER, or NV_LANE_LOCK. Exit 0 whether the marks were reset or left.
 # =====================================================================================
-param([string]$CleanKind = "")
+param([string]$Database, [string]$Accounts, [string]$Control, [string]$ServerClaim)
 
-if (-not ([System.Management.Automation.PSTypeName]'NvRunSql').Type) {
-    Add-Type -TypeDefinition @"
+function Get-UnixPath([string]$p) { $u = $p -replace '\\', '/'; if ($u -match '^([A-Za-z]):(.*)$') { $u = "/" + $Matches[1].ToLower() + $Matches[2] }; return $u }
+
+# runs a bash script and gives back its exit code and its lines, read through a pipe: no file is made
+function Invoke-ReadingScript([string]$Script, [string]$Word) {
+    $bash = @((Get-Command bash.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }),
+              (Join-Path $env:ProgramFiles "Git\bin\bash.exe")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if (-not $bash -or -not $Script -or -not (Test-Path -LiteralPath $Script -PathType Leaf)) { return @{ Exit = -1; Lines = @() } }
+    $before = $ErrorActionPreference; $ErrorActionPreference = "Continue"   # progress goes to the error output
+    try { $lines = @(& $bash (Get-UnixPath $Script) $Word 2>&1 | ForEach-Object { "$_" }); return @{ Exit = $LASTEXITCODE; Lines = $lines } }
+    finally { $ErrorActionPreference = $before }
+}
+
+function Test-HoldsServerClaim([string]$Name) {
+    if (-not $env:CLAIM_TOKEN -or -not $Name) { return $false }
+    $lock = $env:NV_LANE_LOCK
+    # the wrapper may be named the way a Unix shell writes a Windows path, with the drive letter as the first folder
+    if (-not $lock -and $env:NV_CLAIM_WRAPPER) { $lock = Join-Path (Split-Path -Parent ($env:NV_CLAIM_WRAPPER -replace '^/([A-Za-z])/', '$1:/')) "lane-lock.sh" }
+    foreach ($line in (Invoke-ReadingScript $lock "status").Lines) {
+        if ($line -match '^ACTIVE\s+avatar\s.*\stoken=(\S+)\s.*\sres=(\S+)' -and $Matches[1] -ceq $env:CLAIM_TOKEN) { return @($Matches[2].Split(',')) -contains $Name }
+    }
+    return $false
+}
+
+# "down", "up" or "unclear"
+function Get-ServerState([string]$ControlScript) {
+    $r = Invoke-ReadingScript $ControlScript "status"
+    if ($r.Exit -eq 0) { return "up" }
+    if ($r.Exit -eq 1 -and @($r.Lines | Where-Object { $_ -cmatch '\bDOWN\b' }).Count -gt 0) { return "down" }
+    return "unclear"
+}
+
+# the number of the accounts' rows that were marked online and are not any more
+function Reset-Marks([string]$File, [string[]]$Names) {
+    if (-not ([System.Management.Automation.PSTypeName]'NvMarksSql').Type) {
+        Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
-public static class NvRunSql
+public static class NvMarksSql
 {
     [DllImport("winsqlite3.dll")] static extern int sqlite3_open_v2(byte[] file, out IntPtr db, int flags, IntPtr vfs);
     [DllImport("winsqlite3.dll")] static extern int sqlite3_busy_timeout(IntPtr db, int ms);
@@ -44,195 +70,46 @@ public static class NvRunSql
     [DllImport("winsqlite3.dll")] static extern int sqlite3_changes(IntPtr db);
     [DllImport("winsqlite3.dll")] static extern int sqlite3_close(IntPtr db);
 
-    /// <summary>Runs the statement on an existing SQLite file; the number of rows it changed.</summary>
-    public static int Run(string file, string sql)
+    // Runs the statements on an existing file, in one open; the number of rows the last one changed.
+    public static int Run(string file, string[] statements)
     {
         IntPtr db;
-        int rc = sqlite3_open_v2(Encoding.UTF8.GetBytes(file + "\0"), out db, 2 /* read and write, never create */, IntPtr.Zero);
+        // 2: read and write, never make the file. 0x40: a file: address, so the second file can be attached read-only
+        int rc = sqlite3_open_v2(Encoding.UTF8.GetBytes(file + "\0"), out db, 2 | 0x40, IntPtr.Zero);
         try
         {
-            if (rc != 0) throw new InvalidOperationException("the database cannot be opened (SQLite " + rc + ")");
+            if (rc != 0) throw new InvalidOperationException("the user file cannot be opened (SQLite " + rc + ")");
             sqlite3_busy_timeout(db, 10000);
-            rc = sqlite3_exec(db, Encoding.UTF8.GetBytes(sql + "\0"), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-            if (rc != 0) throw new InvalidOperationException("the statement failed (SQLite " + rc + ")");
+            foreach (string sql in statements)
+            {
+                rc = sqlite3_exec(db, Encoding.UTF8.GetBytes(sql + "\0"), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                if (rc != 0) throw new InvalidOperationException("the statement failed (SQLite " + rc + ")");
+            }
             return sqlite3_changes(db);
         }
         finally { sqlite3_close(db); }
     }
 }
 "@
-}
-function Invoke-RunSql([string]$Database, [string]$Sql) { return [NvRunSql]::Run($Database, $Sql) }
-
-function Get-RunRecordFolder { if ($env:NV_RUN_RECORDS) { $env:NV_RUN_RECORDS } else { Join-Path ([IO.Path]::GetTempPath()) "nv-run-records" } }
-
-# a process by id and the time it started, so a later process given the same id is never taken for it
-function Get-RunProcessStamp([int]$Id) {
-    $start = ""
-    try { $start = [string](Get-Process -Id $Id -ErrorAction Stop).StartTime.ToUniversalTime().Ticks } catch { }
-    @{ pid = $Id; start = $start }
-}
-function Test-RunProcess($Stamp) {
-    if (-not $Stamp -or -not $Stamp.start) { return $false }
-    return (Get-RunProcessStamp ([int]$Stamp.pid)).start -eq [string]$Stamp.start
-}
-
-function Get-RunLaneLock {
-    if ($env:NV_LANE_LOCK) { return $env:NV_LANE_LOCK }
-    # the wrapper may be named the way a Unix shell writes a Windows path, with the drive letter as the first folder
-    if ($env:NV_CLAIM_WRAPPER) { return (Join-Path (Split-Path -Parent ($env:NV_CLAIM_WRAPPER -replace '^/([A-Za-z])/', '$1:/')) "lane-lock.sh") }
-    return $null
-}
-function Invoke-RunLaneLock([string[]]$Words) {
-    $script = Get-RunLaneLock
-    if (-not $script -or -not (Test-Path -LiteralPath $script)) { return $null }
-    $bash = @((Get-Command bash.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.Source }),
-              (Join-Path $env:ProgramFiles "Git\bin\bash.exe")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-    if (-not $bash) { return $null }
-    $unix = $script -replace '\\', '/'
-    if ($script -match '^([A-Za-z]):(.*)$') { $unix = "/" + $Matches[1].ToLower() + ($Matches[2] -replace '\\', '/') }
-    $before = $ErrorActionPreference; $ErrorActionPreference = "Continue"   # progress goes to the error output
-    try { $out = @(& $bash $unix @Words 2>&1 | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $before }
-    return $out
-}
-
-# the claims held now that cover a run: its avatar claims, by account name, and the claim it is directly under
-function Get-RunClaims([string[]]$Accounts) {
-    $tokens = New-Object System.Collections.Generic.List[string]
-    foreach ($line in @(Invoke-RunLaneLock @("status"))) {
-        if ($line -notmatch '^ACTIVE\s+avatar\s.*\stoken=(\S+)\s.*\sres=(\S+)') { continue }
-        $token = $Matches[1]; $names = @($Matches[2].Split(','))
-        if (@($Accounts | Where-Object { $names -contains $_.ToLower() }).Count -gt 0) { $tokens.Add($token) }
     }
-    if ($env:CLAIM_TOKEN -and -not $tokens.Contains($env:CLAIM_TOKEN)) { $tokens.Add($env:CLAIM_TOKEN) }
-    return $tokens.ToArray()
-}
-# every claim held now, by token
-function Get-RunHeldTokens {
-    foreach ($line in @(Invoke-RunLaneLock @("status"))) { if ($line -match '^ACTIVE\s.*\stoken=(\S+)') { $Matches[1] } }
-}
-
-# the claim wrappers around this process: the shells above it that run claim.sh (or the wrapper NV_CLAIM_WRAPPER names)
-function Get-RunWrappers {
-    $leaf = if ($env:NV_CLAIM_WRAPPER) { Split-Path -Leaf $env:NV_CLAIM_WRAPPER } else { "claim.sh" }
-    $all = @{}; foreach ($p in @(Get-CimInstance Win32_Process)) { $all[[int]$p.ProcessId] = $p }
-    $at = $all[[int]$PID]; $seen = @{}
-    while ($at -and -not $seen[[int]$at.ProcessId]) {
-        $seen[[int]$at.ProcessId] = $true
-        if ($at.Name -match '^(ba)?sh\.exe$' -and $at.CommandLine -match ('(^|[\\/])(ba)?sh(\.exe)?"?\s+"?[^\s"]*' + [regex]::Escape($leaf))) { Get-RunProcessStamp ([int]$at.ProcessId) }
-        $at = $all[[int]$at.ParentProcessId]
-    }
+    $profiles = ([Uri](Join-Path (Split-Path -Parent $File) "userprofiles.db")).AbsoluteUri.Replace("'", "''")
+    $list = (@($Names | ForEach-Object { "'" + $_.ToLower() + "'" }) -join ",")
+    return [NvMarksSql]::Run($File, [string[]]@(
+        "ATTACH DATABASE '$profiles`?mode=ro' AS accounts",
+        "UPDATE main.GridUser SET Online='False' WHERE lower(Online)='true' AND UserID IN (SELECT PrincipalID FROM accounts.UserAccounts WHERE lower(FirstName || LastName) IN ($list))"))
 }
 
-function Save-RunRecord($Record) {
-    [IO.File]::WriteAllText("$($Record.Path).new", ($Record.State | ConvertTo-Json -Depth 6))
-    Move-Item -LiteralPath "$($Record.Path).new" -Destination $Record.Path -Force
-}
-function New-RunRecord([string]$Kind, [string[]]$Accounts, [string]$Sandbox) {
-    $folder = Get-RunRecordFolder
-    New-Item -ItemType Directory -Force -Path $folder | Out-Null
-    $record = @{ Path = (Join-Path $folder ("{0}-{1}.json" -f $Kind, [Guid]::NewGuid().ToString("N").Substring(0, 10)))
-        State = [pscustomobject]@{ done = $false; started = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); owner = (Get-RunProcessStamp $PID)
-            wrappers = @(Get-RunWrappers); claims = @(Get-RunClaims $Accounts); sandbox = [IO.Path]::GetFullPath($Sandbox); server = $null } }
-    Save-RunRecord $record
-    return $record
-}
-function Complete-RunRecord($Record) {
-    if (-not $Record) { return }
-    $Record.State.done = $true
-    Save-RunRecord $Record
+function Invoke-MarkReset {
+    $names = @($Accounts -split ',' | Where-Object { $_ })
+    if (-not $Database -or -not [IO.Path]::IsPathRooted($Database) -or -not (Test-Path -LiteralPath $Database -PathType Leaf)) { return "no user file at the path given: online marks left as they are" }
+    if ($names.Count -eq 0 -or @($names | Where-Object { $_ -notmatch '^[A-Za-z0-9_-]{1,64}$' }).Count -gt 0) { return "no plain account names given: online marks left as they are" }
+    if (-not (Test-HoldsServerClaim $ServerClaim)) { return "the stock server claim is not held by this command: online marks left as they are" }
+    $state = Get-ServerState $Control
+    if ($state -eq "up") { return "the server is up: online marks left as they are" }
+    if ($state -ne "down") { return "the server status is not clear: online marks left as they are" }
+    try { return "the server is down and its claim is held: reset $(Reset-Marks $Database $names) online mark(s) of $($names -join ' and ')" }
+    catch { return "the online marks were not reset: $($_.Exception.Message)" }
 }
 
-# ends what the dead run left running
-function Stop-RunLeftovers($State) {
-    $all = @(Get-CimInstance Win32_Process)
-    # this process and everything above it is never ended
-    $mine = @{}; $at = [int]$PID
-    while ($at -and -not $mine[$at]) { $mine[$at] = $true; $p = $all | Where-Object { [int]$_.ProcessId -eq $at } | Select-Object -First 1; $at = if ($p) { [int]$p.ParentProcessId } else { 0 } }
-    $found = @{}
-    if ($State.sandbox) {
-        $needle = ([string]$State.sandbox).TrimEnd('\')
-        $pattern = [regex]::Escape($needle) -replace '\\\\', '[\\/]'
-        foreach ($c in $all) { if ($c.Name -match '^(powershell\.exe|Reverie.*\.exe)$' -and $c.CommandLine -and $c.CommandLine -match ($pattern + '(?![A-Za-z0-9_.-])')) { $found[[int]$c.ProcessId] = $c } }
-    }
-    foreach ($id in @($found.Keys)) {
-        if ($mine[$id]) { continue }
-        Write-Host "run-cleanup: ending $($found[$id].Name) (pid $id), left by the earlier run"
-        Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
-    }
-}
-
-function Invoke-RunServer($Server, [string]$Action, [string]$LogFolder) {
-    $before = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    try { & powershell -NoProfile -ExecutionPolicy Bypass -File $Server.script -Action $Action -Control $Server.control -Lane $Server.lane -LogFolder $LogFolder 2>&1 | ForEach-Object { Write-Host "run-cleanup: server ${Action}: $_" }
-          return $LASTEXITCODE }
-    finally { $ErrorActionPreference = $before }
-}
-
-function Invoke-RunCleanup([string]$Kind) {
-    $folder = Get-RunRecordFolder
-    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter "$Kind-*.json" -ErrorAction SilentlyContinue)) {
-        try { $state = Get-Content -Raw -LiteralPath $file.FullName | ConvertFrom-Json }
-        catch { Write-Host "run-cleanup: $($file.Name) cannot be read: left as it is"; continue }
-        if ($state.done -or (Test-RunProcess $state.owner)) { continue }
-        Write-Host "run-cleanup: an earlier $Kind run ended without finishing ($($file.Name))"
-        $complete = $true
-        Stop-RunLeftovers $state
-        if ($Kind -like "live-*") {
-            # A running region goes on counting a viewer that ended without logging out until it times it out, and refuses the
-            # account's next login until then. Its marks are in the grid's own database, which is never touched: the next start waits.
-            $settle = 90
-            if ($env:NV_RUN_SETTLE_SECONDS -match '^\d{1,4}$') { $settle = [int]$env:NV_RUN_SETTLE_SECONDS }
-            Write-Host "run-cleanup: waiting $settle s for the region to drop the dead viewer's account"
-            Start-Sleep -Seconds $settle
-        }
-        $wrapperAlive = @(@($state.wrappers) | Where-Object { Test-RunProcess $_ }).Count -gt 0
-        $release = New-Object System.Collections.Generic.List[string]
-        foreach ($t in @($state.claims)) { if ($t) { $release.Add([string]$t) } }
-        if ($state.server) {
-            $logs = $folder
-            $status = Invoke-RunServer $state.server "status" $logs   # 0 up, 1 down, anything else: not known
-            $up = $status -ne 1
-            $serverClaims = @(@($state.server.claims) | Where-Object { $_ })
-            if ($status -eq 0) {
-                # up: it is the dead run's only while that run's claim on it is still held
-                $held = @(Get-RunHeldTokens)
-                $ours = @($serverClaims | Where-Object { $held -contains $_ }).Count -gt 0
-                if ($ours) { [void](Invoke-RunServer $state.server "stop" $logs); $up = (Invoke-RunServer $state.server "status" $logs) -ne 1 }
-                else { Write-Host "run-cleanup: a server is up that cannot be shown to be the earlier run's: left alone" }
-            }
-            if ($up) { $complete = $false; Write-Host "run-cleanup: that server is not shown to be down: its marks and claim are left, and looked at again next time" }
-            else {
-                if ($state.server.userDb) {
-                    try { $n = Invoke-RunSql $state.server.userDb ("UPDATE GridUser SET Online='false' WHERE lower(Online)='true' AND CAST(Login AS INTEGER) >= " + [long]$state.started)
-                          Write-Host "run-cleanup: cleared $n online mark(s) on the test server's user database" }
-                    catch { Write-Host "run-cleanup: the online marks were not cleared: $($_.Exception.Message)"; $complete = $false }
-                } else { Write-Host "run-cleanup: no user database named (NV_STOCK_USER_DB): online marks left as they are" }
-                # the claim on the server is the server's, which is down: no wrapper releases it
-                foreach ($t in $serverClaims) {
-                    if (-not (Get-RunLaneLock)) { $complete = $false; continue }
-                    foreach ($line in @(Invoke-RunLaneLock @("release", $t, "run-cleanup: the server the claim was for is down"))) { Write-Host "run-cleanup: $line" }
-                }
-            }
-        }
-        if ($wrapperAlive) { Write-Host "run-cleanup: a claim wrapper of that run is still running: its claims are its own to release"; $complete = $false }
-        elseif (@(@($state.wrappers) | Where-Object { $_ }).Count -eq 0) {
-            if ($release.Count -gt 0) { Write-Host "run-cleanup: that run had no claim wrapper on record, so its claims cannot be shown to be left over: not released" }
-        }
-        elseif ($release.Count -gt 0) {
-            if (-not (Get-RunLaneLock)) { Write-Host "run-cleanup: no lane lock named: claims left as they are"; $complete = $false }
-            else {
-                foreach ($t in $release) {
-                    if ($t -eq $env:CLAIM_TOKEN) { continue }
-                    foreach ($line in @(Invoke-RunLaneLock @("release", $t, "run-cleanup: the run that held it has ended"))) { Write-Host "run-cleanup: $line" }
-                }
-            }
-        }
-        if ($complete) { $state.done = $true; Save-RunRecord @{ Path = $file.FullName; State = $state } }
-    }
-}
-
-if ($CleanKind) {
-    $ErrorActionPreference = "Stop"
-    Invoke-RunCleanup -Kind $CleanKind
-}
+Write-Output "run-cleanup: $(Invoke-MarkReset)"
+exit 0

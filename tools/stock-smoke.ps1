@@ -80,7 +80,6 @@ $Region = Resolve-StockSetting $Region "NV_STOCK_REGION" $loaded
 $GridInfoUrl = Resolve-StockSetting $GridInfoUrl "NV_STOCK_GRID_INFO_URL" $loaded
 $ServerControl = Resolve-StockSetting $ServerControl "NV_STOCK_SERVER_CONTROL" $loaded
 Set-StockOptionalEnvironment $loaded
-. (Join-Path $PSScriptRoot "run-cleanup.ps1")
 $problems = New-Object System.Collections.Generic.List[string]
 if (-not [System.IO.Path]::IsPathRooted($Sandbox)) { $problems.Add("-Sandbox must be an absolute path") }
 elseif (Test-Path -LiteralPath $Sandbox) { $problems.Add("-Sandbox exists (a fresh evidence folder is required): $Sandbox") }
@@ -100,11 +99,6 @@ if ($problems.Count -gt 0) {
     exit 3
 }
 Write-Output ("preconditions ok: region {0}, accounts {1} and {2}" -f $Region, $AccountA, $AccountB)
-
-# a dead earlier run may still hold the claims this run is about to ask for: it is cleaned up first
-if (-not $DryRun -and -not $CheckClaimsOnly -and -not $env:NV_STOCK_SMOKE_CLAIMED) {
-    Invoke-RunCleanup -Kind "stock-smoke"
-}
 
 # ---------------- the lane claims: run this script again under them ----------------
 if ($env:NV_CLAIM_WRAPPER -and -not $env:NV_STOCK_SMOKE_CLAIMED) {
@@ -136,8 +130,6 @@ if ($DryRun) { Write-Output "dry run: nothing started, nothing logged in"; exit 
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
 Assert-ClaimGranted   # no viewer or engine process without a granted lane claim (claim-guard.ps1)
 if ($CheckClaimsOnly) { Write-Output "claims accepted: nothing started"; exit 0 }
-# what a dead earlier run left is cleaned up before anything is started
-Invoke-RunCleanup -Kind "stock-smoke"
 $viewers = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like $ViewerProcessName -and $_.CommandLine -match "--automation" })
 if ($viewers.Count -gt 0) { Write-Output "BLOCKED: a viewer that can log in is already running ($($viewers.Count)): one account in one session at a time"; exit 3 }
 
@@ -230,21 +222,34 @@ function Step([string]$n, [string]$name, [scriptblock]$body) {
     if (-not $r.pass) { $script:allPass = $false }
 }
 
-$record = New-RunRecord -Kind "stock-smoke" -Accounts $AccountA, $AccountB -Sandbox $Sandbox
+# Before the server is started: the online marks a stopped run left on this run's accounts are reset (run-cleanup.ps1, which
+# does it only while the claim on the server is held and the server is confirmed down). The claim is asked for here, for that step
+# alone and without waiting: the wrapper that takes it ends it when the step ends, and the server's start then takes its own.
+function Reset-OnlineMarks {
+    if (-not $env:NV_STOCK_USER_DB -or -not $env:NV_STOCK_SERVER_CLAIM -or -not $env:NV_CLAIM_WRAPPER) {
+        Say "online marks left as they are (this needs NV_STOCK_USER_DB, NV_STOCK_SERVER_CLAIM and NV_CLAIM_WRAPPER)"
+        return
+    }
+    $bash = Find-Bash
+    if (-not $bash) { Say "online marks left as they are (bash not found)"; return }
+    $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
+    $order = if ($env:NV_CLAIM_ORDER) { @("--order", $env:NV_CLAIM_ORDER, "--label", "stock-marks") } else { @() }
+    $words = @((ToUnixPath $env:NV_CLAIM_WRAPPER)) + $order + @("--resource", $env:NV_STOCK_SERVER_CLAIM, $lane, "avatar", "stock marks", "--",
+        "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "run-cleanup.ps1"),
+        "-Database", $env:NV_STOCK_USER_DB, "-Accounts", "$AccountA,$AccountB", "-Control", $ServerControl, "-ServerClaim", $env:NV_STOCK_SERVER_CLAIM)
+    $waitBefore = $env:CLAIM_WAIT; $before = $ErrorActionPreference
+    $env:CLAIM_WAIT = "0"; $ErrorActionPreference = "Continue"   # the wrapper's progress goes to the error output
+    try { & $bash @words 2>&1 | ForEach-Object { Say "$_" }; $code = $LASTEXITCODE }
+    finally { $env:CLAIM_WAIT = $waitBefore; $ErrorActionPreference = $before }
+    if ($code -eq 125) { Say "the stock server claim was not granted: online marks left as they are" }
+    elseif ($code -ne 0) { Say "the step that resets the online marks failed (exit $code)" }
+}
+
 try {
+    Reset-OnlineMarks   # outside the step, whose own output is its result
     # 1 the server
     Step "1" "server" {
-        # the record names the server before it is started; a refused start takes it out again. The claim its control script takes
-        # is recorded only once the start has returned without a refusal: only then is the claim on that name this run's
-        $lane = if ($env:NV_CLAIM_LANE) { $env:NV_CLAIM_LANE } else { "viewer" }
-        $record.State.server = [pscustomobject]@{ script = $serverScript; control = $ServerControl; lane = $lane; claims = @(); userDb = [string]$env:NV_STOCK_USER_DB }
-        Save-RunRecord $record
         $code = Server "start"
-        if ($code -ne 1 -and $env:NV_STOCK_SERVER_CLAIM) {
-            $record.State.server.claims = @(Get-RunClaims @($env:NV_STOCK_SERVER_CLAIM) | Where-Object { $_ -ne $env:CLAIM_TOKEN })
-            Save-RunRecord $record
-        }
-        if ($code -eq 1) { $record.State.server = $null; Save-RunRecord $record }
         # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
         # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
         $script:serverStarted = ($code -ne 1)
@@ -408,11 +413,8 @@ finally {
         $statusCode = Server "status"
         $pass7 = ($stopCode -eq 0) -and ($statusCode -ne 0)
         Record "7" "server stopped" $pass7 "stop exit $stopCode, status exit $statusCode (1 means down)"
-        if ($pass7) { $record.State.server = $null; Save-RunRecord $record }
     } else { $pass7 = $false; Record "7" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
     $allPass = $allPass -and $pass7
-    # both logouts answered and the server is down (or was never ours): nothing is left for the next start to clean up
-    if ($loA.ended -and $loB.ended -and ($pass7 -or -not $serverStarted)) { Complete-RunRecord $record }
     # after the viewers and the server were asked to stop: whatever else this run started is ended and confirmed gone
     if (-not (Stop-StartedProcesses)) { $allPass = $false }
     $ranSteps = @($report.steps | ForEach-Object { $_.step })
