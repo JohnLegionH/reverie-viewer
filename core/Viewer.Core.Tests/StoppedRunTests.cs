@@ -21,7 +21,9 @@ public class StoppedRunTests : IDisposable
         // a test never leaves a process behind, whatever it found: the processes it recorded are ended
         foreach (int pid in _pids)
             try { using var p = Process.GetProcessById(pid); p.Kill(entireProcessTree: true); } catch (ArgumentException) { } catch (InvalidOperationException) { }
-        try { TestTemp.Delete(_dir); } catch (IOException) { }
+        // a folder that held a junction: the link is removed and the call still reports it was refused; the end of the test
+        // process removes what is left (TestTemp.DeleteAllRecorded)
+        try { TestTemp.Delete(_dir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     private static string WindowsPowerShell => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -386,10 +388,10 @@ public class StoppedRunTests : IDisposable
             $"[ \"$1\" = status ] && echo '{claimLine}'",
             "exit 0", ""));
         string control = Path.Combine(root, "control.sh");
-        File.WriteAllText(control, string.Join("\n", "#!/usr/bin/env bash",
-            "printf 'control %s\\n' \"$*\" >> \"$(dirname \"$0\")/verbs.txt\"",
-            $"echo '{statusLine}'", $"exit {statusExit}", ""));
-        var m = new Marks(root, laneLock, Path.Combine(root, "verbs.txt"), control, Path.Combine(root, "griduser.db"), Path.Combine(root, "userprofiles.db"));
+        string install = Path.Combine(root, "install"), bin = Path.Combine(install, "bin");
+        Directory.CreateDirectory(bin);
+        WriteControl(control, ControlSettings(install), statusLine, statusExit);
+        var m = new Marks(root, laneLock, Path.Combine(root, "verbs.txt"), control, Path.Combine(bin, "griduser.db"), Path.Combine(bin, "userprofiles.db"));
         Sql(m.AccountsDb,
             "CREATE TABLE UserAccounts (PrincipalID TEXT, FirstName TEXT, LastName TEXT)",
             "INSERT INTO UserAccounts VALUES ('id-1','Alpha','One'), ('id-2','Beta','One'), ('id-3','Gamma','One')");
@@ -398,6 +400,28 @@ public class StoppedRunTests : IDisposable
             "INSERT INTO GridUser VALUES ('id-1','True'), ('id-2','True'), ('id-3','True')");
         return m;
     }
+
+    // A Windows path the way a Unix shell writes it, with the drive letter as the first folder.
+    private static string ShellPath(string path) => "/" + char.ToLowerInvariant(path[0]) + path[2..].Replace('\\', '/');
+
+    // The lines of a control script the reset reads: the server's install folder, in the shell's form and in Windows' form (each
+    // with the environment variable that overrides it), and the line that claims the server.
+    private static string[] ControlSettings(string install) => new[]
+    {
+        $"ROOT=${{EXAMPLE_ROOT:-{ShellPath(install)}}}",
+        $"WROOT=${{EXAMPLE_ROOT_W:-{install.Replace('\\', '/')}}}",
+        ExampleClaimLine,
+    };
+
+    // never run by these tests: the script is only ever asked for its status
+    private const string ExampleClaimLine = "[ \"$1\" = start ] && tok=$(bash \"$LOCK\" acquire avatar \"$2\" 240 \"up\" --resource example-server --wait 10)";
+
+    private static void WriteControl(string path, string[] settings, string statusLine = "[example] DOWN (no server process)", int statusExit = 1) =>
+        File.WriteAllText(path, string.Join("\n", new[] { "#!/usr/bin/env bash" }.Concat(settings).Concat(new[]
+        {
+            "printf 'control %s\\n' \"$*\" >> \"$(dirname \"$0\")/verbs.txt\"",
+            $"echo '{statusLine}'", $"exit {statusExit}", "",
+        })));
 
     private static string PsText(string s) => "'" + s.Replace("'", "''") + "'";
 
@@ -431,11 +455,13 @@ public class StoppedRunTests : IDisposable
         return string.Join(" ", output.Split('\n').Select(x => x.Trim()).Where(x => x.StartsWith("id-")));
     }
 
-    private (int Exit, string Output) RunReset(Marks m, string? claimToken = "token-held", string accounts = "alphaone,betaone", string? database = null)
+    private (int Exit, string Output) RunReset(Marks m, string? claimToken = "token-held", string accounts = "alphaone,betaone", string? database = null,
+        string serverClaim = "example-server", string? rootSetting = null, string? windowsRootSetting = null)
     {
         var r = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Tool("run-cleanup.ps1"),
-                "-Database", database ?? m.UserDb, "-Accounts", accounts, "-Control", m.Control, "-ServerClaim", "example-server"], TimeSpan.FromMinutes(2),
-            new Dictionary<string, string?> { ["NV_LANE_LOCK"] = m.LaneLock, ["CLAIM_TOKEN"] = claimToken, ["NV_CLAIM_WRAPPER"] = null });
+                "-Database", database ?? m.UserDb, "-Accounts", accounts, "-Control", m.Control, "-ServerClaim", serverClaim], TimeSpan.FromMinutes(2),
+            new Dictionary<string, string?> { ["NV_LANE_LOCK"] = m.LaneLock, ["CLAIM_TOKEN"] = claimToken, ["NV_CLAIM_WRAPPER"] = null,
+                ["EXAMPLE_ROOT"] = rootSetting, ["EXAMPLE_ROOT_W"] = windowsRootSetting });
         return (r.ExitCode, r.Output);
     }
 
@@ -460,7 +486,7 @@ public class StoppedRunTests : IDisposable
         var after = Contents(m.Root);
         // the only files that differ: the user file, and the stand-ins' own record of what they were asked
         var changed = after.Keys.Union(before.Keys).Where(k => before.GetValueOrDefault(k) != after.GetValueOrDefault(k)).Order().ToArray();
-        Assert.Equal(new[] { "griduser.db", "verbs.txt" }, changed);
+        Assert.Equal(new[] { Path.Combine("install", "bin", "griduser.db"), "verbs.txt" }, changed);
         // the lane lock is only read, and the server is only asked for its status
         Assert.Equal("status\ncontrol status", Lines(m.Verbs));
     }
@@ -541,6 +567,140 @@ public class StoppedRunTests : IDisposable
         Assert.Equal(before, Contents(m.Root));   // nothing was made, and nothing was even asked
     }
 
+    // A refusal changes no file but the stand-ins' own record, says why, and leaves every mark as it was.
+    private void AssertRefused(Marks m, string why, Func<(int Exit, string Output)> run)
+    {
+        var before = Contents(m.Root);
+        var r = run();
+        Assert.Equal(0, r.Exit);
+        Assert.Contains(why, r.Output);
+        Assert.Contains("online marks left as they are", r.Output);
+        var after = Contents(m.Root);
+        Assert.Empty(after.Keys.Union(before.Keys).Where(k => k != "verbs.txt" && before.GetValueOrDefault(k) != after.GetValueOrDefault(k)));
+    }
+
+    // a copy of the two user files in another folder: a user file that works, but is not in the server's install folder
+    private static string CopyUserFiles(Marks m, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        File.Copy(m.UserDb, Path.Combine(folder, "griduser.db"));
+        File.Copy(m.AccountsDb, Path.Combine(folder, "userprofiles.db"));
+        return Path.Combine(folder, "griduser.db");
+    }
+
+    [Theory]
+    [InlineData("elsewhere")]
+    [InlineData("install-other")]                  // a folder whose name only begins like the install folder's
+    [InlineData("install/bin/../../elsewhere")]    // a path that begins inside the folder and leaves it
+    public void A_user_file_outside_the_control_scripts_folder_is_not_touched(string folder)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string outside = CopyUserFiles(m, Path.GetFullPath(Path.Combine(m.Root, folder)));
+        string asked = Path.Combine(m.Root, folder.Replace('/', '\\'), "griduser.db");
+        Assert.True(File.Exists(outside));
+
+        AssertRefused(m, "the user file is not inside the server's install folder", () => RunReset(m, database: asked));
+    }
+
+    [Fact]
+    public void A_user_file_reached_through_a_link_inside_the_folder_is_not_touched()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string outside = Path.GetDirectoryName(CopyUserFiles(m, Path.Combine(m.Root, "elsewhere")))!;
+        string link = Path.Combine(m.Root, "install", "linked");
+        PowerShellLines($"[void](New-Item -ItemType Junction -Path {PsText(link)} -Target {PsText(outside)})");
+
+        AssertRefused(m, "the user file is reached through a link", () => RunReset(m, database: Path.Combine(link, "griduser.db")));
+    }
+
+    [Theory]
+    [InlineData("no folder line")]
+    [InlineData("no Windows folder line")]
+    [InlineData("two folder lines")]
+    [InlineData("a folder worked out by the script")]
+    public void A_control_script_whose_folder_cannot_be_read_resets_nothing(string what)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string[] s = ControlSettings(Path.Combine(m.Root, "install"));
+        string[] settings = what switch
+        {
+            "no folder line" => new[] { s[1], s[2] },
+            "no Windows folder line" => new[] { s[0], s[2] },
+            "two folder lines" => new[] { s[0], s[0], s[1], s[2] },
+            _ => new[] { "ROOT=${EXAMPLE_ROOT:-$HOME/server}", s[1], s[2] },
+        };
+        WriteControl(m.Control, settings);
+
+        AssertRefused(m, "the server's install folder cannot be read from the control script", () => RunReset(m));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Folder_settings_that_name_two_different_folders_reset_nothing(bool onlyTheFirstIsSet)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string other = Path.Combine(m.Root, "other-install");
+        string userFile = onlyTheFirstIsSet ? CopyUserFiles(m, Path.Combine(other, "bin")) : m.UserDb;
+
+        AssertRefused(m, "the control script's two folder settings name different folders", () => RunReset(m, database: userFile,
+            rootSetting: onlyTheFirstIsSet ? ShellPath(other) : null, windowsRootSetting: onlyTheFirstIsSet ? null : other));
+    }
+
+    [Theory]
+    [InlineData("another-server")]
+    [InlineData("Example-Server")]
+    public void A_claim_name_that_is_not_the_control_scripts_resets_nothing(string name)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks(claimLine: HeldLine.Replace("res=example-server", "res=" + name));   // held, under the wrong name
+
+        AssertRefused(m, "the claim name is not the one the control script takes", () => RunReset(m, serverClaim: name));
+    }
+
+    [Theory]
+    [InlineData("no claim line")]
+    [InlineData("two claim lines")]
+    [InlineData("a claim name worked out by the script")]
+    [InlineData("a claim line that is only a comment")]
+    public void A_control_script_whose_claim_name_cannot_be_read_resets_nothing(string what)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string[] s = ControlSettings(Path.Combine(m.Root, "install"));
+        string[] claim = what switch
+        {
+            "no claim line" => Array.Empty<string>(),
+            "two claim lines" => new[] { s[2], s[2].Replace("example-server", "another-server") },
+            "a claim name worked out by the script" => new[] { s[2].Replace("example-server", "$NAME") },
+            _ => new[] { "# " + s[2] },
+        };
+        WriteControl(m.Control, new[] { s[0], s[1] }.Concat(claim).ToArray());
+
+        AssertRefused(m, "the claim name cannot be read from the control script", () => RunReset(m));
+    }
+
+    [Fact]
+    public void A_user_file_in_the_folder_the_control_scripts_own_settings_name_is_reset()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string other = Path.Combine(m.Root, "other-install");
+        string userFile = CopyUserFiles(m, Path.Combine(other, "bin"));
+
+        // both settings given, as the control script itself would read them; the user file is the one in that folder
+        var r = RunReset(m with { UserDb = userFile }, rootSetting: ShellPath(other), windowsRootSetting: other);
+
+        Assert.Equal(0, r.Exit);
+        Assert.Contains("reset 2 online mark(s)", r.Output);
+        Assert.Equal("id-3", OnlineIds(m with { UserDb = userFile }));
+        Assert.Equal("id-1 id-2 id-3", OnlineIds(m));   // the folder the script's defaults name is not the server's now
+    }
+
     [Fact]
     public void What_is_done_before_a_start_cannot_release_a_claim_end_a_process_or_write_a_file()
     {
@@ -577,6 +737,9 @@ public class StoppedRunTests : IDisposable
             "command Split-Path", "command Add-Type", "command Write-Output", "command $bash",
             "command Get-UnixPath", "command Invoke-ReadingScript", "command Test-HoldsServerClaim", "command Get-ServerState", "command Reset-Marks", "command Invoke-MarkReset",
             "method ToLower", "method Split", "method Replace", "method IsPathRooted", "method Run",
+            // the check that the user file and claim name are the control script's: all of these only read
+            "command Get-Content", "command Get-Item", "command Get-ControlSetting", "command ConvertTo-FolderPath", "command Get-OwnerProblem",
+            "method GetEnvironmentVariable", "method GetFullPath", "method TrimEnd", "method StartsWith",
         };
         Assert.Contains("command $bash", found);
         Assert.Empty(found.Except(allowed));
