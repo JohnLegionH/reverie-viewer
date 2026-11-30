@@ -211,7 +211,7 @@ public sealed class StockSmokeScriptTests
 
     // The smoke run itself, as far as its server start takes it, against a stand-in control script that records what it is asked.
     // No claim wrapper and no guard; the viewer program is an empty file, so no viewer ever runs.
-    private (int Exit, string Output, string[] Calls) RunServerStart(int startExit, bool resetMarks = false)
+    private (int Exit, string Output, string[] Calls) RunServerStart(int startExit, bool resetMarks = false, int stopExit = 0)
     {
         var s = NewSetup();
         string calls = Path.Combine(s.Root, "calls.txt");
@@ -221,6 +221,7 @@ public sealed class StockSmokeScriptTests
             "case \"$1\" in",
             $"  start) exit {startExit} ;;",
             "  status) exit 1 ;;",
+            $"  stop) exit {stopExit} ;;",
             "  *) exit 0 ;;",
             "esac", ""));
         // aliases of this test's own
@@ -263,7 +264,18 @@ public sealed class StockSmokeScriptTests
         Assert.Equal(1, r.Exit);
         Assert.Contains("STEP 1 server: FAIL  start exit 2", r.Output);
         Assert.Contains("STEP 7 server stopped: PASS", r.Output);
-        // stopped by the server script itself, then again by the run's own way out
+        // stopped by the server script itself and by nothing after it: from then on another run may have started the server
+        Assert.Equal(new[] { "start viewer", "stop", "status" }, r.Calls);
+    }
+
+    [Fact]
+    public void A_failed_start_whose_own_stop_failed_is_stopped_once_more_on_the_way_out()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var r = RunServerStart(startExit: 5, stopExit: 2);
+        Assert.Equal(1, r.Exit);
+        Assert.Contains("STEP 1 server: FAIL  start exit 4", r.Output);
+        Assert.Contains("STEP 7 server stopped: FAIL", r.Output);
         Assert.Equal(new[] { "start viewer", "stop", "stop", "status" }, r.Calls);
     }
 

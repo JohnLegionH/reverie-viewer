@@ -20,7 +20,8 @@
 # someone else's.
 #
 # Exit: 0 ok (start: ready; stop: gone; status: up); 1 refused or failed (stop: the server may still be up; status: down);
-#       2 start did not end ready (it was stopped again); 3 blocked (an input is missing).
+#       2 start did not end ready (it was stopped again: the caller must not stop it, as the server may be another's by then);
+#       3 blocked (an input is missing); 4 start did not end ready and that stop failed (the server may still be up).
 # Every script that starts the server must also run `-Action stop` on every way out, including a failure.
 # =====================================================================================
 [CmdletBinding()]
@@ -119,7 +120,7 @@ switch ($Action) {
         if ($ready) { Say "READY: login address $ready"; exit 0 }
         Say "NOT READY (control exit $code, no login address from the grid info within $ReadySeconds s): stopping it again"
         Invoke-Control @("stop"); $stopCode = $script:controlExit
-        if ($stopCode -ne 0) { Say "STOP FAILED (control exit $stopCode): the server may still be up" }
+        if ($stopCode -ne 0) { Say "STOP FAILED (control exit $stopCode): the server may still be up"; exit 4 }
         exit 2
     }
 }

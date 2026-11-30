@@ -190,6 +190,16 @@ public sealed class StockServerScriptTests
     }
 
     [Fact]
+    public void A_failed_start_whose_stop_fails_too_says_so_with_its_own_exit_code()
+    {
+        // the caller has to know whether the server was stopped: only one that may still be up is its to stop again
+        var s = NewSetup(startExit: 2, stopExit: 2);
+        var r = Run(s, "start");
+        Assert.Equal(4, r.Exit);
+        Assert.Contains("STOP FAILED", r.Output);
+    }
+
+    [Fact]
     public void A_stop_calls_the_control_script_and_reports_it_gone()
     {
         var s = NewSetup();

@@ -205,7 +205,7 @@ function Server([string]$action) {
     return $p.ExitCode
 }
 
-$A = $null; $B = $null; $allPass = $true; $loginUri = $null; $serverStarted = $false; $startedViewers = @()
+$A = $null; $B = $null; $allPass = $true; $loginUri = $null; $serverStarted = $false; $startCode = $null; $startedViewers = @()
 # Stops a process this run started and every process under it (godot.ps1, the viewer, its crash watch), children first, by PID.
 function Stop-Tree([int]$rootId) {
     $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
@@ -250,9 +250,12 @@ try {
     # 1 the server
     Step "1" "server" {
         $code = Server "start"
-        # exit 1 is a refusal: nothing was started and the server belongs to someone else, so the stop at the end must not touch it
-        # (any other result, a failed start included, is stopped again by stock-server.ps1 itself, and once more at the end)
-        $script:serverStarted = ($code -ne 1)
+        # The stop at the end is only for a server that may still be this run's. Exit 1 is a refusal (the server belongs to someone
+        # else), 3 started nothing, and 2 is a failed start that stock-server.ps1 has already stopped: a second stop could reach a
+        # server another run started since, and the control script's stop also ends whatever claim its token file then names.
+        # Any other result, a stop that failed included (4), is stopped at the end.
+        $script:serverStarted = (@(1, 2, 3) -notcontains $code)
+        $script:startCode = $code
         $uri = $null
         if ($code -eq 0) {
             try { $req = [System.Net.WebRequest]::Create($GridInfoUrl); $req.Timeout = 10000; $resp = $req.GetResponse()
@@ -413,6 +416,10 @@ finally {
         $statusCode = Server "status"
         $pass7 = ($stopCode -eq 0) -and ($statusCode -ne 0)
         Record "7" "server stopped" $pass7 "stop exit $stopCode, status exit $statusCode (1 means down)"
+    } elseif ($startCode -eq 2) {
+        $statusCode = Server "status"   # read only
+        $pass7 = ($statusCode -ne 0)
+        Record "7" "server stopped" $pass7 "stopped by the failed start itself, not stopped again; status exit $statusCode (1 means down)"
     } else { $pass7 = $false; Record "7" "server stopped" $false "the server was not started by this run (refused), so it was left alone" }
     $allPass = $allPass -and $pass7
     # after the viewers and the server were asked to stop: whatever else this run started is ended and confirmed gone
