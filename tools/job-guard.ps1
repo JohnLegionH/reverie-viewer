@@ -17,7 +17,8 @@
 # cannot join (an older Windows, a job that forbids it) logs one line and carries on. The run scripts that end by confirming
 # that what they started has ended (Stop-StartedProcesses) cannot confirm it then, or with the join skipped, and on purpose
 # do not pass: they say STOP NOT CONFIRMED.
-# No script under tools\ takes a claim of its own (StoppedRunTests scans for it): a claim belongs to whoever starts the whole run.
+# No script under tools\ calls the lane lock to take, renew or end a claim: a claim belongs to the wrapper around a run. The one
+# script that asks the wrapper for claims is the stock smoke (for itself, and for the step that resets the online marks).
 # NV_NO_JOB_GUARD=1 skips the join (the tests use it as the negative control).
 # A stop that is not confirmed keeps the run's claim: a claim is released when the script that runs under it ends, so while a
 # process the run started is still running the script does not end. It waits for it, saying so, for at most

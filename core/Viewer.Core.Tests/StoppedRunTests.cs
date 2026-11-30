@@ -374,14 +374,16 @@ public class StoppedRunTests : IDisposable
     // test server keeps (SQLite, read through Windows' own library).
     private sealed record Marks(string Root, string LaneLock, string Verbs, string Control, string UserDb, string AccountsDb);
 
-    private Marks NewMarks(string statusLine = "[example] DOWN (no server process)", int statusExit = 1)
+    private const string HeldLine = "ACTIVE   avatar     lane=example since then  token=token-held  note: up  res=example-server";
+
+    private Marks NewMarks(string statusLine = "[example] DOWN (no server process)", int statusExit = 1, string claimLine = HeldLine)
     {
         string root = Path.Combine(_dir, "marks");
         Directory.CreateDirectory(root);
         string laneLock = Path.Combine(root, "lane-lock.sh");
         File.WriteAllText(laneLock, string.Join("\n", "#!/usr/bin/env bash",
             "printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/verbs.txt\"",
-            "[ \"$1\" = status ] && echo 'ACTIVE   avatar     lane=example since then  token=token-held  note: up  res=example-server'",
+            $"[ \"$1\" = status ] && echo '{claimLine}'",
             "exit 0", ""));
         string control = Path.Combine(root, "control.sh");
         File.WriteAllText(control, string.Join("\n", "#!/usr/bin/env bash",
@@ -429,10 +431,10 @@ public class StoppedRunTests : IDisposable
         return string.Join(" ", output.Split('\n').Select(x => x.Trim()).Where(x => x.StartsWith("id-")));
     }
 
-    private (int Exit, string Output) RunReset(Marks m, string? claimToken = "token-held")
+    private (int Exit, string Output) RunReset(Marks m, string? claimToken = "token-held", string accounts = "alphaone,betaone", string? database = null)
     {
         var r = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Tool("run-cleanup.ps1"),
-                "-Database", m.UserDb, "-Accounts", "alphaone,betaone", "-Control", m.Control, "-ServerClaim", "example-server"], TimeSpan.FromMinutes(2),
+                "-Database", database ?? m.UserDb, "-Accounts", accounts, "-Control", m.Control, "-ServerClaim", "example-server"], TimeSpan.FromMinutes(2),
             new Dictionary<string, string?> { ["NV_LANE_LOCK"] = m.LaneLock, ["CLAIM_TOKEN"] = claimToken, ["NV_CLAIM_WRAPPER"] = null });
         return (r.ExitCode, r.Output);
     }
@@ -496,6 +498,49 @@ public class StoppedRunTests : IDisposable
         Assert.Equal("status\ncontrol status", Lines(m.Verbs));
     }
 
+    [Theory]
+    [InlineData("ACTIVE   avatar     lane=example since then  token=token-held  note: up  res=another-server")]
+    [InlineData("EXPIRED  avatar     lane=example since then  token=token-held  note: up  res=example-server")]
+    [InlineData("ACTIVE   build      lane=example since then  token=token-held  note: up  res=example-server")]
+    public void A_claim_of_this_command_that_is_not_a_held_one_on_the_server_resets_nothing(string claimLine)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks(claimLine: claimLine);
+
+        var r = RunReset(m);
+
+        Assert.Contains("the stock server claim is not held", r.Output);
+        Assert.Equal("id-1 id-2 id-3", OnlineIds(m));
+    }
+
+    [Fact]
+    public void An_account_name_that_is_not_a_plain_name_resets_nothing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+
+        var r = RunReset(m, accounts: "alphaone,x')OR(1=1)--");
+
+        Assert.Contains("no plain account names given", r.Output);
+        Assert.Equal("id-1 id-2 id-3", OnlineIds(m));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_user_file_that_is_not_there_or_not_a_full_path_is_not_made(bool relative)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var m = NewMarks();
+        string missing = relative ? "nv-no-such-users.db" : Path.Combine(m.Root, "no-such-users.db");
+        var before = Contents(m.Root);
+
+        var r = RunReset(m, database: missing);
+
+        Assert.Contains("no user file at the path given", r.Output);
+        Assert.Equal(before, Contents(m.Root));   // nothing was made, and nothing was even asked
+    }
+
     [Fact]
     public void What_is_done_before_a_start_cannot_release_a_claim_end_a_process_or_write_a_file()
     {
@@ -504,8 +549,14 @@ public class StoppedRunTests : IDisposable
         Assert.DoesNotMatch(@"(?i)\brelease\b|force-release|\bacquire\b|\brenew\b|claim\.sh", code);
         Assert.DoesNotMatch(@"(?i)Stop-Process|\.Kill\(|taskkill|\bkill\b|Stop-Service|Invoke-CimMethod|Terminate|Start-Process|-Action\b|\bstop\b|\bshutdown\b", code);
         Assert.DoesNotMatch(@"(?i)Set-Content|Add-Content|Out-File|New-Item|Move-Item|Copy-Item|Remove-Item|Rename-Item|WriteAll|AppendAll|StreamWriter|(?<![0-9&])>(?![&0-9])", code);
-        Assert.Single(Regex.Matches(code, @"\bUPDATE\b"));
-        Assert.DoesNotMatch(@"\b(INSERT|DELETE|DROP|CREATE|ALTER|REPLACE INTO)\b", code);
+        // no file calls of the runtime's own, no short names of the commands above, no text run as code, no redirect to a file
+        Assert.DoesNotMatch(@"(?i)\[(System\.)?IO\.(File|Directory|FileStream)\]|Invoke-Expression|\bScriptBlock\]::Create", code);
+        Assert.DoesNotMatch(@"(?im)(^|[;|{(]\s*)(rm|del|ri|rd|rmdir|erase|mv|mi|move|cp|cpi|copy|sc|ac|ni|md|ren|kill|spps|iex|saps|start)\s", code);
+        Assert.DoesNotMatch(@">(?!&1)", code);
+        Assert.Single(Regex.Matches(code, @"(?i)\bUPDATE\b"));
+        Assert.DoesNotMatch(@"(?i)\b(INSERT|DELETE|DROP|CREATE TABLE|ALTER|REPLACE INTO|PRAGMA|VACUUM)\b", code);
+        Assert.Contains("2 | 0x40, IntPtr.Zero", code);   // the user file is opened to read and write, never to be made
+        Assert.Contains("?mode=ro' AS accounts", code);   // the accounts file only to be read
     }
 
     [Theory]

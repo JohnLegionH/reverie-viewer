@@ -14,7 +14,8 @@
 #
 # It reaches nothing else. The lane lock is only asked for its status and the control script only for the server's status. The
 # one thing written is the user file named by -Database, a SQLite file of a stand-alone TEST server (no database server is ever
-# opened). The accounts' ids are read, read-only, from userprofiles.db beside it; an account is named by its first and last name
+# opened; SQLite keeps its journal beside the file while it writes, and compiling the binding to it uses the temp folder).
+# That the file, the control script and the claim name belong to one server is the settings' to say: nothing here can check it. The accounts' ids are read, read-only, from userprofiles.db beside it; an account is named by its first and last name
 # run together, in lower case. It ends no process and gives up no claim: a stopped run's claims are left to the lane lock's own
 # expiry, and its processes to the stop path (job-guard.ps1).
 #

@@ -235,7 +235,7 @@ public sealed class StockSmokeScriptTests
         {
             // a claim wrapper that records what it is asked, in the same list as the control script, and grants nothing
             string wrapper = Path.Combine(s.Root, "claim.sh");
-            File.WriteAllText(wrapper, "#!/usr/bin/env bash\nprintf 'claim %s\\n' \"$*\" >> \"$(dirname \"$0\")/calls.txt\"\nexit 125\n");
+            File.WriteAllText(wrapper, "#!/usr/bin/env bash\nprintf 'claim wait=%s %s\\n' \"${CLAIM_WAIT:-}\" \"$*\" >> \"$(dirname \"$0\")/calls.txt\"\nexit 125\n");
             environment["NV_CLAIM_WRAPPER"] = wrapper; environment["NV_STOCK_SMOKE_CLAIMED"] = "1";
             environment["NV_STOCK_USER_DB"] = Path.Combine(s.Root, "griduser.db"); environment["NV_STOCK_SERVER_CLAIM"] = "example-server";
         }
@@ -284,7 +284,7 @@ public sealed class StockSmokeScriptTests
         if (!OperatingSystem.IsWindows()) return;
         var r = RunServerStart(startExit: 1, resetMarks: true);
         Assert.Equal(2, r.Calls.Length);
-        Assert.Matches(@"^claim --resource example-server viewer avatar .* -- powershell .*run-cleanup\.ps1", r.Calls[0]);
+        Assert.Matches(@"^claim wait=0 --resource example-server viewer avatar .* -- powershell .*run-cleanup\.ps1 -Database \S+griduser\.db -Accounts alpha(\w+),beta\1 -Control \S+control\.sh -ServerClaim example-server$", r.Calls[0]);
         Assert.Equal("start viewer", r.Calls[1]);
         Assert.Contains("the stock server claim was not granted: online marks left as they are", r.Output);
     }
