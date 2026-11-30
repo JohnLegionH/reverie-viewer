@@ -155,7 +155,7 @@ Press **Esc**. The camera goes back to the picked view, behind your avatar unles
 
 Open **Me > Camera controls...** (Ctrl+K). **Front view**, **Side view** and **Rear view** move the camera there. To keep a view of your own, turn and zoom the camera, type a name and press **Save as preset**. Pick it again under **Use preset**; **Delete** removes the picked preset. Your presets and the picked view stay after a restart. To go back to the usual view, press **Rear view**.
 
-While you stand or fly, you can drag up or down on your avatar in every view. The camera stops short of straight above and straight below it, also when you then zoom in.
+While you stand or fly, you can drag up or down on your avatar in every view. The camera stops before the picture would turn over, also when you then zoom in. A preset does not keep a tilt made this way; it keeps the turn and the zoom you see otherwise, as the official viewer does. In **Front view** the drag that raises the camera also stops; the official viewer has no working stop there, and Reverie keeps one on purpose.
 
 | In Reverie | In the official viewer |
 |---|---|
