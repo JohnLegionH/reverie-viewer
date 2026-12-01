@@ -241,14 +241,16 @@ public class TestWindowPlacementTests
     public void The_launcher_sends_the_runs_window_to_the_bottom_without_activating_it_and_touches_only_its_own_processes()
     {
         string script = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "godot.ps1"));
-        Assert.Contains("[NvZOrder]::SendToBottom($ids.ToArray())", script);
+        Assert.Contains("[NvZOrder]::SendToBottom($ids)", script);
+        Assert.Contains("$ids = [int[]]@(Get-OwnedIds)", script);   // only processes the launch recorded (tools\OwnedProcesses.cs)
         Assert.Contains("(IntPtr)1", script);                       // HWND_BOTTOM
         Assert.Contains("SwpNoActivate = 0x10", script);
         Assert.DoesNotContain("SetForegroundWindow", script);       // nothing in the launcher brings a window to the front
         Assert.DoesNotContain("SW_RESTORE", script);
-        // the process ids are the run's own tree: the process it started and what descends from it
-        Assert.Contains("$ids.Add($p.Id)", script);
-        Assert.Contains("[int]$c.ParentProcessId -eq $ids[$i]", script);
+        // the process ids are those the launch recorded as it started them: the process it started (recorded from its own handle)
+        // and what the launch record names; never a walk down parent ids, which can reach programs a person started long before
+        Assert.Contains("[NvTools.OwnedProcesses]::Append($launchRecord, $p.Id, [NvTools.OwnedProcesses]::CreationOfHandle($p.Handle)", script);
+        Assert.DoesNotContain("[int]$c.ParentProcessId -eq $ids[$i]", script);
     }
 
     [Fact]
@@ -335,7 +337,7 @@ public class TestWindowPlacementTests
         Assert.Contains("[NvTools.TestWindowPlacement]::OffScreen($bounds, [NvTools.TestWindowPlacement]::BaseWidth, [NvTools.TestWindowPlacement]::BaseHeight)", script);
         Assert.Contains("NV_TEST_WINDOW_ONSCREEN", script);
         // the engine keeps a new window partly on a monitor whatever position it is given, so the launcher moves it off once it is up
-        Assert.Contains("[NvZOrder]::PlaceOff([NvZOrder]::Tree($p.Id), $offX, $offY,", script);   // the run's own process tree, looked up fast
+        Assert.Contains("[NvZOrder]::PlaceOff($ids, $offX, $offY,", script);   // the processes the launch recorded, never a walk down parent ids
         Assert.Contains("SwpNoActivate = 0x10", script);
     }
 
@@ -365,7 +367,7 @@ public class TestWindowPlacementTests
         string script = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "godot.ps1"));
         Assert.Contains("New-TestLaunchFolder $exeDir $DiagDir ([NvTools.TestWindowPlacement]::LaunchKind($kind))", script);
         Assert.Contains("[NvTools.TestWindowPlacement]::OffScreenArgument($win)", script);
-        Assert.Contains("[NvZOrder]::PlaceOff([NvZOrder]::Tree($p.Id), $offX, $offY, -not $windowSeenOff)", script);   // the first time only: a check may minimise it on purpose later
+        Assert.Contains("[NvZOrder]::PlaceOff($ids, $offX, $offY, -not $windowSeenOff)", script);   // the first time only: a check may minimise it on purpose later
         // the restore itself is in TestWindowPlacement.cs (OffScreenRestoreTests runs it); the launcher calls that one and no other
         Assert.Contains("[NvTools.OffScreenRestore].GetMethod(\"Restore\")", script);
         string restore = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "TestWindowPlacement.cs"));

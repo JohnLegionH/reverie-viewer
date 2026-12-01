@@ -22,6 +22,8 @@
   <ItemGroup>
     <!-- The placement of a test run's window; tools\godot.ps1 compiles the same file, so the tests check what the scripts use. -->
     <Compile Include="..\..\tools\TestWindowPlacement.cs" Link="TestWindowPlacement.cs" />
+    <!-- Which processes and windows a test script may act on; tools\godot.ps1 and tools\owned-windows.ps1 compile the same file. -->
+    <Compile Include="..\..\tools\OwnedProcesses.cs" Link="OwnedProcesses.cs" />
     <!-- The viewer's own handling of a test run's window, so its restore is checked on a real window. -->
     <Compile Include="..\..\host\Viewer.Godot\TestWindow.cs" Link="TestWindow.cs" />
     <!-- The case selector; tools\select-checks.ps1 compiles the same file. -->

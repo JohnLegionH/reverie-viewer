@@ -77,6 +77,9 @@ public static class NvJobGuard
 
     static IntPtr s_job;   // held for the life of the process: the handle closing is what ends the job
 
+    /// <summary>This process's job (zero when it has not joined one), so a script can check that a process belongs to it (tools\OwnedProcesses.cs).</summary>
+    public static IntPtr Job { get { return s_job; } }
+
     /// <summary>Joins this process to a new kill-on-close job. Returns null when it did, else why not.</summary>
     public static string Join()
     {

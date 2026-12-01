@@ -106,9 +106,16 @@ function Finish([int]$code) {
 
 # ---- the viewer and the login ----
 $appdata = Join-Path $Sandbox "appdata"; $local = Join-Path $Sandbox "localappdata"; $log = Join-Path $Sandbox "run.log"
+# the launch record (tools\OwnedProcesses.cs): godot.ps1 and crash-watch add every process of this launch to it; the window this
+# script restores and brings forward is one of those processes, never one found by name or command line
+if (-not ("NvTools.OwnedProcesses" -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot "OwnedProcesses.cs") }
+$script:launchRecord = Join-Path $Sandbox "launch-record.tsv"
+$oldRecord = $env:NV_LAUNCH_RECORD; $env:NV_LAUNCH_RECORD = $script:launchRecord
+try {
 $script:proc = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
     "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "600", "-HangSnapshotSeconds", "0",
     "-DiagDir", "`"$Sandbox`"", "-LogFile", "`"$log`"", "-ArgLine", "`"--rendering-driver vulkan -- --automation`"")
+} finally { $env:NV_LAUNCH_RECORD = $oldRecord }
 Note "viewer started through godot.ps1, pid $($script:proc.Id)"
 $tokDir = Join-Path $local "ReverieViewer\Automation"
 $tf = $null
@@ -238,9 +245,9 @@ public static class NvReal {
 "@ -ReferencedAssemblies System.Drawing
 [void][NvReal]::SetProcessDPIAware()
 if (-not $NoPointer) {
-$vp = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "Reverie.exe" -and $_.CommandLine -match "--automation" })
-if ($vp.Count -ne 1) { Note "expected one viewer process, found $($vp.Count)"; Finish 1 }
-$script:viewerPid = [uint32]$vp[0].ProcessId
+$vp = @([NvTools.OwnedProcesses]::Owned($script:launchRecord) | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_ -and $_.MainWindowHandle -ne [IntPtr]::Zero })
+if ($vp.Count -ne 1) { Note "expected one window of the viewer this script started, found $($vp.Count)"; Finish 1 }
+$script:viewerPid = [uint32]$vp[0].Id
 $script:hwnd = (Get-Process -Id $script:viewerPid).MainWindowHandle
 }
 function PidOf([IntPtr]$h) { $p = [uint32]0; [void][NvReal]::GetWindowThreadProcessId($h, [ref]$p); $p }

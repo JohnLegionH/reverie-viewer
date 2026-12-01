@@ -93,7 +93,9 @@ public static class NvCrashWatch
 
     // DEBUG_EVENT on x64: dwDebugEventCode (4), dwProcessId (4), dwThreadId (4), pad (4), union at 16.
     // EXCEPTION_DEBUG_INFO: EXCEPTION_RECORD (152 bytes on x64) then dwFirstChance (4).
-    public static int Run(string exe, string args, string dumpDir, string name, TextWriter log)
+    // created: called for every process the debugging API reports created (the started program and each process under it), with the
+    // process handle the event carries, so the launch record (tools\OwnedProcesses.cs, NV_LAUNCH_RECORD) names exactly those processes.
+    public static int Run(string exe, string args, string dumpDir, string name, TextWriter log, Action<int, IntPtr> created)
     {
         var si = new STARTUPINFO();
         si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
@@ -141,6 +143,9 @@ public static class NvCrashWatch
                 }
                 else if (code == CREATE_PROCESS_DEBUG_EVENT)
                 {
+                    // CREATE_PROCESS_DEBUG_INFO: hFile, then hProcess (owned by the system, not closed here)
+                    IntPtr hProcess = Marshal.ReadIntPtr(ev, 16 + IntPtr.Size);
+                    try { if (created != null) created(pid, hProcess); } catch (Exception e) { log.WriteLine("crash-watch: launch record not written for pid " + pid + ": " + e.Message); }
                     IntPtr hFile = Marshal.ReadIntPtr(ev, 16);
                     if (hFile != IntPtr.Zero) CloseHandle(hFile);
                 }
@@ -189,5 +194,14 @@ public static class NvCrashWatch
 }
 "@
 
-$code = [NvCrashWatch]::Run($Exe, $argLine, $DumpDir, $Name, [Console]::Error)
+# Every process started under the debugger is added to the launch record (NV_LAUNCH_RECORD, set by the launcher that started this script): the scripts act
+# only on windows of recorded processes. Without the record file nothing is recorded, and nothing will be moved.
+$created = $null
+if ($env:NV_LAUNCH_RECORD) {
+    try {
+        if (-not ("NvTools.OwnedProcesses" -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot "OwnedProcesses.cs") }
+        $created = [Delegate]::CreateDelegate([Action[int, IntPtr]], [NvTools.OwnedProcesses].GetMethod("RecordCreated"))
+    } catch { [Console]::Error.WriteLine("crash-watch: launch record not available ($($_.Exception.Message))") }
+}
+$code = [NvCrashWatch]::Run($Exe, $argLine, $DumpDir, $Name, [Console]::Error, $created)
 exit $code

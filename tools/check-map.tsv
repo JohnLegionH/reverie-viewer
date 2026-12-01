@@ -28,6 +28,9 @@
 ^tools/(render|render-serve|godot|s1|build-stamp|test|test-launch|claim-guard|job-guard|run-cleanup|login-retry|own-processes|temp-root|fixtures-local|crash-watch|job-guard)\.ps1$	full
 # full because: it places the window every render run opens; a fault in it shows in any case.
 ^tools/TestWindowPlacement\.cs$	full
+# full because: it chooses which windows every render run moves off screen; a fault in it moves the wrong windows or none
+^tools/OwnedProcesses\.cs$	full
+^tools/owned-windows\.ps1$	none
 ^tools/(stock-smoke|stock-server|stock-settings)\.ps1$	smoke
 # Build and tool settings shared by everything.
 # full because: project, package and solution settings decide how every project builds and which versions it runs against; any picture can change.
