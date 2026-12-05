@@ -570,7 +570,8 @@ while (-not $p.HasExited) {
         if ($pump.Streaming) { $pump.Append((($dumpLines | ForEach-Object { "$_`n" }) -join '')); $pump.CloseFile() }
         elseif ($LogFile) { Set-Content -LiteralPath $LogFile -Value $text -Encoding utf8 }
         Write-Output $text
-        Write-Output "GODOT: killed after $(if ($overdueCase) { $overdueCase } else { "$TimeoutSeconds s" }) (pid $($p.Id)) args: $ArgLine"
+        $after = if ($overdueCase) { $overdueCase } else { "$TimeoutSeconds s" }
+        Write-Output $(if ($p.HasExited) { "GODOT: killed after $after (pid $($p.Id)) args: $ArgLine" } else { "GODOT: NOT killed after $after (pid $($p.Id) still runs: no launch record verifies it) args: $ArgLine" })
         Write-RunExit 124 @()
         exit 124
     }

@@ -31,7 +31,8 @@ function Add-OwnedProcess($Process, [string]$Record) {
 # inherits the record's name. The variables have a prefix because $NvStart reads the caller's.
 function Start-OwnedProcess([string]$NvRecordDir, [scriptblock]$NvStart) {
     New-Item -ItemType Directory -Force -Path $NvRecordDir | Out-Null
-    $nvRecord = Join-Path $NvRecordDir ("launch-record-{0}.tsv" -f [guid]::NewGuid().ToString("N").Substring(0, 12))
+    # a full file-system path: .NET and the processes of the launch do not share PowerShell's location or drives
+    $nvRecord = Join-Path (Resolve-Path -LiteralPath $NvRecordDir).ProviderPath ("launch-record-{0}.tsv" -f [guid]::NewGuid().ToString("N").Substring(0, 12))
     $nvOld = $env:NV_LAUNCH_RECORD; $env:NV_LAUNCH_RECORD = $nvRecord
     try { $nvProc = & $NvStart } finally { $env:NV_LAUNCH_RECORD = $nvOld }
     if ($nvProc -and -not (Add-OwnedProcess $nvProc $nvRecord)) { [Console]::Out.WriteLine("own-processes: pid $($nvProc.Id) could not be recorded; it will not be force-stopped") }

@@ -49,6 +49,85 @@ public sealed class LaunchStopTests
         Assert.False(world.Child.HasExited, "the unrecorded child was stopped");
     }
 
+    [Fact]
+    public void A_recorded_member_whose_id_now_belongs_to_another_process_is_not_stopped()
+    {
+        using var world = new Stand();
+        world.Add(world.Root);
+        Assert.True(OwnedProcesses.Append(world.Record, world.Bystander.Id, OwnedProcesses.CreationOfHandle(world.Bystander.Handle) + 1, "reused id"));
+        Assert.Equal(new[] { world.Root.Id }, OwnedProcesses.StopTargets(world.Record, world.Root.Id, 0).Select(r => r.Pid).ToArray());
+        world.Run("own-processes.ps1", "Stop-OwnedTree", world.Record);
+        Assert.True(world.Root.WaitForExit(10000), "the recorded root still runs");
+        Assert.False(world.Bystander.HasExited, "a process the record does not describe was stopped");
+    }
+
+    [Fact]
+    public void A_record_that_does_not_name_the_root_stops_nothing()
+    {
+        using var world = new Stand();
+        world.Add(world.Member);
+        world.Run("own-processes.ps1", "Stop-OwnedTree", world.Record);
+        Assert.False(world.Root.HasExited, "the unrecorded root was stopped");
+        Assert.False(world.Member.HasExited, "a member was stopped without its root being recorded");
+    }
+
+    [Fact]
+    public void The_members_of_a_root_that_has_ended_are_still_stopped()
+    {
+        using var world = new Stand();
+        world.Add(world.Root);
+        world.Add(world.Member);
+        world.Root.Kill();
+        Assert.True(world.Root.WaitForExit(10000));
+        world.Run("own-processes.ps1", "Stop-OwnedTree", world.Record);
+        Assert.True(world.Member.WaitForExit(10000), "a recorded process of an ended root still runs");
+        Assert.False(world.Child.HasExited, "an unrecorded child was stopped");
+    }
+
+    [Fact]
+    public void A_recorded_process_older_than_the_root_and_the_caller_are_left_out()
+    {
+        using var world = new Stand();
+        world.Add(world.Older);
+        world.Add(world.Root);
+        world.Add(world.Member);
+        Assert.DoesNotContain(world.Older.Id, OwnedProcesses.StopTargets(world.Record, world.Root.Id, 0).Select(r => r.Pid));
+        Assert.Equal(new[] { world.Root.Id }, OwnedProcesses.StopTargets(world.Record, world.Root.Id, world.Member.Id).Select(r => r.Pid).ToArray());
+    }
+
+    [Fact]
+    public void A_process_started_through_the_helper_is_recorded_and_can_be_stopped()
+    {
+        string dir = TestTemp.NewFolder("launch-start"), harness = Path.Combine(dir, "start.ps1");
+        string Q(string s) => "'" + s.Replace("'", "''") + "'";
+        // the record folder is given as a path only PowerShell understands: the record's name must still be a real file path
+        File.WriteAllText(harness,
+            "$ErrorActionPreference = 'Stop'\r\n" +
+            ". " + Q(Path.Combine(Tools, "own-processes.ps1")) + "\r\n" +
+            "[void](New-PSDrive -Name nvlaunch -PSProvider FileSystem -Root " + Q(dir) + ")\r\n" +
+            "$before = $env:NV_LAUNCH_RECORD\r\n" +
+            "$p = Start-OwnedProcess 'nvlaunch:\\records' { Start-Process -FilePath " + Q(Ping) + " -ArgumentList '-n','60','127.0.0.1' -PassThru -WindowStyle Hidden }\r\n" +
+            "try {\r\n" +
+            "    Write-Output ('restored=' + ($env:NV_LAUNCH_RECORD -eq $before))\r\n" +
+            "    Write-Output ('stopped=' + (Stop-OwnedTree $p.Id))\r\n" +
+            "    Write-Output ('exited=' + $p.WaitForExit(10000))\r\n" +
+            "} finally { if (-not $p.HasExited) { $p.Kill() } }\r\n");
+        try
+        {
+            var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", harness], TimeSpan.FromMinutes(1));
+            Assert.True(code == 0 && output.Contains("restored=True") && output.Contains("stopped=True") && output.Contains("exited=True"), output);
+        }
+        finally { TestTemp.Delete(dir); }
+    }
+
+    [Fact]
+    public void The_launcher_says_when_a_timed_out_run_was_not_stopped()
+    {
+        string godot = File.ReadAllText(Path.Combine(Tools, "godot.ps1"));
+        Assert.Contains("if ($p.HasExited) { \"GODOT: killed after", godot);
+        Assert.Contains("GODOT: NOT killed", godot);
+    }
+
     private static void Check(string script, string function)
     {
         using var world = new Stand();
@@ -78,6 +157,7 @@ public sealed class LaunchStopTests
     private sealed class Stand : IDisposable
     {
         private readonly string _dir = TestTemp.NewFolder("launch-stop");
+        public Process Older { get; }
         public Process Root { get; }
         public Process Child { get; }
         public Process Member { get; }
@@ -92,6 +172,7 @@ public sealed class LaunchStopTests
                 "Set-Content -LiteralPath '" + childFile + ".part' -Value $c.Id\r\n" +
                 "Rename-Item -LiteralPath '" + childFile + ".part' -NewName 'child.txt'\r\n" +
                 "Start-Sleep -Seconds 120\r\n");
+            Older = Start(Ping, "-n 120 127.0.0.1");
             Root = Start("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + rootScript + "\"");
             var clock = Stopwatch.StartNew();
             while (!File.Exists(childFile))
@@ -137,7 +218,7 @@ public sealed class LaunchStopTests
 
         public void Dispose()
         {
-            foreach (var p in new[] { Root, Child, Member, Bystander })
+            foreach (var p in new[] { Older, Root, Child, Member, Bystander })
             {
                 if (p is null) continue;
                 try { if (!p.HasExited) p.Kill(); p.WaitForExit(10000); } catch (InvalidOperationException) { }
