@@ -127,6 +127,67 @@ namespace NvTools
             return ((long)c.High << 32) | c.Low;
         }
 
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(IntPtr h, uint code);
+        [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr h, uint milliseconds);
+        private const uint ProcessTerminate = 0x0001, Synchronize = 0x00100000;
+        private const int ErrorInvalidParameter = 87;   // OpenProcess: no process has that id
+
+        /// <summary>True only when it is certain that no process is running under <paramref name="pid"/>.</summary>
+        private static bool Ended(int pid)
+        {
+            IntPtr h = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+            if (h == IntPtr.Zero) return Marshal.GetLastWin32Error() == ErrorInvalidParameter;
+            try { uint code; return GetExitCodeProcess(h, out code) && code != StillActive; }
+            finally { CloseHandle(h); }
+        }
+
+        /// <summary>The records of the processes that stopping the launch rooted at <paramref name="rootPid"/> may end, newest first:
+        /// those alive now with their recorded creation time and created no earlier than the root (a record can also hold processes
+        /// an earlier launch of the same script left running), never <paramref name="exceptPid"/> (the caller). Nothing when the
+        /// record does not name the root, or the process now under the root's id is not, or cannot be shown to be, the recorded one.</summary>
+        public static List<LaunchRecord> StopTargets(string file, int rootPid, int exceptPid)
+        {
+            var targets = new List<LaunchRecord>();
+            List<LaunchRecord> records = Read(file);
+            long rootCreated = 0;
+            foreach (LaunchRecord r in records)
+                if (r.Pid == rootPid && (rootCreated == 0 || r.CreationFileTimeUtc < rootCreated)) rootCreated = r.CreationFileTimeUtc;
+            if (rootCreated == 0) return targets;
+            long now = CreationOf(rootPid);
+            if (now != 0 ? now != rootCreated : !Ended(rootPid)) return targets;
+            var seen = new HashSet<int>();
+            foreach (LaunchRecord r in records)
+                if (r.Pid != exceptPid && r.CreationFileTimeUtc >= rootCreated && CreationOf(r.Pid) == r.CreationFileTimeUtc && seen.Add(r.Pid)) targets.Add(r);
+            targets.Sort(delegate (LaunchRecord a, LaunchRecord b) { return b.CreationFileTimeUtc.CompareTo(a.CreationFileTimeUtc); });
+            return targets;
+        }
+
+        /// <summary>Ends the one process <paramref name="record"/> describes: its creation time is read and it is ended through the same
+        /// open handle, so the id cannot pass to another process in between. False (nothing ended) when that cannot be done.</summary>
+        private static bool Stop(LaunchRecord record)
+        {
+            IntPtr h = OpenProcess(ProcessTerminate | ProcessQueryLimitedInformation | Synchronize, false, record.Pid);
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                uint code;
+                if (!GetExitCodeProcess(h, out code) || code != StillActive) return false;
+                if (CreationOfHandle(h) != record.CreationFileTimeUtc) return false;
+                if (!TerminateProcess(h, 1)) return false;
+                WaitForSingleObject(h, 5000);
+                return true;
+            }
+            finally { CloseHandle(h); }
+        }
+
+        /// <summary>Ends the processes <see cref="StopTargets"/> selects and returns their ids.</summary>
+        public static int[] StopLaunch(string file, int rootPid, int exceptPid)
+        {
+            var stopped = new List<int>();
+            foreach (LaunchRecord r in StopTargets(file, rootPid, exceptPid)) if (Stop(r)) stopped.Add(r.Pid);
+            return stopped.ToArray();
+        }
+
         /// <summary>Adds one record to <paramref name="file"/> (several processes may write at once: retried while the file is busy). False when it could not be written.</summary>
         public static bool Append(string file, int pid, long creationFileTimeUtc, string note)
         {

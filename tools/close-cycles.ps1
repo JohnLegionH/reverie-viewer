@@ -97,7 +97,7 @@ foreach ($be in $Backends) {
         $psi.RedirectStandardOutput = $true
         $psi.RedirectStandardError = $true
         $started = Get-Date
-        $run = [System.Diagnostics.Process]::Start($psi)
+        $run = Start-OwnedProcess $OutDir { [System.Diagnostics.Process]::Start($psi) }
         $null = $run.StandardOutput.ReadToEndAsync(); $null = $run.StandardError.ReadToEndAsync()
         $problem = $null; $closedAt = $null; $viewerPid = 0
         while (-not (Test-Path -LiteralPath $ready)) {

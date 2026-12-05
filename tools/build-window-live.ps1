@@ -102,9 +102,9 @@ $tokDir = Join-Path $local "ReverieViewer\Automation"
 function Start-Viewer([string]$tag) {
     $old = @(Get-ChildItem -LiteralPath $tokDir -Filter "automation-*.json" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
     $log = Join-Path $Sandbox "$tag.log"
-    $script:proc = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
+    $script:proc = Start-OwnedProcess $Sandbox { Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$godot`"",
         "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "420", "-HangSnapshotSeconds", "0",
-        "-DiagDir", "`"$Sandbox`"", "-LogFile", "`"$log`"", "-ArgLine", "`"--rendering-driver vulkan -- --automation`"")
+        "-DiagDir", "`"$Sandbox`"", "-LogFile", "`"$log`"", "-ArgLine", "`"--rendering-driver vulkan -- --automation`"") }
     Note "viewer started through godot.ps1, pid $($script:proc.Id)"
     $tf = $null
     for ($i = 0; $i -lt ($StartSeconds * 4) -and -not $tf; $i++) { Start-Sleep -Milliseconds 250; $tf = @(Get-ChildItem -LiteralPath $tokDir -Filter "automation-*.json" -ErrorAction SilentlyContinue | Where-Object { $old -notcontains $_.Name }) | Select-Object -First 1 }

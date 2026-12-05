@@ -128,12 +128,9 @@ function Server([string]$action) {
     $p.WaitForExit()
     return $p.ExitCode
 }
-function Stop-Tree([int]$rootId) {
-    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
-    $ids = New-Object System.Collections.Generic.List[int]; $ids.Add($rootId)
-    for ($i = 0; $i -lt $ids.Count; $i++) { foreach ($c in $all) { if ([int]$c.ParentProcessId -eq $ids[$i] -and -not $ids.Contains([int]$c.ProcessId)) { $ids.Add([int]$c.ProcessId) } } }
-    for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }
-}
+# a process still running at the end is force-stopped only through its launch record (own-processes.ps1)
+. (Join-Path $PSScriptRoot "own-processes.ps1")
+function Stop-Tree([int]$rootId) { [void](Stop-OwnedLaunch $rootId) }
 $allPass = $true
 function Step([string]$n, [string]$name, [scriptblock]$body) {
     $r = $null
@@ -167,9 +164,9 @@ try {
         $local = Join-Path $Sandbox "localappdata"; $appdata = Join-Path $Sandbox "appdata"
         New-Item -ItemType Directory -Force -Path $appdata | Out-Null
         $vlog = Join-Path $Sandbox "viewer.log"
-        $vp = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-File", "`"$godot`"",
+        $vp = Start-OwnedProcess $Sandbox { Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-File", "`"$godot`"",
             "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "1800", "-HangSnapshotSeconds", "0",
-            "-DiagDir", "`"$Sandbox`"", "-LogFile", "`"$vlog`"", "-ArgLine", "`"--rendering-driver vulkan -- --automation --grid=$loginUri`"")
+            "-DiagDir", "`"$Sandbox`"", "-LogFile", "`"$vlog`"", "-ArgLine", "`"--rendering-driver vulkan -- --automation --grid=$loginUri`"") }
         $tf = Wait-Until { $f = @(Get-ChildItem -LiteralPath (Join-Path $local "ReverieViewer\Automation") -Filter "automation-*.json" -ErrorAction SilentlyContinue); if ($f.Count -gt 0) { $f[0].FullName } } $StartSeconds
         if (-not $tf) { throw "the viewer has no token file" }
         Start-Sleep -Milliseconds 300

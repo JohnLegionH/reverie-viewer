@@ -431,9 +431,10 @@ function Save-Dump {
         $dpsi.RedirectStandardError = $true
         $d0 = Get-Date
         $dp = [System.Diagnostics.Process]::Start($dpsi)
+        [void](Add-OwnedProcess $dp (Join-Path $DiagDir ("launch-record-dump-{0}.tsv" -f [guid]::NewGuid().ToString("N").Substring(0, 12))))
         $dout = $dp.StandardOutput.ReadToEndAsync(); $derr = $dp.StandardError.ReadToEndAsync()
         if (-not $dp.WaitForExit($DumpTimeoutSeconds * 1000)) {
-            Stop-OwnedTree $dp.Id | Out-Null
+            Stop-OwnedTree $dp.Id | Out-Null   # recorded when it was started, below
             $lines.Add("GODOT: no dump of $($t.Name) pid=$($t.ProcessId): dotnet-dump did not finish in $DumpTimeoutSeconds s (stopped)")
             continue
         }
@@ -561,7 +562,8 @@ while (-not $p.HasExited) {
         $limitText = if ($overdueCase) { $overdueCase } else { "timeout after $TimeoutSeconds s" }
         Save-Tree "$limitText, before kill"
         $dumpLines = if ($ExpectTimeout) { @("GODOT: no dump: the run was expected to end by timeout") } else { @(Save-Dump) }
-        Stop-OwnedTree $p.Id | Out-Null
+        [void](Get-OwnedIds)   # the record is brought up to date, then only what it names is stopped
+        Stop-OwnedTree $p.Id $launchRecord | Out-Null
         $p.WaitForExit(10000) | Out-Null
         Start-Sleep -Milliseconds 500
         $text = $pump.Text + (($dumpLines | ForEach-Object { "$_`n" }) -join '')

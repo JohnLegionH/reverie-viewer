@@ -112,7 +112,7 @@ function Start-ServeWorker([string]$driver, [string]$outDir, [scriptblock]$launc
     $dir = Join-Path $outDir "serve-$driver-$n"
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $script:Serve.Starts++
-    $proc = & $launcher $driver $dir
+    $proc = Start-OwnedProcess $dir { & $launcher $driver $dir }
     $w = @{ Dir = $dir; Process = $proc; Cases = 0; Driver = $driver }
     $t0 = Get-Date
     while (-not (Test-Path -LiteralPath (Join-Path $dir "ready"))) {
