@@ -122,6 +122,17 @@ public sealed partial class EditController
         return result;
     }
 
+    /// <summary>The string key that says why the last face edit was not sent, or null: the prim's own texture data is not held, so its
+    /// faces cannot be sent back without overwriting them. Cleared by the next face edit that goes through.</summary>
+    public string? FaceRefusal { get; private set; }
+
+    private bool SendFaces(SetObjectFacesIntent intent)
+    {
+        var result = _submit(intent);
+        FaceRefusal = result.Status == ActionStatus.Failed && result.Code == "faces_unknown" ? "edit.tex.faces_unknown" : null;
+        return result.Status == ActionStatus.Sent;
+    }
+
     /// <summary>Applies a Texture tab change to the faces it goes to, one message per prim with every face it changes; a prim that may
     /// not be modified is left alone. True when anything was sent.</summary>
     public bool EditFaces(FaceChange change)
@@ -131,7 +142,7 @@ public sealed partial class EditController
         {
             if (!Access(o.Id.LocalId).CanReshape || faces.Count == 0)
                 continue;
-            any |= Send(new SetObjectFacesIntent(o.Id.LocalId, faces.Select(f => new FaceEdit(f, change.ApplyTo(FaceRules.Settings(o, f)))).ToArray()));
+            any |= SendFaces(new SetObjectFacesIntent(o.Id.LocalId, faces.Select(f => new FaceEdit(f, change.ApplyTo(FaceRules.Settings(o, f)))).ToArray()));
         }
         return any;
     }
@@ -166,7 +177,7 @@ public sealed partial class EditController
         {
             if (!Access(o.Id.LocalId).CanReshape || faces.Count == 0)
                 continue;
-            any |= Send(new SetObjectFacesIntent(o.Id.LocalId, faces.Select(f =>
+            any |= SendFaces(new SetObjectFacesIntent(o.Id.LocalId, faces.Select(f =>
             {
                 var (u, v) = FaceRules.RepeatsForPerMetre(perMetre, f, o.Scale);
                 return new FaceEdit(f, new FaceChange(RepeatU: u, RepeatV: v).ApplyTo(FaceRules.Settings(o, f)));
@@ -210,7 +221,7 @@ public sealed partial class EditController
                     pbr.Add((face, material, FaceRules.AlignPlanarPbr(anchor, anchorTransform, target)));
             }
             if (edits.Count > 0)
-                any |= Send(new SetObjectFacesIntent(o.Id.LocalId, edits));
+                any |= SendFaces(new SetObjectFacesIntent(o.Id.LocalId, edits));
             foreach (var p in pbr)
                 any |= Send(new SetFaceMaterialIntent(o.FullId, o.Id.LocalId, [p.Face], p.Material, FaceRules.TransformOverrideJson(p.T)));
         }
@@ -245,7 +256,7 @@ public sealed partial class EditController
         {
             if (Find(g.Key) is not { } o || !Access(o.Id.LocalId).CanReshape)
                 continue;
-            any |= Send(new SetObjectFacesIntent(o.Id.LocalId, g.Select(p => new FaceEdit(p.Face, put(FaceRules.Settings(o, p.Face), p))).ToArray()));
+            any |= SendFaces(new SetObjectFacesIntent(o.Id.LocalId, g.Select(p => new FaceEdit(p.Face, put(FaceRules.Settings(o, p.Face), p))).ToArray()));
         }
         return any;
     }
