@@ -1337,6 +1337,10 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
     /// <summary>Test only (the negative control of the face-mask render case): every mask reads as 255, so each masked morph applies in full, as it did before masks were read. False in the viewer.</summary>
     internal bool IgnoreMorphMasks { get; init; }
 
+    /// <summary>Test only: the morph masks an avatar's body is made with, by body bake slot (null: none yet).</summary>
+    internal IReadOnlyDictionary<string, MorphMask>? MasksOf(Guid agentId) =>
+        Scene.Entries.FirstOrDefault(e => e.AgentId == agentId)?.Handle is DrawnAvatar { Masks.Count: > 0 } d ? new Dictionary<string, MorphMask>(d.Masks) : null;
+
     /// <summary>Test only: each body bake slot's morph mask in use for an avatar, its size, the discard level it came from and its lowest and highest value.</summary>
     internal object MaskReport(Guid agentId)
     {
