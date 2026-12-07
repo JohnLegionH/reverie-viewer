@@ -41,7 +41,7 @@ public static class ProtocolAdapters
 /// (ArchitectureTests enforces it). Extracted from the web gateway's AgentSession (web-viewer bb91ba5).
 /// Per instance, never static: the simulator map, the handlers, the client.
 /// </summary>
-internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryRequester, ISessionTransport, IMapBlockRequester, IAgentControlTransport, IAgentAnimationTransport, ICommandTransport, IAgentNameRequester, IOfflineMessageRequester, IGroupRequester, IMuteListRequester, Viewer.Core.Assets.IAnimationTransport, Viewer.Core.Assets.ISettingsTransport, Viewer.Core.Assets.ISoundTransport, Viewer.Core.Assets.ISoundProbe, Viewer.Core.Assets.IMeshTransport, Viewer.Core.Assets.ITextureTransport, Viewer.Core.Assets.ITextureRangeTransport,
+internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryRequester, ISessionTransport, IMapBlockRequester, IAgentControlTransport, IAgentAnimationTransport, ICommandTransport, IAgentNameRequester, IOfflineMessageRequester, IGroupRequester, IMuteListRequester, Viewer.Core.Assets.IAnimationTransport, Viewer.Core.Assets.ISettingsTransport, Viewer.Core.Assets.ISoundTransport, Viewer.Core.Assets.ISoundProbe, Viewer.Core.Assets.IMeshTransport, Viewer.Core.Protocol.IRawTextureEntryTransport, Viewer.Core.Assets.ITextureTransport, Viewer.Core.Assets.ITextureRangeTransport,
     Viewer.Core.Assets.ITextureCapabilityProbe, Viewer.Core.Assets.ITextureRouteProbe, Viewer.Core.Assets.IMaterialTransport, IMapRequester, IMapTileTransport
     , IInboundGate, Viewer.Core.Building.ITextureUploadService, Viewer.Core.Building.IModelUploadService
 {
@@ -2083,10 +2083,17 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
 
     // ---------------- render material parameters (LibreMetaverse 3.1.6 does not read them) ----------------
 
+    /// <summary>The texture entry bytes of every full object update, as the packet carried them (the capture tool's reader).</summary>
+    public event Action<Viewer.Core.Protocol.RawTextureEntry>? RawTextureEntrySeen;
+
     internal void OnObjectUpdatePacket(object? sender, PacketReceivedEventArgs e)
     {
         if (e.Packet is not ObjectUpdatePacket p || e.Simulator is not { } sim)
             return;
+        if (RawTextureEntrySeen is { } raw)
+            foreach (var b in p.ObjectData)
+                if (b.TextureEntry is { Length: > 0 } te)
+                    raw(new Viewer.Core.Protocol.RawTextureEntry(b.FullID.Guid, b.ID, (byte[])te.Clone()));
         foreach (var b in p.ObjectData)
             if (b.PCode == (byte)PCode.Prim)
                 PbrSeen(sim, b.ID, b.ExtraParams is { Length: > 0 } x ? ExtraParams.RenderMaterials(x, 0) : null);

@@ -195,7 +195,7 @@ public sealed class MediaMessageTests
         textures.CreateFace(1).MediaFlags = true;
         textures.CreateFace(4).MediaFlags = true;
         var edit = new FaceEdit(1, new FaceSettings(Guid.NewGuid(), new Viewer.Core.World.Rgba(1, 0, 0, 1), 2, 2, 0, 0, 0, TexGen.Planar, true, 0));
-        var sent = LmvEdit.Image(UUID.Random(), UUID.Random(), 9, textures, [edit]).ObjectData[0].TextureEntry;
+        var sent = LmvEdit.Image(UUID.Random(), UUID.Random(), 9, textures, [edit])!.ObjectData[0].TextureEntry;
         var read = new Primitive.TextureEntry(sent, 0, sent.Length);
         Assert.True(read.GetFace(1).MediaFlags);
         Assert.True(read.GetFace(4).MediaFlags);

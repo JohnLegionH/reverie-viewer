@@ -109,40 +109,64 @@ internal static class LmvEdit
     };
 
     /// <summary>ObjectImage: the prim's whole texture entry (the copy the library holds, so media and material references stay) with the
-    /// edited faces set from <paramref name="faces"/>, as the official viewer sends a face edit (LLViewerObject::sendTEUpdate).</summary>
-    public static ObjectImagePacket Image(UUID agent, UUID session, uint local, Primitive.TextureEntry? current, IReadOnlyList<FaceEdit> faces)
+    /// edited faces set from <paramref name="faces"/>, as the official viewer sends a face edit (LLViewerObject::sendTEUpdate). Only a
+    /// field whose value differs from the one the prim holds is written, so a field nobody edited keeps its stored bytes; a rotation that
+    /// was edited is packed as the official viewer packs it (<see cref="TextureEntryBytes.OfficialRotationShort"/>). Null when the prim's
+    /// own texture entry is not known: the faces it holds cannot be sent back, and the default texture is never written in their place.</summary>
+    public static ObjectImagePacket? Image(UUID agent, UUID session, uint local, Primitive.TextureEntry? current, IReadOnlyList<FaceEdit> faces)
     {
-        Primitive.TextureEntry te;
-        if (current is not null)
-        {
-            var bytes = current.GetBytes();
-            te = new Primitive.TextureEntry(bytes, 0, bytes.Length);
-        }
-        else
-            te = new Primitive.TextureEntry(new UUID(FaceRules.DefaultTexture));
+        if (current is null)
+            return null;
+        // The library writes a rotation back as the nearest signed turn (270 degrees comes out as -90), so the shorts the region sent,
+        // which its getters hold until GetBytes runs, are read first and written over the result: an unedited rotation keeps the stored short.
+        var rotations = new Dictionary<int, short>();
+        for (int i = 0; i < Primitive.TextureEntry.MAX_FACES; i++)
+            if (current.FaceTextures[i] is { } held)
+                rotations[i] = TextureEntryBytes.StoredRotationShort(held.Rotation);
+        short defaultRotation = TextureEntryBytes.StoredRotationShort(current.DefaultTexture!.Rotation);
+        var bytes = current.GetBytes();
+        var te = new Primitive.TextureEntry(bytes, 0, bytes.Length);
         foreach (var e in faces)
         {
             if (e.Face < 0 || e.Face >= Primitive.TextureEntry.MAX_FACES)
                 continue;
-            var f = te.CreateFace((uint)e.Face);
+            var stored = te.FaceTextures[e.Face] ?? te.DefaultTexture!;
             var s = e.Settings;
-            f.TextureID = new UUID(s.TextureId);
-            f.RGBA = new Color4(s.Colour.R, s.Colour.G, s.Colour.B, s.Colour.A);
-            f.RepeatU = s.RepeatU;
-            f.RepeatV = s.RepeatV;
-            f.OffsetU = s.OffsetU;
-            f.OffsetV = s.OffsetV;
-            f.Rotation = s.Rotation;
-            f.TexMapType = s.TexGen == TexGen.Planar ? MappingType.Planar : MappingType.Default;
-            f.Fullbright = s.Fullbright;
-            f.Glow = s.Glow;
+            var f = te.CreateFace((uint)e.Face);
+            if (s.TextureId != stored.TextureID.Guid)
+                f.TextureID = new UUID(s.TextureId);
+            if (!SameByte(s.Colour.R, stored.RGBA.R) || !SameByte(s.Colour.G, stored.RGBA.G) || !SameByte(s.Colour.B, stored.RGBA.B) || !SameByte(s.Colour.A, stored.RGBA.A))
+                f.RGBA = new Color4(s.Colour.R, s.Colour.G, s.Colour.B, s.Colour.A);
+            if (s.RepeatU != stored.RepeatU)
+                f.RepeatU = s.RepeatU;
+            if (s.RepeatV != stored.RepeatV)
+                f.RepeatV = s.RepeatV;
+            if (s.OffsetU != stored.OffsetU)
+                f.OffsetU = s.OffsetU;
+            if (s.OffsetV != stored.OffsetV)
+                f.OffsetV = s.OffsetV;
+            short storedShort = rotations.TryGetValue(e.Face, out var own) ? own : defaultRotation;
+            if (TextureEntryBytes.StoredRotationShort(s.Rotation) != storedShort)   // the getter's float may come back as the unsigned short, hence the short is compared, not the float
+                rotations[e.Face] = TextureEntryBytes.OfficialRotationShort(s.Rotation);
+            else
+                rotations[e.Face] = storedShort;
+            var mapping = s.TexGen == TexGen.Planar ? MappingType.Planar : MappingType.Default;
+            if (mapping != stored.TexMapType)
+                f.TexMapType = mapping;
+            if (s.Fullbright != stored.Fullbright)
+                f.Fullbright = s.Fullbright;
+            if (!SameByte(s.Glow, stored.Glow))
+                f.Glow = s.Glow;
         }
         return new ObjectImagePacket
         {
             AgentData = { AgentID = agent, SessionID = session },
-            ObjectData = [new ObjectImagePacket.ObjectDataBlock { ObjectLocalID = local, MediaURL = [], TextureEntry = te.GetBytes() }],
+            ObjectData = [new ObjectImagePacket.ObjectDataBlock { ObjectLocalID = local, MediaURL = [], TextureEntry = TextureEntryBytes.WithRotations(te.GetBytes(), rotations, defaultRotation) }],
         };
     }
+
+    /// <summary>Whether two 0..1 values are the same one-byte value on the wire (colour and glow are sent as a byte each).</summary>
+    private static bool SameByte(float a, float b) => MathF.Abs(a - b) < 0.5f / 255f;
 
     /// <summary>The ModifyMaterialParams body: one entry per face, the material asset (empty takes it off) and an override when given.</summary>
     public static OSDArray MaterialParams(UUID objectId, IReadOnlyList<int> faces, UUID material, string? overrideJson)

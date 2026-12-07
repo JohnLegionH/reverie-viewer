@@ -28,9 +28,10 @@ public static class AvatarFaceSurfaces
 
     /// <summary>The head and eyelash surfaces (the parts of <paramref name="types"/>) with these weights, encoded as the whole body's morph would encode them;
     /// null when the body has no part of those types.</summary>
-    public static FaceSurfaces? Prepare(AvatarBody body, ShapeDefinition def, AvatarShape shape, IReadOnlyDictionary<string, float>? named, bool shapeless, IReadOnlySet<string> types)
+    public static FaceSurfaces? Prepare(AvatarBody body, ShapeDefinition def, AvatarShape shape, IReadOnlyDictionary<string, float>? named, bool shapeless, IReadOnlySet<string> types,
+        IReadOnlyDictionary<string, MorphMask>? masks = null)
     {
-        var parts = BodyMorph.ComputeParts(body, def, shape, named, shapeless, types);
+        var parts = BodyMorph.ComputeParts(body, def, shape, named, shapeless, types, masks);
         if (parts is null) return null;
         var at = new List<int>();
         var surfaces = new List<PreparedSkinnedSurface>();

@@ -34,6 +34,7 @@ public sealed class EditTextureTab
     private readonly OptionButton _mapping;
     private readonly Button _paste;
     private FacePickerWindows? _pickers;
+    private readonly Label _refusal;
     private bool _filling;
 
     public EditTextureTab(StringTable strings, Func<EditController?> edit, Func<InventoryModel?> inventory, VBoxContainer page, Control owner)
@@ -82,13 +83,17 @@ public sealed class EditTextureTab
         _mapping.AddItem(strings.Get("edit.tex.mapping.planar"), (int)TexGen.Planar);
         _mapping.ItemSelected += i => { if (!_filling) _edit()?.EditFaces(new FaceChange(TexGen: (TexGen)_mapping.GetItemId((int)i))); };
         page.AddChild(Line("mapping", "edit.tex.mapping", _mapping));
-        _scaleU = Spin(page, "scale_u", "edit.tex.scale_u", -100, 100, 0.01, v => new FaceChange(RepeatU: (float)v));
-        _scaleV = Spin(page, "scale_v", "edit.tex.scale_v", -100, 100, 0.01, v => new FaceChange(RepeatV: (float)v));
-        _perMetre = Spin(page, "per_metre", "edit.tex.per_metre", 0, 100, 0.01, null);
+        _scaleU = Spin(page, "scale_u", "edit.tex.scale_u", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatU: (float)v), TexturePanelSpecs.RepeatArrowStep);
+        _scaleV = Spin(page, "scale_v", "edit.tex.scale_v", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatV: (float)v), TexturePanelSpecs.RepeatArrowStep);
+        _perMetre = Spin(page, "per_metre", "edit.tex.per_metre", 0, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), null, TexturePanelSpecs.RepeatArrowStep);
         _perMetre.ValueChanged += v => { if (!_filling) _edit()?.SetRepeatsPerMetre((float)v); };
-        _rotation = Spin(page, "texture_rotation", "edit.tex.rotation", -360, 360, 0.1, v => new FaceChange(RotationDegrees: (float)v));
-        _offsetU = Spin(page, "offset_u", "edit.tex.offset_u", -1, 1, 0.001, v => new FaceChange(OffsetU: (float)v));
-        _offsetV = Spin(page, "offset_v", "edit.tex.offset_v", -1, 1, 0.001, v => new FaceChange(OffsetV: (float)v));
+        _rotation = Spin(page, "texture_rotation", "edit.tex.rotation", -360, 360, TexturePanelSpecs.StepFor(TexturePanelSpecs.RotationDecimals), v => new FaceChange(RotationDegrees: (float)v), TexturePanelSpecs.RotationArrowStep);
+        _offsetU = Spin(page, "offset_u", "edit.tex.offset_u", -1, 1, TexturePanelSpecs.StepFor(TexturePanelSpecs.OffsetDecimals), v => new FaceChange(OffsetU: (float)v), TexturePanelSpecs.OffsetArrowStep);
+        _offsetV = Spin(page, "offset_v", "edit.tex.offset_v", -1, 1, TexturePanelSpecs.StepFor(TexturePanelSpecs.OffsetDecimals), v => new FaceChange(OffsetV: (float)v), TexturePanelSpecs.OffsetArrowStep);
+        // says why a face edit was not sent (the prim's own texture data is not held), until the next edit goes through
+        _refusal = new Label { Name = "faces_refusal", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        _refusal.AccessibilityName = strings.Get("edit.tex.faces_unknown");
+        page.AddChild(_refusal);
 
         var alignRow = new HBoxContainer { Name = "align_row" };
         alignRow.AddChild(new Label { Text = strings.Get("edit.tex.align_label") });
@@ -132,13 +137,17 @@ public sealed class EditTextureTab
         return b;
     }
 
-    private SpinBox Spin(Container page, string name, string key, double min, double max, double step, Func<double, FaceChange>? change)
+    /// <summary>A number box. <paramref name="step"/> is the finest value it holds and shows (the box rounds a value to it, so it is the last
+    /// shown decimal); <paramref name="arrowStep"/>, when given, is how far an arrow or the wheel moves it.</summary>
+    private SpinBox Spin(Container page, string name, string key, double min, double max, double step, Func<double, FaceChange>? change, double? arrowStep = null)
     {
         var s = new SpinBox
         {
             Name = name, MinValue = min, MaxValue = max, Step = step, AllowGreater = false, AllowLesser = false,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AccessibilityName = _s.Get(key),
         };
+        if (arrowStep is { } arrow)
+            s.CustomArrowStep = arrow;
         if (change is not null)
             s.ValueChanged += v => { if (!_filling) _edit()?.EditFaces(change(v)); };
         page.AddChild(Line(name, key, s));
@@ -209,6 +218,8 @@ public sealed class EditTextureTab
     public void Refresh()
     {
         var e = _edit();
+        _refusal.Text = e?.FaceRefusal is { } why && _s.Has(why) ? _s.Get(why) : string.Empty;
+        _refusal.Visible = _refusal.Text.Length > 0;
         _filling = true;
         try
         {
@@ -276,6 +287,21 @@ public sealed class EditTextureTab
         label.Text = BuildNames.Texture(asset, named ? full : null, _s);
         label.TooltipText = named ? string.Empty : asset.ToString();
         return full;
+    }
+
+    /// <summary>The automation's way to set a field by its control name: the field's value is set as a typed entry sets it, so its own
+    /// change handler runs and the edit goes to the selected faces as any panel edit does. False for a name the tab has no number field for.</summary>
+    public bool SetField(string name, double value)
+    {
+        var field = name switch
+        {
+            "transparency" => _transparency, "glow" => _glow, "scale_u" => _scaleU, "scale_v" => _scaleV, "per_metre" => _perMetre,
+            "texture_rotation" => _rotation, "offset_u" => _offsetU, "offset_v" => _offsetV, _ => null,
+        };
+        if (field is null)
+            return false;
+        field.Value = value;
+        return true;
     }
 
     /// <summary>The tab's texts for the automation: the shown face's values as the fields show them.</summary>

@@ -83,11 +83,12 @@ public sealed class AvatarBody
         ("eyelashMesh", "head", null), ("eyeBallLeftMesh", "eyes", "mEyeLeft"), ("eyeBallRightMesh", "eyes", "mEyeRight"),
     ];
 
-    private AvatarBody(CharacterSkeleton skeleton, IReadOnlyList<BodyPart> parts, int[] palette)
+    private AvatarBody(CharacterSkeleton skeleton, IReadOnlyList<BodyPart> parts, int[] palette, bool[] unscaled)
     {
         Skeleton = skeleton;
         Parts = parts;
         Palette = palette;
+        PaletteUnscaled = unscaled;
         var inverse = new Matrix4x4[palette.Length];
         for (int i = 0; i < palette.Length; i++)
             Matrix4x4.Invert(palette[i] == SkinBinding.Root ? Matrix4x4.Identity : skeleton.DefaultWorld[palette[i]], out inverse[i]);
@@ -105,6 +106,12 @@ public sealed class AvatarBody
 
     /// <summary>The skinning joints every part binds to, as skeleton indices (<see cref="SkinBinding.Root"/> first when used).</summary>
     public int[] Palette { get; }
+
+    /// <summary>Per palette entry, whether it is a rigid part's entry: the joint's world position and rotation without the joint's own scale. The
+    /// official viewer draws the system eyeball as a joint mesh whose world matrix carries only its own scale of 1 (xform.cpp:69-93,
+    /// llviewerjointmesh.cpp:300), while a rigged mesh on the same joint takes the joint's scale (llskinningutil.cpp:152). A joint that
+    /// serves both appears twice in <see cref="Palette"/>, once for each.</summary>
+    public IReadOnlyList<bool> PaletteUnscaled { get; }
 
     /// <summary>Per palette entry, the inverse of its joint's default transform.</summary>
     public IReadOnlyList<Matrix4x4> InverseBind { get; }
@@ -180,11 +187,14 @@ public sealed class AvatarBody
     public static AvatarBody Build(CharacterSkeleton skeleton, IReadOnlyList<(string Type, string Bake, string? RigidJoint, LlmMesh Mesh)> meshes)
     {
         var palette = new List<int>();
-        int Slot(int joint)
+        var unscaled = new List<bool>();
+        int Slot(int joint, bool rigid = false)
         {
-            int i = palette.IndexOf(joint);
-            if (i < 0) { palette.Add(joint); i = palette.Count - 1; }
-            return i;
+            for (int i = 0; i < palette.Count; i++)
+                if (palette[i] == joint && unscaled[i] == rigid) return i;
+            palette.Add(joint);
+            unscaled.Add(rigid);
+            return palette.Count - 1;
         }
         var parts = new List<BodyPart>();
         foreach (var (type, bake, rigid, mesh) in meshes)
@@ -203,7 +213,7 @@ public sealed class AvatarBody
                 var m = skeleton.DefaultWorld[j];
                 pos = pos.Select(p => Vector3.Transform(p, m)).ToArray();
                 nrm = nrm.Select(v => Vector3.Normalize(Vector3.TransformNormal(v, m))).ToArray();
-                int s = Slot(j);
+                int s = Slot(j, rigid: true);   // the joint's world without its own scale, as the official viewer draws the eyeball
                 Array.Fill(a, s);
                 Array.Fill(b, s);
             }
@@ -215,6 +225,6 @@ public sealed class AvatarBody
             }
             parts.Add(new BodyPart(type, bake, mesh, pos, nrm, a, b, w, rigid is null ? null : skeleton.DefaultWorld[skeleton.IndexOf(rigid)]));
         }
-        return new AvatarBody(skeleton, parts, palette.ToArray());
+        return new AvatarBody(skeleton, parts, palette.ToArray(), unscaled.ToArray());
     }
 }

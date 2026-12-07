@@ -138,6 +138,10 @@ $policyLoaded = $false
 if ($ArgLine -match '--test-render|--s1-' -or $PlaceWindow -or $exportedBuild) {
     try { Add-Type -Path (Join-Path $PSScriptRoot "TestWindowPlacement.cs"); $policyLoaded = $true } catch { Write-Output "GODOT: placement/crash-watch policy not loaded ($($_.Exception.Message))" }
 }
+# Which processes this run may act on (move, restyle, dump): only those recorded in the launch record when they were started
+# (tools\OwnedProcesses.cs). Without it this script touches no window at all.
+$ownedLoaded = $false
+try { if (-not ("NvTools.OwnedProcesses" -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot "OwnedProcesses.cs") }; $ownedLoaded = $true } catch { Write-Output "GODOT: launch record not available ($($_.Exception.Message)); no window will be moved" }
 if ($policyLoaded -and $ArgLine -notmatch '--headless') {
     try {
         Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class NvDpi { [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; } [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); }'
@@ -291,6 +295,15 @@ if ($LocalAppDataDir) { New-Item -ItemType Directory -Force -Path $LocalAppDataD
 # one), never to the user's log folder, where it would roll away the log of a session someone is using. A run given its own LOCALAPPDATA
 # sandbox already has a log folder of its own there, which is also what keeps two viewers started together from rolling each other's log.
 if (-not $env:NV_LOG_DIR -and -not $LocalAppDataDir) { $psi.EnvironmentVariables["NV_LOG_DIR"] = Join-Path $DiagDir "viewer-logs" }
+# The launch record: this run's file unless the caller (tools\live-driver.ps1) gave one; every process of the launch inherits the name,
+# and crash-watch adds each process it sees created. Only processes recorded there, still alive with the recorded creation time, are acted on.
+$launchRecord = $env:NV_LAUNCH_RECORD
+if (-not $launchRecord) {
+    $recordDir = if ($DiagDir) { $DiagDir } else { $env:TEMP }
+    New-Item -ItemType Directory -Force -Path $recordDir | Out-Null
+    $launchRecord = Join-Path $recordDir ("launch-record-{0}.tsv" -f [guid]::NewGuid().ToString("N").Substring(0, 12))
+}
+$psi.EnvironmentVariables["NV_LAUNCH_RECORD"] = $launchRecord
 $psi.EnvironmentVariables["MSBUILDDISABLENODEREUSE"] = "1"
 $psi.EnvironmentVariables["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1"
 $psi.EnvironmentVariables["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
@@ -327,6 +340,23 @@ $pump = New-Object GodotOutputPump
 if ($LogFile -and $measuring) { $pump.StreamTo($LogFile, 4MB) }
 $p = [System.Diagnostics.Process]::Start($psi)
 $pump.Attach($p)
+# recorded at once, from this script's own handle to the process, so the record names this process and no later one with its id
+if ($ownedLoaded -and -not [NvTools.OwnedProcesses]::Append($launchRecord, $p.Id, [NvTools.OwnedProcesses]::CreationOfHandle($p.Handle), "godot.ps1")) {
+    Write-Output "GODOT: could not write the launch record $launchRecord; no window will be moved"
+}
+# The ids of the processes of this launch: first the processes of this script's own job (job-guard.ps1; every process started after this
+# script joined it is a member, and the kernel confirms each one) are added to the record, then the record's entries still alive with
+# their recorded creation time are returned. A process outside both is never returned.
+function Get-OwnedIds {
+    if (-not $ownedLoaded) { return [int[]]@() }
+    try {
+        if ("NvJobGuard" -as [type]) {
+            $members = [NvJobGuard]::Others()
+            if ($members) { [void][NvTools.OwnedProcesses]::RecordJobMembers($launchRecord, [NvJobGuard]::Job, [int[]]$members, "godot.ps1 job") }
+        }
+        return [int[]]@([NvTools.OwnedProcesses]::Owned($launchRecord))
+    } catch { return [int[]]@() }
+}
 
 function Save-Tree([string]$reason) {
     $all = @(Get-CimInstance Win32_Process)
@@ -382,13 +412,10 @@ function Save-Dump {
     if (-not $tool -or -not (Test-Path -LiteralPath $tool)) { $lines.Add("GODOT: no dump: dotnet-dump not found"); return $lines }
     $all = @(Get-CimInstance Win32_Process)
     $base = [System.IO.Path]::GetFileNameWithoutExtension($Exe) -replace '([._])console$', ''
-    $tree = New-Object System.Collections.Generic.List[object]
-    $queue = New-Object System.Collections.Generic.Queue[int]
-    $queue.Enqueue($p.Id)
-    while ($queue.Count -gt 0) {
-        $id = $queue.Dequeue()
-        foreach ($c in $all | Where-Object { [int]$_.ParentProcessId -eq $id }) { $tree.Add($c); $queue.Enqueue([int]$c.ProcessId) }
-    }
+    # only processes of this launch (the launch record, tools\OwnedProcesses.cs), never a walk down parent ids, which can reach
+    # programs a person started long before under a parent id that this run's process now has
+    $ownedIds = @(Get-OwnedIds)
+    $tree = @($all | Where-Object { $ownedIds -contains [int]$_.ProcessId })
     $targets = @($tree | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) -eq $base })
     if ($targets.Count -eq 0) { $targets = @($all | Where-Object ProcessId -eq $p.Id) }
     if ($targets.Count -eq 0) { $lines.Add("GODOT: no dump: the process is gone"); return $lines }
@@ -404,9 +431,10 @@ function Save-Dump {
         $dpsi.RedirectStandardError = $true
         $d0 = Get-Date
         $dp = [System.Diagnostics.Process]::Start($dpsi)
+        [void](Add-OwnedProcess $dp (Join-Path $DiagDir ("launch-record-dump-{0}.tsv" -f [guid]::NewGuid().ToString("N").Substring(0, 12))))
         $dout = $dp.StandardOutput.ReadToEndAsync(); $derr = $dp.StandardError.ReadToEndAsync()
         if (-not $dp.WaitForExit($DumpTimeoutSeconds * 1000)) {
-            Stop-OwnedTree $dp.Id | Out-Null
+            Stop-OwnedTree $dp.Id | Out-Null   # recorded when it was started, below
             $lines.Add("GODOT: no dump of $($t.Name) pid=$($t.ProcessId): dotnet-dump did not finish in $DumpTimeoutSeconds s (stopped)")
             continue
         }
@@ -444,27 +472,6 @@ public static class NvZOrder
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr h, int index, int value);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct ProcEntry { public uint Size, Usage, Pid; public IntPtr Heap; public uint Module, Threads, Parent; public int Base; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Exe; }
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr snap, ref ProcEntry e);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr snap, ref ProcEntry e);
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
-    /// <summary>The process and every process below it, from one process snapshot (a few milliseconds, so the window can be looked for often).</summary>
-    public static int[] Tree(int root)
-    {
-        var parent = new Dictionary<uint, uint>();
-        IntPtr snap = CreateToolhelp32Snapshot(2, 0);   // TH32CS_SNAPPROCESS
-        if (snap == (IntPtr)(-1)) return new[] { root };
-        try
-        {
-            var e = new ProcEntry(); e.Size = (uint)Marshal.SizeOf(typeof(ProcEntry));
-            if (Process32FirstW(snap, ref e)) do { parent[e.Pid] = e.Parent; } while (Process32NextW(snap, ref e));
-        }
-        finally { CloseHandle(snap); }
-        var ids = new List<int> { root };
-        for (int i = 0; i < ids.Count; i++) foreach (var kv in parent) if (kv.Value == (uint)ids[i] && kv.Key != (uint)ids[i] && !ids.Contains((int)kv.Key)) ids.Add((int)kv.Key);
-        return ids.ToArray();
-    }
     private const uint SwpNoSize = 1, SwpNoMove = 2, SwpNoActivate = 0x10, SwpNoOwnerZOrder = 0x200;
     private const int GwlExStyle = -20, WsExNoActivate = 0x08000000;
     /// <summary>Brings a minimised window back off every monitor (NvTools.OffScreenRestore, tools\TestWindowPlacement.cs).</summary>
@@ -540,7 +547,10 @@ function Get-OverdueServedCase {
     } catch { }
     return $null
 }
+$lastRecordUpdate = [DateTime]::MinValue
 while (-not $p.HasExited) {
+    # the launch record follows the run: each new process of this script's job is added within a second of starting
+    if (((Get-Date) - $lastRecordUpdate).TotalMilliseconds -ge 1000) { $lastRecordUpdate = Get-Date; [void](Get-OwnedIds) }
     $overdueCase = Get-OverdueServedCase
     if ($notDrawingFile -and -not $notDrawingHandled -and (Test-Path -LiteralPath $notDrawingFile)) {
         $notDrawingHandled = $true
@@ -552,14 +562,16 @@ while (-not $p.HasExited) {
         $limitText = if ($overdueCase) { $overdueCase } else { "timeout after $TimeoutSeconds s" }
         Save-Tree "$limitText, before kill"
         $dumpLines = if ($ExpectTimeout) { @("GODOT: no dump: the run was expected to end by timeout") } else { @(Save-Dump) }
-        Stop-OwnedTree $p.Id | Out-Null
+        [void](Get-OwnedIds)   # the record is brought up to date, then only what it names is stopped
+        Stop-OwnedTree $p.Id $launchRecord | Out-Null
         $p.WaitForExit(10000) | Out-Null
         Start-Sleep -Milliseconds 500
         $text = $pump.Text + (($dumpLines | ForEach-Object { "$_`n" }) -join '')
         if ($pump.Streaming) { $pump.Append((($dumpLines | ForEach-Object { "$_`n" }) -join '')); $pump.CloseFile() }
         elseif ($LogFile) { Set-Content -LiteralPath $LogFile -Value $text -Encoding utf8 }
         Write-Output $text
-        Write-Output "GODOT: killed after $(if ($overdueCase) { $overdueCase } else { "$TimeoutSeconds s" }) (pid $($p.Id)) args: $ArgLine"
+        $after = if ($overdueCase) { $overdueCase } else { "$TimeoutSeconds s" }
+        Write-Output $(if ($p.HasExited) { "GODOT: killed after $after (pid $($p.Id)) args: $ArgLine" } else { "GODOT: NOT killed after $after (pid $($p.Id) still runs: no launch record verifies it) args: $ArgLine" })
         Write-RunExit 124 @()
         exit 124
     }
@@ -569,28 +581,24 @@ while (-not $p.HasExited) {
     }
     # A placed test window is a new top-level window, which Windows puts above everything else when it opens. As soon as the
     # run's process has a window, it is sent to the bottom of the stacking order without being activated (the no-focus setting
-    # keeps it from taking focus). Only windows of this run's own process tree are touched. An off-screen window is also moved
+    # keeps it from taking focus). Only windows of processes this launch recorded as it started them (the launch record, tools\OwnedProcesses.cs) are touched, never one found through parent ids, names or titles. An off-screen window is also moved
     # off every monitor (the engine keeps a new window partly on one whatever position it was given), and checked again every
     # 2 s until the run ends. A corner window is kept at the bottom by the viewer (host\Viewer.Godot\TestWindow.cs), so for it
     # this polls only until the window has been found once, and for at most a minute.
     if ($windowPlaced -and -not $windowBottomed -and (((Get-Date) - $started).TotalSeconds -lt 60 -or $windowSeenOff) -and ((Get-Date) - $lastWindowPoll).TotalMilliseconds -ge $(if ($windowSeenOff -and ((Get-Date) - $windowSeenAt).TotalSeconds -ge 15) { 2000 } else { 40 })) {
         $lastWindowPoll = Get-Date
         try {
-            $ids = New-Object System.Collections.Generic.List[int]
-            $ids.Add($p.Id)
-            if ($kind -eq [NvTools.TestWindowKind]::Corner) {
-                $procs = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId)
-                for ($i = 0; $i -lt $ids.Count; $i++) { foreach ($c in $procs) { if ([int]$c.ParentProcessId -eq $ids[$i]) { $ids.Add([int]$c.ProcessId) } } }
-            }
+            # the processes this launch recorded when it started them, alive now with the recorded creation time; nothing else
+            $ids = [int[]]@(Get-OwnedIds)
             if ($kind -eq [NvTools.TestWindowKind]::OffScreen) {
                 # opened minimised: brought back off every monitor the first time it is seen (later a check may minimise it on purpose),
                 # then kept off every monitor, checked again every 2 s for the whole run in case the program moves it back (every 40 ms
                 # for the first 15 s after it appears: the engine places its window again once while it starts)
-                if ([NvZOrder]::PlaceOff([NvZOrder]::Tree($p.Id), $offX, $offY, -not $windowSeenOff) -gt 0 -and -not $windowSeenOff) { $windowSeenOff = $true; $windowSeenAt = Get-Date }
+                if ([NvZOrder]::PlaceOff($ids, $offX, $offY, -not $windowSeenOff) -gt 0 -and -not $windowSeenOff) { $windowSeenOff = $true; $windowSeenAt = Get-Date }
             } elseif ($kind -eq [NvTools.TestWindowKind]::Quiet) {
                 # a quiet normal start stays minimised; it is only kept from being made the active window or put on a monitor
-                [void][NvZOrder]::PlaceOff([NvZOrder]::Tree($p.Id), $offX, $offY, $false)
-            } elseif ([NvZOrder]::SendToBottom($ids.ToArray()) -gt 0) { $windowBottomed = $true }
+                [void][NvZOrder]::PlaceOff($ids, $offX, $offY, $false)
+            } elseif ([NvZOrder]::SendToBottom($ids) -gt 0) { $windowBottomed = $true }
         } catch { $windowBottomed = $true; Write-Output "GODOT: could not send the test window to the bottom ($($_.Exception.Message))" }
     }
     Start-Sleep -Milliseconds $(if ($windowPlaced -and -not $windowBottomed -and -not ($windowSeenOff -and ((Get-Date) - $windowSeenAt).TotalSeconds -ge 15)) { 20 } else { 500 })

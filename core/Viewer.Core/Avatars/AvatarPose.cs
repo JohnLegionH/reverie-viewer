@@ -20,7 +20,7 @@ public sealed class AvatarPose
     private readonly int[] _parentSlot;      // per needed joint, its parent's slot in _joints (-1: the root)
     private readonly JointTrack?[] _tracks;  // per needed joint, the clip's track
     private readonly int[] _paletteSlot;     // per palette entry, its slot in _joints (-1: the root)
-    private readonly Matrix4x4[] _world;
+    private readonly Matrix4x4[] _world, _rigidWorld;   // per joint: its world matrix, and the same without the joint's own scale (the shaped path)
     private readonly Vector3[] _wpos, _scale;   // the shaped path's per joint: world position and own scale
     private readonly Matrix4x4[] _wrot;         // and world rotation
     private readonly AnimationClip? _clip;
@@ -42,6 +42,7 @@ public sealed class AvatarPose
         _tracks = _joints.Select(j => byName is not null && byName.TryGetValue(j, out var t) ? t : null).ToArray();
         _paletteSlot = body.Palette.Select(p => p == SkinBinding.Root ? -1 : slot[p]).ToArray();
         _world = new Matrix4x4[_joints.Length];
+        _rigidWorld = new Matrix4x4[_joints.Length];
         _wpos = new Vector3[_joints.Length];
         _wrot = new Matrix4x4[_joints.Length];
         _scale = new Vector3[_joints.Length];
@@ -100,12 +101,16 @@ public sealed class AvatarPose
             var w = Matrix4x4.CreateScale(scale) * wrot;
             w.Translation = wpos;
             _world[i] = w;
+            var rigid = wrot;   // the same joint without its own scale: what a rigid part (the system eyeball) rides on
+            rigid.Translation = wpos;
+            _rigidWorld[i] = rigid;
         }
         var inv = _body.InverseBind;
+        var unscaled = _body.PaletteUnscaled;
         for (int i = 0; i < _paletteSlot.Length; i++)
         {
             int s = _paletteSlot[i];
-            skin[i] = s < 0 ? inv[i] * _rootAtHip : inv[i] * _world[s];
+            skin[i] = s < 0 ? inv[i] * _rootAtHip : inv[i] * (unscaled[i] ? _rigidWorld[s] : _world[s]);
         }
     }
 

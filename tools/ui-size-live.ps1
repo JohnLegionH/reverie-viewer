@@ -52,7 +52,8 @@ public class UiSizeWin { [StructLayout(LayoutKind.Sequential)] public struct R {
 [void][UiSizeWin]::SetProcessDPIAware()
 
 function Set-ViewerWindow {
-    $p = Wait-LiveUntil { Get-Process -Name "Reverie.console", "Reverie" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1 } 30
+    # the viewer this script started (live-driver's launch record), never a process found by name: a person's own viewer has the same name
+    $p = Wait-LiveUntil { Get-LiveTree | Where-Object { $_.Refresh(); $_.MainWindowHandle -ne 0 } | Select-Object -First 1 } 30
     if (-not $p) { return "no viewer window" }
     $h = $p.MainWindowHandle
     [void][UiSizeWin]::ShowWindow($h, 9)   # restore: a maximized window cannot be given a size

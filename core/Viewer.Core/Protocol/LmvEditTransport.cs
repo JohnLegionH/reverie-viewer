@@ -67,7 +67,7 @@ internal sealed partial class LmvTransport
             _ => null,
         };
         if (packet is null)
-            return CommandDispatch.NotSent("unknown_edit");
+            return CommandDispatch.NotSent(edit is SetObjectFacesIntent ? "faces_unknown" : "unknown_edit");   // faces: the prim's own texture data is not held, nothing is sent
         if (edit is SetObjectFacesIntent faces)
             _log.Info("edit.faces-sent", CoreLog.F("faces", faces.Faces.Count), CoreLog.F("known", sim.ObjectsPrimitives.ContainsKey(faces.LocalId)));
         _client.Network.SendPacket(packet, sim);

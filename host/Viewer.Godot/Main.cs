@@ -596,6 +596,9 @@ public partial class Main : Node
         var e = new Vector3(eye.X, eye.Z, -eye.Y);
         var t = new Vector3(target.X, target.Z, -target.Y);
         if (!e.IsEqualApprox(t)) _camera.LookAtFromPosition(e, t, Vector3.Up);
+        // the follow camera's near plane is the official 0.1 m; the region overview (applied on the first frame in a region) sets 1 m, which
+        // would cut away the near side of an avatar the camera is close to. The overview keeps its 1 m only while it is the view.
+        _camera.Near = CameraDefaults.NearMetres;
         _following = true;
     }
 

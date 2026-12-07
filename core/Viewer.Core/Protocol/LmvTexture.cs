@@ -138,6 +138,8 @@ public static class LmvTexture
                 return new(null, level > 0 ? "reduced decode: unexpected components" : "decode: unexpected components");
             int n = w * h;
             var planes = Enumerable.Range(0, Math.Min(nc, 4)).Select(c => img.GetComponentBytes(c)).ToArray();
+            // a fifth component is a bake's morph mask (LLVOAvatar::onBakedTextureMasksLoaded reads it as the bake's auxiliary image, llvoavatar.cpp:11323-11384): copied out, since the image is disposed below
+            byte[]? mask = nc >= 5 ? (byte[])img.GetComponentBytes(4).Clone() : null;
             var rgba = pool?.Rent(n * 4) ?? new byte[n * 4];   // every byte is written below
             bool color = nc >= 3, alpha = nc >= 4;
             for (int i = 0; i < n; i++)
@@ -149,7 +151,7 @@ public static class LmvTexture
                 rgba[i * 4 + 3] = alpha ? planes[3][i] : (byte)255;
             }
             var alphaClass = DecodedTexture.Classify(rgba);
-            return new(new DecodedTexture(w, h, rgba, alphaClass, header.Components) { Pool = pool, IsAlphaMask = DecodedTexture.AnalyzeMask(alphaClass, rgba, w, h) }, null);
+            return new(new DecodedTexture(w, h, rgba, alphaClass, header.Components) { Pool = pool, IsAlphaMask = DecodedTexture.AnalyzeMask(alphaClass, rgba, w, h), Mask = mask }, null);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

@@ -44,6 +44,9 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         public string? WalkWhy;                      // why a walk motion has no foot table
         public readonly Dictionary<string, (Guid Id, Texture2D? Texture, bool Done)> Bakes = new();
         public readonly Dictionary<string, BakeLevel> Levels = new();   // the discard level each slot's texture is at, and what is known of its picture
+        public readonly Dictionary<string, MorphMask> Masks = new();     // the morph mask of each body bake slot decoded so far (the fifth component of the bake); a masked morph is off until its slot has one
+        public readonly Dictionary<string, int> MaskLevels = new();      // the discard level of the mask in use per slot (MorphMaskPolicy)
+        public bool MasksChanged;                      // a mask was replaced since the body was last made
         public bool WornChecked;
         public int ShapeVersion = -1;                  // the entry's ShapeVersion last given to the layer
         public Task<PreparedSkinnedSurface[]?>? Morph;   // the avatar's morphed body surfaces being made off the main thread (null: none pending)
@@ -714,6 +717,22 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         return false;
     }
 
+    /// <summary>Where a joint of the body drawn for <paramref name="agent"/> is now (region metres); false when no body is shown or the skeleton has no such joint. A development aid.</summary>
+    internal bool TryDrawnJoint(Guid agent, string joint, out System.Numerics.Vector3 position)
+    {
+        position = default;
+        if (_layer is null) return false;
+        int node = _layer.Rig.Find(joint);
+        if (node < 0) return false;
+        foreach (var (_, row) in DrawnInstances(agent))
+        {
+            if (!_layer.TryNodeWorld(row, node, out var world)) return false;
+            position = world.Translation;
+            return true;
+        }
+        return false;
+    }
+
     private static readonly string[] LimbVolumes = ["L_HAND", "R_HAND", "L_FOOT", "R_FOOT", "L_LOWER_LEG", "R_LOWER_LEG"];
 
     /// <summary>Where the origins of the hand, foot and lower-leg collision volumes of a body of <paramref name="agent"/> shown now are drawn (region metres), by volume
@@ -997,11 +1016,12 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         // the body's own shape (its morph targets) is worked out off the main thread
         var s = shape ?? AvatarShape.Neutral(_layer!.Rig);
         bool shapeless = shape is null;
+        var masks = d.Masks.Count > 0 ? new Dictionary<string, MorphMask>(d.Masks) : null;   // a copy: the masks change on the main thread; none yet: the masked morphs stay off
         d.Morph = Task.Run(() =>
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var alloc = Viewer.Core.Diagnostics.AllocationMeter.Shared.Begin(Viewer.Core.Diagnostics.AllocKind.MorphPrepare);   // (measurement only)
-            var made = AvatarLayer.PrepareMorphed(loaded.Body, def, s, pose, shapeless, face);
+            var made = AvatarLayer.PrepareMorphed(loaded.Body, def, s, pose, shapeless, face, masks);
             alloc.End();
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             lock (_morphLock) { _morphPrepareMsLast = ms; _morphPrepareMsMax = Math.Max(_morphPrepareMsMax, ms); }
@@ -1057,7 +1077,8 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         var shape = d.BodyShape ?? AvatarShape.Neutral(_layer.Rig);
         bool shapeless = d.BodyShape is null;
         d.FaceGeneration = d.BodyGeneration;
-        d.Face = Task.Run(() => AvatarFaceSurfaces.Prepare(loaded.Body, def, shape, named, shapeless, types));
+        var masks = d.Masks.Count > 0 ? new Dictionary<string, MorphMask>(d.Masks) : null;
+        d.Face = Task.Run(() => AvatarFaceSurfaces.Prepare(loaded.Body, def, shape, named, shapeless, types, masks));
     }
 
     /// <summary>Takes a finished morphed body into the layer, at most <see cref="MorphHandOversPerFrame"/> a frame; a failed one leaves the avatar on the shared body.</summary>
@@ -1168,7 +1189,11 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
             var keep = new Dictionary<string, (Guid, Texture2D?, bool)>();
             foreach (var slot in Slots)
                 if (e.Bakes.TryGetValue(slot, out var id))
-                    keep[slot] = d.Bakes.TryGetValue(slot, out var had) && had.Id == id && !d.SkippedForWorn.Contains(slot) ? had : (id, null, false);
+                {
+                    bool same = d.Bakes.TryGetValue(slot, out var had) && had.Id == id && !d.SkippedForWorn.Contains(slot);
+                    keep[slot] = same ? had : (id, null, false);
+                    if (!same) d.MaskLevels.Remove(slot);   // a new picture's first mask replaces the old one at any level (the old one stays until then, as in the official viewer)
+                }
             var dropped = d.Bakes.Where(kv => !keep.TryGetValue(kv.Key, out var k) || k.Item2 != kv.Value.Texture).Select(kv => kv.Value).ToList();
             if (!e.IsSelf && OfficialBodyRules)
                 foreach (var kv in d.Bakes)
@@ -1259,8 +1284,9 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
             if (_bakeUploadsThisFrame > 0 && (_bakeUploadMsThisFrame >= BakeUploadBudgetMs || (_budget is not null && _budget.RemainingMs <= ReserveAfterMs))) continue;
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             lv.FullW = decoded.FullWidth; lv.FullH = decoded.FullHeight; lv.Levels = decoded.LevelCount;
+            OfferMorphMask(d, slot, decoded);
             lv.Mask.Offer(decoded.Width, decoded.Height, decoded.Alpha, prepared is PreparedUpload pu0 ? pu0.HidesAtMask : BakeAlphaMask.HidesAt(decoded.Rgba, decoded.Width, decoded.Height, decoded.FullWidth, decoded.FullHeight));
-            if (!lv.Mask.Known && !SettleMask(id, lv)) continue;   // a coarse level of a bake with alpha: the mask's own level is on its way
+            if (!lv.Mask.Known && !SettleMask(id, lv, d, slot)) continue;   // a coarse level of a bake with alpha: the mask's own level is on its way
             if (!KeepHiddenBakeTextures && !BakeAlphaMask.NeedsGpuTexture(false, lv.Mask))
             {
                 // its own alpha hides the part: nothing is drawn from it, so it gets no texture (and one it had is let go once the materials stop naming it)
@@ -1303,9 +1329,44 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
             BakeUploadMsMax = Math.Max(BakeUploadMsMax, ms);
         }
         if (changed) ApplyBakes(e, d);
+        if (d.MasksChanged)
+        {
+            d.MasksChanged = false;
+            if (d.BodyShape is not null) StartBodyMorph(d, d.BodyShape);   // a body whose shape is not made yet takes the masks when it is
+        }
         if (lastGoodDone is not null)
             foreach (var slot in lastGoodDone) FreeLastGood(d, slot);   // the new bake is drawn now (or hides the part): the old one goes, after the materials stopped naming it
         if (retired is not null) foreach (var old in retired) old.Dispose();   // after the materials name the new textures
+    }
+
+    /// <summary>Takes the morph mask a decoded level of a bake carries (its fifth component) as the slot's, when <see cref="MorphMaskPolicy"/> says this level replaces the one in use.
+    /// The body is made again with it on the next step of <see cref="UpdateBakes"/>. A bake with no fifth component leaves the slot as it was.</summary>
+    private void OfferMorphMask(DrawnAvatar d, string slot, Viewer.Core.Imaging.DecodedTexture decoded)
+    {
+        if (decoded.Mask is not { } data) return;
+        if (!MorphMaskPolicy.ShouldApply(d.MaskLevels.TryGetValue(slot, out int last) ? last : null, decoded.Level)) return;
+        d.MaskLevels[slot] = decoded.Level;
+        d.Masks[slot] = IgnoreMorphMasks ? new MorphMask([255], 1, 1) : new MorphMask(data, decoded.Width, decoded.Height).Compact();
+        d.MasksChanged = true;
+    }
+
+    /// <summary>Test only (the negative control of the face-mask render case): every mask reads as 255, so each masked morph applies in full, as it did before masks were read. False in the viewer.</summary>
+    internal bool IgnoreMorphMasks { get; init; }
+
+    /// <summary>Test only: the morph masks an avatar's body is made with, by body bake slot (null: none yet).</summary>
+    internal IReadOnlyDictionary<string, MorphMask>? MasksOf(Guid agentId) =>
+        Scene.Entries.FirstOrDefault(e => e.AgentId == agentId)?.Handle is DrawnAvatar { Masks.Count: > 0 } d ? new Dictionary<string, MorphMask>(d.Masks) : null;
+
+    /// <summary>Test only: each body bake slot's morph mask in use for an avatar, its size, the discard level it came from and its lowest and highest value.</summary>
+    internal object MaskReport(Guid agentId)
+    {
+        var entry = Scene.Entries.FirstOrDefault(e => e.AgentId == agentId);
+        if (entry?.Handle is not DrawnAvatar d) return Array.Empty<object>();
+        return d.Masks.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => new
+        {
+            slot = kv.Key, width = kv.Value.Width, height = kv.Value.Height, level = d.MaskLevels.GetValueOrDefault(kv.Key, -1),
+            min = kv.Value.Data.Min(), max = kv.Value.Data.Max(),
+        }).ToArray();
     }
 
     /// <summary>A slot whose body part a worn mesh hides: the mesh's own faces draw the bake (the prim layer holds it), so this presenter keeps no texture for it,
@@ -1322,7 +1383,7 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
             FreeBake(id, tex);
             lv.Level = -1;
         }
-        if (!lv.Mask.Known && !(_textures is not null && SettleMask(id, lv)))
+        if (!lv.Mask.Known && !(_textures is not null && SettleMask(id, lv, d, slot)))
         {
             if (_textures is null) d.Bakes[slot] = (id, null, true);   // no texture source: nothing will come
             return;   // the mask's level is on its way; the slot stays unsettled until it is decided
@@ -1332,7 +1393,7 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
     }
 
     /// <summary>Decodes the level that decides the bake's alpha mask (a coarse level that arrived first could not). True once the mask is known; false while that level is on its way.</summary>
-    private bool SettleMask(Guid id, BakeLevel lv)
+    private bool SettleMask(Guid id, BakeLevel lv, DrawnAvatar d, string slot)
     {
         int level = lv.Mask.LevelNeeded(lv.FullW, lv.FullH, lv.Levels) ?? 0;
         var availability = _textures!.TryGetLevel(id, level, out var decoded, out var prepared);
@@ -1340,6 +1401,7 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         if (availability == MeshAvailability.Ready && decoded is not null)
         {
             lv.FullW = decoded.FullWidth; lv.FullH = decoded.FullHeight; lv.Levels = decoded.LevelCount;
+            OfferMorphMask(d, slot, decoded);
             lv.Mask.Offer(decoded.Width, decoded.Height, decoded.Alpha, prepared is PreparedUpload p ? p.HidesAtMask : BakeAlphaMask.HidesAt(decoded.Rgba, decoded.Width, decoded.Height, decoded.FullWidth, decoded.FullHeight));
             // a level as fine as the mask asks for that still cannot say (no pixels to read): taken to show
             if (!lv.Mask.Known && decoded.Level <= BakeAlphaMask.LevelFor(decoded.FullWidth, decoded.FullHeight, decoded.LevelCount))

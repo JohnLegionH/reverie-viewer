@@ -20,7 +20,7 @@
 ^core/Viewer\.Core/Media/	smoke
 ^host/Viewer\.Godot/Main\.(Music|MediaPacks)\.cs$	ui,smoke
 ^tools/[A-Za-z0-9-]+-live\.ps1$|^tools/live-smoke\.ps1$	none
-^tools/(live-env|live-check|live-takeback|live-driver|other-clients|aim-lib|aim-check|automation|soak-live|login-proof|login-dialogs|prefs-auto-check|ui-checks|ui-sound-check|world-sound-check|window-check|window-record|contact-sheets|close-cycles|crash-trim|package|ship-export|rebuild-corej2k|nupkg-fixed-time|assert-[a-z-]+|boot-logo-check)\.ps1$	none
+^tools/(live-env|live-check|live-takeback|live-driver|te-capture-proof|texture-panel-driver|texture-panel-lib|texture-panel-driver-selftest|other-clients|aim-lib|aim-check|automation|soak-live|login-proof|login-dialogs|prefs-auto-check|ui-checks|ui-sound-check|world-sound-check|window-check|window-record|contact-sheets|close-cycles|crash-trim|package|ship-export|rebuild-corej2k|nupkg-fixed-time|assert-[a-z-]+|boot-logo-check)\.ps1$	none
 ^tools/(select-checks\.ps1|CheckSelector\.cs|check-map\.tsv|check-areas\.tsv|test\.sh)$	none
 ^tools/(capture|laptop-kit|release)/	none
 # The check scripts themselves: a change to how checks run is proven by the full set.
@@ -28,6 +28,9 @@
 ^tools/(render|render-serve|godot|s1|build-stamp|test|test-launch|claim-guard|job-guard|run-cleanup|login-retry|own-processes|temp-root|fixtures-local|crash-watch|job-guard)\.ps1$	full
 # full because: it places the window every render run opens; a fault in it shows in any case.
 ^tools/TestWindowPlacement\.cs$	full
+# full because: it chooses which windows every render run moves off screen; a fault in it moves the wrong windows or none
+^tools/OwnedProcesses\.cs$	full
+^tools/owned-windows\.ps1$	none
 ^tools/(stock-smoke|stock-server|stock-settings)\.ps1$	smoke
 # Build and tool settings shared by everything.
 # full because: project, package and solution settings decide how every project builds and which versions it runs against; any picture can change.
@@ -99,7 +102,7 @@
 ^host/Viewer\.Godot/(Main\.Environment|TestRender\.(Clouds|Haze|SunDisc|SkyCycle|WorldLight|SkinLight|Underwater)|Presentation/(EnvironmentLayer|HdrTonemap|ProbeCapture))\.cs$	environment
 ^fixtures/environment/	environment
 # Avatars.
-^host/Viewer\.Godot/(Main\.(Appearance|BodyMask|Expressions)|AppearanceExample|NameTagOverlay|TestRender\.(Avatars|AppearanceUi|ArrivalProbe|AttachRoute|Attachments|BakeLook|CaptureLook|Crowd|FaceShape|MorphLook|NameTags|Proportions|Rigged[A-Za-z]*|ShapeLook|SkinNormal))\.cs$	avatars
+^host/Viewer\.Godot/(Main\.(Appearance|BodyMask|Expressions)|AppearanceExample|NameTagOverlay|TestRender\.(Avatars|AppearanceUi|ArrivalProbe|AvatarCloseUp|AttachRoute|Attachments|BakeLook|CaptureLook|Crowd|FaceMask|FaceShape|MorphLook|NameTags|Proportions|Rigged[A-Za-z]*|ShapeLook|SkinNormal))\.cs$	avatars
 # The one kept read of the window's picture: the proportions case (avatars) and the chat bar part of the exported-build smoke (login).
 ^host/Viewer\.Godot/WindowPicture\.cs$	avatars,login
 ^host/Viewer\.Godot/Presentation/(Avatar[A-Za-z.]*|BodyMask|FaceShader|SkinAtlas|SkinTextures|RiggedNotDrawn|IAttachmentFrames|WornFrameTrace|ArrivalWarmup)\.cs$	avatars

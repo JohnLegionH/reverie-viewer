@@ -444,6 +444,13 @@ public partial class Main
             case "select":
                 e.SelectMany((text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => uint.TryParse(t.Trim(), out var v) ? v : 0).Where(v => v != 0), shift);
                 break;
+            case "face_select":   // text: face numbers, comma-separated (Select Face on, those faces of the primary prim), or "off"
+                if (text == "off") { e.SelectFaces = false; done = true; }
+                else done = e.SelectFaceIndexes((text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => int.TryParse(t.Trim(), out var v) ? v : -1));
+                break;
+            case "face_field":   // text: a Texture tab number field by its control name (glow, scale_u, texture_rotation, ...), x: its value
+                done = _editPanel.TextureTab.SetField(text ?? "", x);
+                break;
             case "linked": e.EditLinked = text == "on"; break;
             case "copy_selection": e.CopySelection = text == "on"; break;
             case "duplicate": done = e.Duplicate() ?? "sent"; break;

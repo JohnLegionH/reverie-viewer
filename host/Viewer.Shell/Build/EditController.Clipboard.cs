@@ -151,7 +151,7 @@ public sealed partial class EditController
         if (clip.Count != 1 && clip.Count != faces.Count)
             return false;   // as many faces must be copied as are pasted onto (the official "face count mismatch")
         var pairs = faces.Select((f, i) => (Face: f, From: clip[clip.Count == 1 ? 0 : i])).ToList();
-        bool any = Send(new SetObjectFacesIntent(o.Id.LocalId, pairs.Select(x => new FaceEdit(x.Face, x.From.Settings)).ToArray()));
+        bool any = SendFaces(new SetObjectFacesIntent(o.Id.LocalId, pairs.Select(x => new FaceEdit(x.Face, x.From.Settings)).ToArray()));
         foreach (var g in pairs.Where(x => x.From.Material != (o.Materials?[x.Face].RenderMaterialId ?? Guid.Empty)).GroupBy(x => x.From.Material))
             any |= Send(new SetFaceMaterialIntent(o.FullId, o.Id.LocalId, g.Select(x => x.Face).ToArray(), g.Key, null));
         return any;

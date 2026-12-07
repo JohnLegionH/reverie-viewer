@@ -108,8 +108,13 @@ public sealed class MorphTarget
     /// <summary>The morphs from <paramref name="b"/> (the bytes after the skin joint names), with the loader's copies for the physics-driven
     /// parameters. Fewer bytes than a name left, or the end marker, ends the list; a record cut short or a vertex index past
     /// <see cref="MaxVertexIndex"/> (which the official loader rejects) makes the file unreadable.</summary>
-    internal static Dictionary<string, MorphTarget> ReadAll(ReadOnlySpan<byte> b)
+    internal static Dictionary<string, MorphTarget> ReadAll(ReadOnlySpan<byte> b) => ReadAll(b, out _);
+
+    /// <summary>As <see cref="ReadAll(ReadOnlySpan{byte})"/>, and the vertex remaps that follow the end marker: a count, then pairs of a vertex and the vertex it shares its
+    /// place with (LLPolyMeshSharedData::loadMesh, llpolymesh.cpp:683-702). A remap section cut short gives the pairs read before the cut.</summary>
+    internal static Dictionary<string, MorphTarget> ReadAll(ReadOnlySpan<byte> b, out Dictionary<int, int> remaps)
     {
+        remaps = new Dictionary<int, int>();
         var result = new Dictionary<string, MorphTarget>(StringComparer.Ordinal);
         int o = 0;
         while (b.Length - o >= NameBytes)
@@ -118,7 +123,17 @@ public sealed class MorphTarget
             o += NameBytes;
             int z = raw.IndexOf((byte)0);
             string name = Encoding.ASCII.GetString(z < 0 ? raw : raw[..z]);
-            if (name == EndName) break;
+            if (name == EndName)
+            {
+                if (b.Length - o >= 4)
+                {
+                    int pairs = BinaryPrimitives.ReadInt32LittleEndian(b.Slice(o, 4));
+                    o += 4;
+                    for (int i = 0; i < pairs && b.Length - o >= 8; i++, o += 8)
+                        remaps[BinaryPrimitives.ReadInt32LittleEndian(b.Slice(o, 4))] = BinaryPrimitives.ReadInt32LittleEndian(b.Slice(o + 4, 4));
+                }
+                break;
+            }
             if (b.Length - o < 4) throw new InvalidDataException($"morph '{name}' truncated before its vertex count");
             int count = BinaryPrimitives.ReadInt32LittleEndian(b.Slice(o, 4));
             o += 4;

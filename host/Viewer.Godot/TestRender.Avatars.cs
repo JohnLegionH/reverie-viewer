@@ -59,9 +59,11 @@ public partial class TestRender
             "prep" => AvatarPrep(body, AvatarLayer.PrepareUnshaped(body), Arg(args, "--tr-alter=")),   // the packing check compares the arrays as the files have them; the shared body's relaxed hands are a morph of one of them
             "render" => await AvatarRender(body, surfaces, assets, Arg(args, "--tr-bakes") is not null, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "face" => await AvatarFace(body, surfaces, assets, Arg(args, "--tr-bakes") is not null, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
+            "closeup" => await AvatarCloseUp(body, surfaces, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "crowd" => await AvatarCrowd(body, surfaces, assets, args),
             "shapelook" => await AvatarShapeLook(body, surfaces, Arg(args, "--tr-alter=")),
             "faceshape" => await AvatarFaceShape(body, surfaces, Arg(args, "--tr-alter=")),
+            "facemask" => await AvatarFaceMask(body, surfaces, assets, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "morphlook" => await AvatarMorphLook(body, surfaces, Arg(args, "--tr-alter=")),
             "editlook" => await AvatarEditLook(body, surfaces, dir, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "bakelook" => await AvatarBakeLook(body, surfaces, Arg(args, "--tr-textures="), Arg(args, "--tr-alter=")),

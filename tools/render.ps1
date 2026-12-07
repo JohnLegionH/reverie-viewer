@@ -2650,7 +2650,7 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
     Add-Case "avatars" "FAIL" "NV_CHARACTER_DIR names a folder that does not exist: $env:NV_CHARACTER_DIR" 0
 } elseif ($avatarSkip) {
     foreach ($c in @("avatarprep_vulkan", "avatarprep_d3d12", "avatarprep_negative_vulkan", "avatars_vulkan", "avatars_d3d12", "avatars_baked_vulkan", "avatars_baked_d3d12", "avatars_negative_vulkan",
-        "avatars_live_vulkan", "avatars_live_d3d12", "avatars_live_negative_vulkan", "avatars_attach_vulkan", "avatars_attach_d3d12", "avatars_attach_negative_vulkan", "avatars_rigged_vulkan", "avatars_rigged_d3d12", "avatars_rigged_negative_vulkan", "avatars_rigged_textures_vulkan", "avatars_bake_look_vulkan", "avatars_bake_look_negative_vulkan", "avatars_shape_look_vulkan", "avatars_shape_look_negative_vulkan", "avatars_morph_look_vulkan", "avatars_morph_look_negative_vulkan", "avatars_rigged_stress_vulkan", "avatars_rigged_stress_d3d12", "avatars_rigged_stall_vulkan", "avatars_rigged_stall_d3d12", "avatars_rigged_crossing_vulkan", "avatars_rigged_crossing_d3d12", "avatars_rigged_blend_vulkan", "avatars_rigged_blend_d3d12", "avatars_rigged_blend_negative_vulkan", "crowd_smoke_vulkan", "crowd_smoke_negative_vulkan", "pipeline_gate_crowd_vulkan", "pipeline_gate_crowd_d3d12", "crowd_distinct_100_vulkan", "crowd_real_25_vulkan", "crowd_real_negative_vulkan", "crowd_real_held_twice_negative_vulkan", "crowd_real_keep_pixels_negative_vulkan", "crowd_real_same_seed_vulkan", "arrival_25_vulkan", "arrival_50_vulkan", "arrival_100_vulkan", "lifecycle_avatars_vulkan", "lifecycle_avatars_negative_vulkan", "lifecycle_avatars_slowdetach_vulkan")) { Add-Case $c "SKIP" $avatarSkip 0 }
+        "avatars_live_vulkan", "avatars_live_d3d12", "avatars_live_negative_vulkan", "avatars_attach_vulkan", "avatars_attach_d3d12", "avatars_attach_negative_vulkan", "avatars_rigged_vulkan", "avatars_rigged_d3d12", "avatars_rigged_negative_vulkan", "avatars_rigged_textures_vulkan", "avatars_bake_look_vulkan", "avatars_bake_look_negative_vulkan", "avatars_shape_look_vulkan", "avatars_shape_look_negative_vulkan", "avatars_morph_look_vulkan", "avatars_morph_look_negative_vulkan", "avatars_face_mask_vulkan", "avatars_face_mask_d3d12", "avatars_face_mask_negative_vulkan", "avatars_face_mask_negative_d3d12", "avatars_rigged_stress_vulkan", "avatars_rigged_stress_d3d12", "avatars_rigged_stall_vulkan", "avatars_rigged_stall_d3d12", "avatars_rigged_crossing_vulkan", "avatars_rigged_crossing_d3d12", "avatars_rigged_blend_vulkan", "avatars_rigged_blend_d3d12", "avatars_rigged_blend_negative_vulkan", "crowd_smoke_vulkan", "crowd_smoke_negative_vulkan", "pipeline_gate_crowd_vulkan", "pipeline_gate_crowd_d3d12", "crowd_distinct_100_vulkan", "crowd_real_25_vulkan", "crowd_real_negative_vulkan", "crowd_real_held_twice_negative_vulkan", "crowd_real_keep_pixels_negative_vulkan", "crowd_real_same_seed_vulkan", "arrival_25_vulkan", "arrival_50_vulkan", "arrival_100_vulkan", "lifecycle_avatars_vulkan", "lifecycle_avatars_negative_vulkan", "lifecycle_avatars_slowdetach_vulkan")) { Add-Case $c "SKIP" $avatarSkip 0 }
 } else {
     foreach ($be in $Backends) {
         $r = Invoke-AvatarRender $be "avatarprep-$be" "--tr-avatars=prep"
@@ -2696,6 +2696,24 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
             Add-Case "avatars_face_$be" (Get-NoGoldenStatus $r $be) "no golden ${golden}: picture proposed as $(Join-Path $out "proposal-avatars-face-$be.png")" $r.Seconds
         }
     }
+    # the follow camera about 0.3 m from the avatar's chest, set up as the viewer sets up the live camera (the region overview, then the follow camera's
+    # 0.1 m near plane): the near side of the avatar is drawn (a pixel check against the same view with the overview's 1 m plane, which cuts it away), and
+    # the picture against a local golden when there is one (otherwise it is proposed, and the case fails as PROPOSED).
+    # avatars_closeup_negative: the overview's 1 m plane left on the camera, the avatar is cut away, the check MUST fail
+    foreach ($be in $Backends) {
+        $golden = Join-Path $localGoldens "golden-avatars-closeup-$be.png"
+        if (Test-Path -LiteralPath $golden) {
+            $r = Invoke-AvatarRender $be "avatars-closeup-$be" "--tr-avatars=closeup `"--tr-golden=$golden`""
+            $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be -and $r.Json.avatar_closeup.differing_fraction -ge 0.5
+            Add-Case "avatars_closeup_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary); near $($r.Json.avatar_closeup.near_m) m, $($r.Json.avatar_closeup.differing_fraction) of the central pixels differ from the cut-away view$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+        } else {
+            $r = Invoke-AvatarRender $be "proposal-avatars-closeup-$be" "--tr-avatars=closeup"
+            Add-Case "avatars_closeup_$be" (Get-NoGoldenStatus $r $be) "no golden ${golden}: picture proposed as $(Join-Path $out "proposal-avatars-closeup-$be.png")" $r.Seconds
+        }
+    }
+    $n = Invoke-AvatarRender "vulkan" "avatars-closeup-negative-vulkan" "--tr-avatars=closeup --tr-alter=overviewnear"
+    if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq "vulkan" -and ($n.Json.failures -join ' ') -match 'near side of the avatar is not drawn') { Add-Case "avatars_closeup_negative_vulkan" "PASS" "the 1 m near plane left on the camera was caught: $($n.Json.avatar_closeup.differing_fraction) of the central pixels differ" $n.Seconds }
+    else { Add-Case "avatars_closeup_negative_vulkan" "FAIL" "a camera with the overview's 1 m near plane was NOT caught (exit $($n.Exit))" $n.Seconds }
     # the same face under the stock Midday (Legacy) sky, so the official classic lighting is held by a picture of an avatar (a local golden; absent, the picture is proposed and the case fails as PROPOSED)
     foreach ($be in $Backends) {
         $golden = Join-Path $localGoldens "golden-avatars-face-legacy-$be.png"
@@ -2718,6 +2736,30 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
         } else {
             $r = Invoke-AvatarRender $be "proposal-avatars-face-eep-$be" "--tr-avatars=face --tr-bakes --tr-alter=eepsky"
             Add-Case "avatars_face_eep_$be" (Get-NoGoldenStatus $r $be) "no golden ${golden}: picture proposed as $(Join-Path $out "proposal-avatars-face-eep-$be.png")" $r.Seconds
+        }
+    }
+    # a head drawn with its own head bake and the bake's morph mask (the bake's fifth component scales the masked head morph; the official viewer's rule):
+    # LOCAL-ONLY, it needs a visual-parameter file (NV_FACE_LOOK_PARAMS), the head bake's id (NV_FACE_MASK_HEAD_BAKE) and that bake's texture file in the
+    # asset cache. Against a local golden when there is one (otherwise the picture is proposed); avatars_face_mask_negative: the mask ignored, the picture
+    # MUST differ from the golden.
+    foreach ($be in $Backends) {
+        if (-not ($env:NV_FACE_LOOK_PARAMS -and $env:NV_FACE_MASK_HEAD_BAKE)) {
+            Add-Case "avatars_face_mask_$be" "SKIP" "NV_FACE_LOOK_PARAMS and NV_FACE_MASK_HEAD_BAKE are not both set" 0
+            Add-Case "avatars_face_mask_negative_$be" "SKIP" "NV_FACE_LOOK_PARAMS and NV_FACE_MASK_HEAD_BAKE are not both set" 0
+            continue
+        }
+        $golden = Join-Path $localGoldens "golden-avatars-face-mask-$be.png"
+        if (Test-Path -LiteralPath $golden) {
+            $r = Invoke-AvatarRender $be "avatars-face-mask-$be" "--tr-avatars=facemask `"--tr-golden=$golden`""
+            $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
+            Add-Case "avatars_face_mask_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary); masks $($r.Json.avatars_face_mask.masks | ConvertTo-Json -Compress)" $r.Seconds
+            $n = Invoke-AvatarRender $be "avatars-face-mask-negative-$be" "--tr-avatars=facemask --tr-alter=unmasked `"--tr-golden=$golden`""
+            if ($n.Exit -eq 1 -and $n.Json.diff -and -not $n.Json.diff.pass -and $n.Json.backend.driver -eq $be) { Add-Case "avatars_face_mask_negative_$be" "PASS" "the mask ignored rejected: $($n.Json.diff.summary)" $n.Seconds }
+            else { Add-Case "avatars_face_mask_negative_$be" "FAIL" "the mask ignored NOT rejected (exit $($n.Exit)): $($n.Json.diff.summary)" $n.Seconds }
+        } else {
+            $r = Invoke-AvatarRender $be "proposal-avatars-face-mask-$be" "--tr-avatars=facemask"
+            Add-Case "avatars_face_mask_$be" (Get-NoGoldenStatus $r $be) "no golden ${golden}: picture proposed as $(Join-Path $out "proposal-avatars-face-mask-$be.png")" $r.Seconds
+            Add-Case "avatars_face_mask_negative_$be" "SKIP" "no golden to compare the mask-ignored picture with" 0
         }
     }
     $golden = Join-Path $localGoldens "golden-avatars-vulkan.png"

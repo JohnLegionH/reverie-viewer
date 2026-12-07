@@ -264,6 +264,9 @@ public sealed record DecodedTexture(int Width, int Height, byte[] Rgba, AlphaCla
     /// worked out only for a texture that is not <see cref="AlphaClass.Opaque"/>.</summary>
     public bool IsAlphaMask { get; init; }
 
+    /// <summary>The fifth component of a five-component codestream (an avatar bake's morph mask), at this level's size, top row first; null when the codestream has fewer.</summary>
+    public byte[]? Mask { get; init; }
+
     /// <summary>The discard level this image is (0: full resolution) and how many the codestream offers.</summary>
     public int Level { get; init; }
     public int LevelCount { get; init; } = 1;

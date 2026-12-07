@@ -28,6 +28,9 @@
 
 # what a live check starts ends with it, however it is stopped (job-guard.ps1); this also brings Confirm-ProcessesEnded
 . (Join-Path $PSScriptRoot "job-guard.ps1")
+# the processes the driver may stop are those its launch recorded as it started them (tools\OwnedProcesses.cs)
+if (-not ("NvTools.OwnedProcesses" -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot "OwnedProcesses.cs") }
+$script:LdRecord = $null
 . (Join-Path $PSScriptRoot "login-retry.ps1")
 
 $script:LdPort = $null; $script:LdToken = $null; $script:LdProc = $null
@@ -88,9 +91,19 @@ function Start-LiveViewer([string]$Sandbox, [string]$Exe, [int]$StartSeconds = 6
     Assert-ClaimGranted   # no viewer without a granted lane claim (claim-guard.ps1), whoever dot-sources the driver
     $godot = Join-Path $PSScriptRoot "godot.ps1"
     $appdata =Join-Path $Sandbox "appdata"; $local = Join-Path $Sandbox "localappdata"; $log = Join-Path $Sandbox "run.log"
+    # the launch record: godot.ps1 and crash-watch add every process of this launch to it; the driver stops only those
+    New-Item -ItemType Directory -Force -Path $Sandbox | Out-Null
+    $script:LdRecord = Join-Path $Sandbox ("launch-record-{0}.tsv" -f [guid]::NewGuid().ToString("N").Substring(0, 12))
+    $oldRecord = $env:NV_LAUNCH_RECORD
+    $env:NV_LAUNCH_RECORD = $script:LdRecord
+    try {
     $script:LdProc = Start-Process -FilePath "powershell" -PassThru -WindowStyle Hidden -ArgumentList @("-NoProfile", "-File", "`"$godot`"",
         "-Exe", "`"$Exe`"", "-AppDataDir", "`"$appdata`"", "-LocalAppDataDir", "`"$local`"", "-TimeoutSeconds", "$TimeoutSeconds", "-HangSnapshotSeconds", "0",
         "-DiagDir", "`"$Sandbox`"", "-LogFile", "`"$log`"", "-ArgLine", "`"--rendering-driver $Backend -- --automation`"")
+    } finally { $env:NV_LAUNCH_RECORD = $oldRecord }
+    if (-not [NvTools.OwnedProcesses]::Append($script:LdRecord, $script:LdProc.Id, [NvTools.OwnedProcesses]::CreationOfHandle($script:LdProc.Handle), "live-driver.ps1")) {
+        Write-LiveNote "could not write the launch record $($script:LdRecord); only the processes godot.ps1 records will be stopped"
+    }
     Write-LiveNote "viewer started through godot.ps1, pid $($script:LdProc.Id)"
     $tokDir = Join-Path $local "ReverieViewer\Automation"
     $tf = Wait-LiveUntil { @(Get-ChildItem -LiteralPath $tokDir -Filter "automation-*.json" -ErrorAction SilentlyContinue) | Select-Object -First 1 } $StartSeconds
@@ -140,17 +153,17 @@ function Invoke-LiveClick([string]$name) {
     return @{ clicked = $true; reach = "visible"; detail = "$name pressed at [$(@($c.point) -join ',')]: $where" }
 }
 
-# The processes of $rootId and everything under it now, as process objects: taken while they run, before anything stops.
-function Get-LiveTree([int]$rootId) {
-    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
-    $ids = New-Object System.Collections.Generic.List[int]; $ids.Add($rootId)
-    for ($i = 0; $i -lt $ids.Count; $i++) { foreach ($c in $all) { if ([int]$c.ParentProcessId -eq $ids[$i] -and -not $ids.Contains([int]$c.ProcessId)) { $ids.Add([int]$c.ProcessId) } } }
+# The viewer's processes now, as process objects: taken while they run, before anything stops.
+# They are those the launch record names, alive now with their recorded creation time. Never a walk down parent ids,
+# which can reach programs a person started long before under a parent id that a process of this run now has.
+function Get-LiveTree {
+    $ids = @([NvTools.OwnedProcesses]::Owned($script:LdRecord))
     return @($ids | ForEach-Object { $p = Get-Process -Id $_ -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -ne "conhost") { $null = $p.Handle; $p } })
 }
 
 function Stop-LiveViewer([int]$Seconds = 60) {
     $asked = $false
-    $tree = @(if ($script:LdProc -and -not $script:LdProc.HasExited) { Get-LiveTree $script:LdProc.Id })
+    $tree = @(if ($script:LdProc -and -not $script:LdProc.HasExited) { Get-LiveTree })
     if ($script:LdPort -and $script:LdToken) {
         try { [void](Invoke-LiveRaw "session" '{"action":"logout"}'); Start-Sleep -Seconds 3; [void](Invoke-LiveRaw "quit"); $asked = $true } catch { }
     }

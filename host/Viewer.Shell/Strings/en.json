@@ -1239,6 +1239,7 @@
   "edit.tex.align": "Align",
   "edit.tex.align_label": "Align planar faces",
   "edit.tex.material": "Material",
+  "edit.tex.faces_unknown": "Not saved: this object's texture data has not arrived yet, and sending the faces now would overwrite them. Try again in a moment.",
   "edit.tex.material.none": "No PBR material",
   "edit.tex.material.choose": "Choose material from inventory",
   "edit.tex.material.remove": "Remove",
