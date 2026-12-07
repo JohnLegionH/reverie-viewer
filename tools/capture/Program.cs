@@ -20,6 +20,10 @@ using Viewer.Core.Session;
 //   with --avatar, also the grid's built-in stand and walk animations (kept if they read as animations) and this
 //   avatar's own server bakes (kept if they pass the decode guard), with self-bakes.json naming each bake slot's texture.
 //   f55     --accounts <file> --a tester1 --b viewer1 --start "uri:Alpha&128&128&25" [--settle 5] [--observe 20]
+//   te-capture --accounts <file> --account <alias> --id <object uuid> --start "uri:Alpha&128&128&25" [--faces 6] [--wait 90]
+//   one shot: logs the account in, waits for the full object update of the prim with that UUID, prints its TextureEntry as hex
+//   (TE-HEX) and the decoded fields of the default and of each face (TE-DEFAULT, TE-FACE), then logs out. The bytes are the
+//   packet's own, not the library's parse. Sends nothing but the login and the logout. Exit 0 found, 1 not found or login failed.
 // The login URI is read from the environment variable NV_LOGIN_URI; it is never printed or written.
 
 var opts = Args.Parse(args);
@@ -37,6 +41,7 @@ return opts.Command switch
 {
     "capture" => await CaptureAsync(),
     "f55" => await F55Async(),
+    "te-capture" => await TeCaptureAsync(),
     _ => Usage(),
 };
 
@@ -133,7 +138,7 @@ int AccountCheck()
 
 int Usage()
 {
-    Console.Error.WriteLine("usage: capture ... | f55 ...  (see Program.cs)");
+    Console.Error.WriteLine("usage: capture ... | f55 ... | te-capture --accounts <file> --account <alias> --id <uuid> --start <location> [--faces N] [--wait S]  (see Program.cs)");
     return 2;
 }
 
@@ -392,6 +397,53 @@ async Task<(object Report, List<Guid> TextureIds)> CacheMaterialsAsync(ViewerSes
         materialTextures = textures.Distinct().Count(),
     };
     return (report, textures.Distinct().ToList());
+}
+
+// Logs in, waits for the full object update of one prim and prints its texture entry (hex and decoded), then logs out.
+async Task<int> TeCaptureAsync()
+{
+    if (!Guid.TryParse(opts.Get("id"), out var wanted))
+    {
+        Console.Error.WriteLine("te-capture: --id must be an object UUID");
+        return 2;
+    }
+    var acct = accounts.Get(opts.Get("account"));
+    int faces = opts.Int("faces", 0), wait = opts.Int("wait", 90);
+    var log = new CoreLog(sink, "te-capture");
+    var lmv = ProtocolAdapters.CreateLibreMetaverse(new OutboundPolicy(new OutboundOptions()), log);
+    var found = new TaskCompletionSource<RawTextureEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+    int updatesSeen = 0;
+    // subscribed before the login, so the scene's first updates are not missed
+    ((IRawTextureEntryTransport)lmv).RawTextureEntrySeen += e =>
+    {
+        Interlocked.Increment(ref updatesSeen);
+        if (e.FullId == wanted)
+            found.TrySetResult(e);
+    };
+    using var session = new ViewerSession(new SessionOptions { LoginUri = loginUri, StartLocation = opts.Get("start") }, lmv, log);
+    var outcome = await session.LoginAsync(new LoginCredentials(acct.First, acct.Last, acct.Password), CancellationToken.None);
+    if (!outcome.Ok)
+    {
+        Console.WriteLine($"LOGIN FAILED ({acct.Alias}): code={outcome.Code} message={outcome.Message}");
+        return 1;
+    }
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    RawTextureEntry? hit = null;
+    try
+    {
+        hit = await found.Task.WaitAsync(TimeSpan.FromSeconds(wait));
+    }
+    catch (TimeoutException) { }
+    var logout = await LogoutAsync(session, lmv);
+    if (hit is null)
+    {
+        Console.WriteLine($"TE-NOT-FOUND object={wanted:D} waited={clock.Elapsed.TotalSeconds:0.#}s textureEntriesSeen={updatesSeen} logoutClean={logout.Clean}");
+        return 1;
+    }
+    Console.WriteLine($"TE-OBJECT {hit.FullId:D} local={hit.LocalId} account={acct.Alias}");
+    Console.Write(TextureEntryDump.Format(hit.Bytes, faces));
+    Console.WriteLine($"TE-LOGOUT clean={logout.Clean}");
+    return logout.Clean ? 0 : 1;
 }
 
 async Task<int> F55Async()
