@@ -24,6 +24,11 @@ using Viewer.Core.Session;
 //   one shot: logs the account in, waits for the full object update of the prim with that UUID, prints its TextureEntry as hex
 //   (TE-HEX) and the decoded fields of the default and of each face (TE-DEFAULT, TE-FACE), then logs out. The bytes are the
 //   packet's own, not the library's parse. Sends nothing but the login and the logout. Exit 0 found, 1 not found or login failed.
+//   particle-capture --accounts <file> --account <alias> --start "uri:Alpha&128&128&25" --out <json file> [--wait 40]
+//   one shot: logs the account in, records for --wait seconds the raw particle bytes of every object update that carries any (the
+//   PSBlock of a full update; the whole Data of a compressed update whose special-code flags have 0x08 or 0x400), writes them as
+//   JSON (kind, full id, local id, pcode, owner id, hex), then logs out. The bytes are the packets' own, not the library's parse.
+//   Sends nothing but the login and the logout. Exit 0 found at least one, 1 none or login failed.
 // The login URI is read from the environment variable NV_LOGIN_URI; it is never printed or written.
 
 var opts = Args.Parse(args);
@@ -42,6 +47,7 @@ return opts.Command switch
     "capture" => await CaptureAsync(),
     "f55" => await F55Async(),
     "te-capture" => await TeCaptureAsync(),
+    "particle-capture" => await ParticleCaptureAsync(),
     _ => Usage(),
 };
 
@@ -444,6 +450,48 @@ async Task<int> TeCaptureAsync()
     Console.Write(TextureEntryDump.Format(hit.Bytes, faces));
     Console.WriteLine($"TE-LOGOUT clean={logout.Clean}");
     return logout.Clean ? 0 : 1;
+}
+
+async Task<int> ParticleCaptureAsync()
+{
+    var acct = accounts.Get(opts.Get("account"));
+    int wait = opts.Int("wait", 40);
+    var log = new CoreLog(sink, "particle-capture");
+    var lmv = ProtocolAdapters.CreateLibreMetaverse(new OutboundPolicy(new OutboundOptions()), log);
+    var seen = new Dictionary<string, RawParticleBytes>();
+    int updates = 0;
+    // subscribed before the login, so the scene's first updates are not missed
+    ((IRawParticleTransport)lmv).RawParticleSeen += e =>
+    {
+        Interlocked.Increment(ref updates);
+        if (e.Kind == RawParticleKind.CompressedUpdate)
+        {
+            // the special-code flags of a compressed update sit at offset 64 (see ExtraParams.CompressedLayout)
+            uint flags = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(e.Bytes.AsSpan(64));
+            if ((flags & 0x408) == 0)
+                return;
+        }
+        lock (seen)
+            seen.TryAdd($"{e.Kind}/{e.FullId:N}/{Convert.ToHexString(e.Bytes)}", e);
+    };
+    using var session = new ViewerSession(new SessionOptions { LoginUri = loginUri, StartLocation = opts.Get("start") }, lmv, log);
+    var outcome = await session.LoginAsync(new LoginCredentials(acct.First, acct.Last, acct.Password), CancellationToken.None);
+    if (!outcome.Ok)
+    {
+        Console.WriteLine($"LOGIN FAILED ({acct.Alias}): code={outcome.Code} message={outcome.Message}");
+        return 1;
+    }
+    await Task.Delay(TimeSpan.FromSeconds(wait));
+    var logout = await LogoutAsync(session, lmv);
+    RawParticleBytes[] items;
+    lock (seen) items = seen.Values.ToArray();
+    var json = JsonSerializer.Serialize(items.Select(e => new
+    {
+        kind = e.Kind.ToString(), fullId = e.FullId, localId = e.LocalId, pcode = e.PCode, ownerId = e.OwnerId, hex = Convert.ToHexString(e.Bytes),
+    }), new JsonSerializerOptions { WriteIndented = true });
+    File.WriteAllText(opts.Get("out"), json);
+    Console.WriteLine($"PARTICLES found={items.Length} full={items.Count(i => i.Kind == RawParticleKind.FullUpdate)} compressed={items.Count(i => i.Kind == RawParticleKind.CompressedUpdate)} updatesSeen={updates} account={acct.Alias} logoutClean={logout.Clean}");
+    return items.Length > 0 && logout.Clean ? 0 : 1;
 }
 
 async Task<int> F55Async()

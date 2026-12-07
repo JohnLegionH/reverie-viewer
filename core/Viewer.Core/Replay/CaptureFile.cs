@@ -103,6 +103,7 @@ public static class CaptureFile
         AvatarAppearanceReceived r => r with { Appearance = r.Appearance with { AgentId = a.Id(r.Appearance.AgentId) } },
         AvatarAnimationsReceived an => an with { AgentId = a.Id(an.AgentId) },
         AvatarHoverReceived hv => hv with { AgentId = a.Id(hv.AgentId) },
+        ParticleSourceChanged ps => ps with { OwnerId = a.Id(ps.OwnerId) },
         _ => e,
     };
 
@@ -336,6 +337,36 @@ public static class CaptureFile
     private static AvatarData Av(JsonObject o) =>
         new((uint)o["local"]!, Guid.Parse((string)o["agent"]!), (string)o["name"]!, V(o["pos"]), Q(o["rot"]), V(o["scale"]), V(o["vel"]), o["seat"] is { } s ? (uint)s : 0);
 
+    private static JsonArray Floats(params float[] v) => new(v.Select(x => (JsonNode)JsonValue.Create(x)).ToArray());
+    private static float[] Floats(JsonNode? n) => n!.AsArray().Select(x => (float)x!).ToArray();
+
+    private static JsonObject ParticleJson(Viewer.Core.World.ParticleSystemData s) => new()
+    {
+        ["crc"] = s.Crc, ["flags"] = s.Flags, ["pattern"] = s.Pattern, ["maxAge"] = s.MaxAge, ["startAge"] = s.StartAge, ["inner"] = s.InnerAngle, ["outer"] = s.OuterAngle,
+        ["rate"] = s.BurstRate, ["radius"] = s.BurstRadius, ["speed"] = Floats(s.BurstSpeedMin, s.BurstSpeedMax), ["count"] = s.BurstPartCount,
+        ["angVel"] = Floats(s.AngularVelocity.X, s.AngularVelocity.Y, s.AngularVelocity.Z), ["accel"] = Floats(s.PartAccel.X, s.PartAccel.Y, s.PartAccel.Z),
+        ["image"] = s.PartImageId.ToString(), ["target"] = s.TargetId.ToString(),
+        ["part"] = new JsonObject
+        {
+            ["flags"] = s.Part.Flags, ["maxAge"] = s.Part.MaxAge, ["c0"] = Floats(s.Part.StartColor.X, s.Part.StartColor.Y, s.Part.StartColor.Z, s.Part.StartColor.W),
+            ["c1"] = Floats(s.Part.EndColor.X, s.Part.EndColor.Y, s.Part.EndColor.Z, s.Part.EndColor.W),
+            ["s0"] = Floats(s.Part.StartScale.X, s.Part.StartScale.Y), ["s1"] = Floats(s.Part.EndScale.X, s.Part.EndScale.Y),
+            ["glow"] = Floats(s.Part.StartGlow, s.Part.EndGlow), ["blend"] = new JsonArray((int)s.Part.BlendSource, (int)s.Part.BlendDest),
+        },
+    };
+
+    private static Viewer.Core.World.ParticleSystemData ParticleFrom(JsonObject o)
+    {
+        var p = o["part"]!.AsObject();
+        var speed = Floats(o["speed"]); var av = Floats(o["angVel"]); var ac = Floats(o["accel"]);
+        var c0 = Floats(p["c0"]); var c1 = Floats(p["c1"]); var s0 = Floats(p["s0"]); var s1 = Floats(p["s1"]); var glow = Floats(p["glow"]);
+        return new Viewer.Core.World.ParticleSystemData((uint)o["crc"]!, (uint)o["flags"]!, (byte)o["pattern"]!, (float)o["maxAge"]!, (float)o["startAge"]!, (float)o["inner"]!, (float)o["outer"]!,
+            (float)o["rate"]!, (float)o["radius"]!, speed[0], speed[1], (byte)o["count"]!, new System.Numerics.Vector3(av[0], av[1], av[2]), new System.Numerics.Vector3(ac[0], ac[1], ac[2]),
+            Guid.Parse((string)o["image"]!), Guid.Parse((string)o["target"]!),
+            new Viewer.Core.World.ParticleData((uint)p["flags"]!, (float)p["maxAge"]!, new System.Numerics.Vector4(c0[0], c0[1], c0[2], c0[3]), new System.Numerics.Vector4(c1[0], c1[1], c1[2], c1[3]),
+                new System.Numerics.Vector2(s0[0], s0[1]), new System.Numerics.Vector2(s1[0], s1[1]), glow[0], glow[1], (byte)(int)p["blend"]![0]!, (byte)(int)p["blend"]![1]!));
+    }
+
     private static JsonObject RecordJson(CaptureRecord r)
     {
         var o = new JsonObject { ["t"] = r.T, ["cur"] = r.CurrentSim, ["n"] = r.ConnectedSims };
@@ -404,6 +435,11 @@ public static class CaptureFile
                 o["e"] = "renderMaterials"; o["sim"] = Sim(e.Sim); o["local"] = e.LocalId;
                 o["faces"] = e.Faces is null ? null : new JsonArray(e.Faces.Select(f => (JsonNode)new JsonArray(f.Face, f.MaterialId.ToString())).ToArray());
                 break;
+            case ParticleSourceChanged e:
+                // an object's particle system (null: it has none): every field, so a replay carries what a live session did
+                o["e"] = "particles"; o["sim"] = Sim(e.Sim); o["local"] = e.LocalId; o["id"] = e.FullId.ToString(); o["owner"] = e.OwnerId.ToString();
+                o["sys"] = e.System is null ? null : ParticleJson(e.System);
+                break;
             case LegacyMaterialsReceived e:
                 o["e"] = "legacyMaterials"; o["sim"] = Sim(e.Sim);
                 o["mats"] = new JsonArray(e.Materials.Select(m => (JsonNode)new JsonArray(m.Id.ToString(), Map(m.Normal), Map(m.Specular),
@@ -467,6 +503,9 @@ public static class CaptureFile
             case "renderMaterials":
                 return new RenderMaterialsReceived(sim, (uint)o["local"]!, o["faces"] is JsonArray rf
                     ? rf.Select(f => new RenderMaterialEntry((int)f![0]!, Guid.Parse((string)f[1]!))).ToList() : null);
+            case "particles":
+                return new ParticleSourceChanged(sim, (uint)o["local"]!, Guid.Parse((string)o["id"]!), Guid.Parse((string)o["owner"]!),
+                    o["sys"] is JsonObject sj ? ParticleFrom(sj) : null);
             case "legacyMaterials":
                 return new LegacyMaterialsReceived(sim, o["mats"]!.AsArray().Select(m =>
                 {

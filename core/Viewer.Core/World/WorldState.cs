@@ -61,6 +61,7 @@ public sealed class WorldState : IDisposable
     private readonly Dictionary<Guid, IReadOnlyList<PlayingAnimation>> _animations = new();   // what each avatar plays, by agent
     private readonly Dictionary<uint, MaterialOverrides?> _pendingOverrides = new();   // overrides that beat their object
     private readonly Dictionary<uint, IReadOnlyList<RenderMaterialEntry>> _renderMaterials = new();   // objects' PBR ids, by local id
+    private readonly Dictionary<uint, ParticleSource> _particles = new();   // objects' particle systems, by local id
     private readonly Dictionary<Guid, LegacyMaterial> _legacyMaterials = new();        // the region's, by material id
     private readonly PositionGate _selfGate = new();
     private SelfMotionSample? _lastSelf;
@@ -452,6 +453,7 @@ public sealed class WorldState : IDisposable
                 _provisional.Remove(localId);
                 _pendingOverrides.Remove(localId);
                 _renderMaterials.Remove(localId);
+                _particles.Remove(localId);
                 foreach (var roots in _pendingAttachRoots.Values)
                     roots.Remove(localId);
                 change = new(WorldChangeKind.ObjectRemoved, o.Id, Handoff: true, FullId: o.FullId);
@@ -523,6 +525,7 @@ public sealed class WorldState : IDisposable
         _animations.Clear();
         _pendingOverrides.Clear();
         _renderMaterials.Clear();
+        _particles.Clear();
         _legacyMaterials.Clear();
         _selfGate.Reset();
         _lastSelf = null;
@@ -737,6 +740,7 @@ public sealed class WorldState : IDisposable
                 var waiting = _pendingAttachRoots.Remove(id, out var pending) ? pending.Keys.ToList() : [];
                 _pendingOverrides.Remove(id);
                 _renderMaterials.Remove(id);
+                _particles.Remove(id);
                 foreach (var roots in _pendingAttachRoots.Values)
                     roots.Remove(id);
                 if (_treeParts.Remove(id, out var treeParts))
@@ -795,6 +799,7 @@ public sealed class WorldState : IDisposable
             _provisional.Remove(local);
             _pendingOverrides.Remove(local);
             _renderMaterials.Remove(local);
+            _particles.Remove(local);
             foreach (var roots in _pendingAttachRoots.Values)
                 roots.Remove(local);
             changes.Add(new(WorldChangeKind.ObjectRemoved, gone.Id));
@@ -853,6 +858,57 @@ public sealed class WorldState : IDisposable
         }
         if (change is { } c)
             Raise(c);
+    }
+
+    /// <summary>
+    /// An object's particle system as its update carries it (null: it has none, which removes the one it had). Kept by local id, like the PBR ids, so it
+    /// applies whether it comes before or after the object's update and survives the object's later updates; removed with the object and with the region.
+    /// Nothing reads it yet but tests and <see cref="DumpParticleSources"/>.
+    /// </summary>
+    public void ApplyParticleSource(object? sim, uint localId, Guid fullId, Guid ownerId, ParticleSystemData? system)
+    {
+        lock (_lock)
+        {
+            if (!AcceptLocked(sim) || _killedUnseen.Contains(localId))
+                return;
+            if (system is null)
+                _particles.Remove(localId);
+            else
+                _particles[localId] = new ParticleSource(localId, fullId, ownerId, system);
+        }
+    }
+
+    /// <summary>The particle system of the object with this local id, or null when it has none.</summary>
+    public ParticleSource? ParticleSourceOf(uint localId)
+    {
+        lock (_lock)
+            return _particles.GetValueOrDefault(localId);
+    }
+
+    /// <summary>Every particle system the world holds, by local id.</summary>
+    public IReadOnlyList<ParticleSource> ParticleSources()
+    {
+        lock (_lock)
+            return _particles.Values.OrderBy(p => p.LocalId).ToList();
+    }
+
+    /// <summary>One line per particle system, by local id, with every field the update carried (for a debug window or a log; the lines hold object and owner ids, so it is for the person at the keyboard only).</summary>
+    public string DumpParticleSources()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var p in ParticleSources())
+        {
+            var s = p.System;
+            var d = s.Part;
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            sb.Append(c, $"local={p.LocalId} id={p.FullId} owner={p.OwnerId} crc=0x{s.Crc:X} flags=0x{s.Flags:X} pattern=0x{s.Pattern:X2} maxAge={s.MaxAge:R} startAge={s.StartAge:R}")
+              .Append(c, $" inner={s.InnerAngle:R} outer={s.OuterAngle:R} burstRate={s.BurstRate:R} burstRadius={s.BurstRadius:R} speed=[{s.BurstSpeedMin:R},{s.BurstSpeedMax:R}] count={s.BurstPartCount}")
+              .Append(c, $" angVel=<{s.AngularVelocity.X:R},{s.AngularVelocity.Y:R},{s.AngularVelocity.Z:R}> accel=<{s.PartAccel.X:R},{s.PartAccel.Y:R},{s.PartAccel.Z:R}> image={s.PartImageId} target={s.TargetId}")
+              .Append(c, $" partFlags=0x{d.Flags:X} partMaxAge={d.MaxAge:R} startColor=<{d.StartColor.X:R},{d.StartColor.Y:R},{d.StartColor.Z:R},{d.StartColor.W:R}> endColor=<{d.EndColor.X:R},{d.EndColor.Y:R},{d.EndColor.Z:R},{d.EndColor.W:R}>")
+              .Append(c, $" startScale=<{d.StartScale.X:R},{d.StartScale.Y:R}> endScale=<{d.EndScale.X:R},{d.EndScale.Y:R}> glow=[{d.StartGlow:R},{d.EndGlow:R}] blend={d.BlendSource}/{d.BlendDest}")
+              .Append('\n');
+        }
+        return sb.ToString();
     }
 
     /// <summary>Legacy materials the region served; a material already known with the same values changes nothing.</summary>

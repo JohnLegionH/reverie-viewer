@@ -244,6 +244,7 @@ public static class ReplayRunner
         MaterialOverridesReceived { Sim: { } s } => [s],
         LegacyMaterialsReceived { Sim: { } s } => [s],
         RenderMaterialsReceived { Sim: { } s } => [s],
+        ParticleSourceChanged { Sim: { } s } => [s],
         _ => [],
     };
 

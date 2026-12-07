@@ -1073,6 +1073,10 @@ public sealed class ViewerSession : IDisposable
                 if (WorldFor(rm.Sim, out var rmw, out _))
                     rmw.ApplyRenderMaterials(rm.Sim, rm.LocalId, rm.Faces);
                 break;
+            case ParticleSourceChanged ps:
+                if (WorldFor(ps.Sim, out var psw, out _))
+                    psw.ApplyParticleSource(ps.Sim, ps.LocalId, ps.FullId, ps.OwnerId, ps.System);
+                break;
             case LegacyMaterialsReceived lm:
                 if (WorldFor(lm.Sim, out var lmw, out _))
                     lmw.ApplyLegacyMaterials(lm.Sim, lm.Materials);

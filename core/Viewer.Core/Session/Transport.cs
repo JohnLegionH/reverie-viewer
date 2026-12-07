@@ -155,7 +155,7 @@ public sealed record Disconnected(string Reason, DisconnectKind Kind = Disconnec
 /// </summary>
 public sealed record SimWorldEvent(SimRef? Sim, string Kind) : TransportEvent;
 
-/// <summary>A full object update (prims only; trees, grass and particles are not forwarded yet).</summary>
+/// <summary>A full object update (prims only; trees and grass have their own events, and an object's particle system comes as <see cref="ParticleSourceChanged"/>).</summary>
 /// <param name="SimParentAvatar">The simulator's own avatar object for the prim's parent, if it holds one (the wearer).</param>
 public sealed record ObjectUpdated(SimRef? Sim, PrimData Prim, bool EventIsAttachment, AvatarData? SimParentAvatar) : TransportEvent;
 
@@ -198,6 +198,12 @@ public sealed record TreeUpdated(SimRef? Sim, Viewer.Core.World.TreeData Tree) :
 /// with its override. A message that names no face clears all of the object's overrides. May arrive before the object.
 /// </summary>
 public sealed record MaterialOverridesReceived(SimRef? Sim, uint LocalId, IReadOnlyList<Viewer.Core.World.FaceMaterialOverride> Faces) : TransportEvent;
+
+/// <summary>
+/// An object's particle system changed: <paramref name="System"/> is its new system, or null when it has none any more (its update carried none, or it was
+/// killed). Raised only when the system or its owner differs from the last one raised for the object. Data only: nothing is emitted from it yet.
+/// </summary>
+public sealed record ParticleSourceChanged(SimRef? Sim, uint LocalId, Guid FullId, Guid OwnerId, Viewer.Core.World.ParticleSystemData? System) : TransportEvent;
 
 /// <summary>
 /// An object's render material parameter (its faces' PBR material ids), raised when it differs from what the object had
