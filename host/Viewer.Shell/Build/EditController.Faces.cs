@@ -39,6 +39,24 @@ public sealed partial class EditController
     /// <summary>The selected faces in the order they were picked, the latest last.</summary>
     public IReadOnlyList<(uint Local, int Face)> SelectedFaces => _faceSelection.ToArray();
 
+    /// <summary>Select Face on, with the given faces of the primary prim selected (the automation's stand-in for clicking those faces; the
+    /// same state a click leaves). A face the prim does not have is skipped. False when there is no primary prim or no face was selected.</summary>
+    public bool SelectFaceIndexes(IEnumerable<int> faces)
+    {
+        if (Primary is not { } local || Find(local) is not { } prim)
+            return false;
+        int count = FaceCount(prim);
+        var wanted = faces.Where(f => f >= 0 && f < count).Distinct().ToList();
+        if (wanted.Count == 0)
+            return false;
+        _selectFaces = true;
+        _faceSelection.Clear();
+        foreach (var f in wanted)
+            _faceSelection.Add((local, f));
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>A click with Select Face on (lltoolface.cpp): the face alone, or with Shift added or removed; a click on nothing clears.</summary>
     private bool ClickFace(PickResult pick, bool shift)
     {

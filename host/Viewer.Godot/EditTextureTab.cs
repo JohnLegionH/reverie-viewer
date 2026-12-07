@@ -278,6 +278,21 @@ public sealed class EditTextureTab
         return full;
     }
 
+    /// <summary>The automation's way to set a field by its control name: the field's value is set as a typed entry sets it, so its own
+    /// change handler runs and the edit goes to the selected faces as any panel edit does. False for a name the tab has no number field for.</summary>
+    public bool SetField(string name, double value)
+    {
+        var field = name switch
+        {
+            "transparency" => _transparency, "glow" => _glow, "scale_u" => _scaleU, "scale_v" => _scaleV, "per_metre" => _perMetre,
+            "texture_rotation" => _rotation, "offset_u" => _offsetU, "offset_v" => _offsetV, _ => null,
+        };
+        if (field is null)
+            return false;
+        field.Value = value;
+        return true;
+    }
+
     /// <summary>The tab's texts for the automation: the shown face's values as the fields show them.</summary>
     public object Texts() => new
     {
