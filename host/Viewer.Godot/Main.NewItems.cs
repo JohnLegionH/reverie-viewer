@@ -55,7 +55,7 @@ public partial class Main
         _ = transport.CreateItemAsync(request, CancellationToken.None).ContinueWith(t =>
         {
             Guid made = t.IsCompletedSuccessfully ? t.Result : Guid.Empty;
-            Callable.From(() => NewItemMade(session, entry, folder, made)).CallDeferred();
+            EngineCalls.Post(() => NewItemMade(session, entry, folder, made));
         }, TaskScheduler.Default);
     }
 

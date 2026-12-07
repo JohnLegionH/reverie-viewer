@@ -63,7 +63,8 @@ public partial class Main
                     set.Set(item, doc);
             }
             Log.Info("gestures.active", Viewer.Core.Diagnostics.CoreLog.F("count", transport.ActiveGestures().Count));
-            Callable.From(RefreshGestureList).CallDeferred();   // their triggers and keys show in the Gestures window
+            if (!token.IsCancellationRequested)
+                EngineCalls.Post(RefreshGestureList);   // their triggers and keys show in the Gestures window
         }, token);
     }
 
@@ -262,8 +263,10 @@ public partial class Main
         var token = _gestureCancel.Token;
         _ = transport.FetchGestureAsync(asset, token).ContinueWith(t =>
         {
+            if (token.IsCancellationRequested)
+                return;
             var doc = t.IsCompletedSuccessfully && t.Result.Status == AssetFetchStatus.Ok ? GestureFormat.Parse(t.Result.Bytes.Span) : null;
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (_gestureItem != itemId)
                     return;
@@ -271,7 +274,7 @@ public partial class Main
                     panel.ShowStatus("gesture.failed");
                 else
                     panel.Show(doc, active, canEdit: true, anims, sounds);
-            }).CallDeferred();
+            });
         }, TaskScheduler.Default);
     }
 
@@ -287,10 +290,13 @@ public partial class Main
             return;
         }
         panel.ShowStatus("gesture.saving");
-        _ = transport.SaveGestureAsync(item, GestureFormat.Write(copy), _gestureCancel.Token).ContinueWith(t =>
+        var token = _gestureCancel.Token;
+        _ = transport.SaveGestureAsync(item, GestureFormat.Write(copy), token).ContinueWith(t =>
         {
+            if (token.IsCancellationRequested)
+                return;
             var result = t.IsCompletedSuccessfully ? t.Result : NotecardSaveResult.Of(NotecardSaveStatus.Failed);
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (result.Status != NotecardSaveStatus.Saved)
                 {
@@ -307,7 +313,7 @@ public partial class Main
                 }
                 Log.Info("gesture.saved");
                 RefreshGestureList();   // a changed trigger or key shows in the Gestures window
-            }).CallDeferred();
+            });
         }, TaskScheduler.Default);
     }
 
@@ -428,10 +434,13 @@ public partial class Main
             return;
         if (_gestureSet is not { } set)
             return;
-        _ = transport.FetchGestureAsync(asset, _gestureCancel.Token).ContinueWith(t =>
+        var token = _gestureCancel.Token;
+        _ = transport.FetchGestureAsync(asset, token).ContinueWith(t =>
         {
+            if (token.IsCancellationRequested)
+                return;
             var doc = t.IsCompletedSuccessfully && t.Result.Status == AssetFetchStatus.Ok ? GestureFormat.Parse(t.Result.Bytes.Span) : null;
-            Callable.From(() =>
+            EngineCalls.Post(() =>
             {
                 if (doc is null || session.IsEnded || !ReferenceEquals(set, _gestureSet))
                     return;
@@ -439,7 +448,7 @@ public partial class Main
                 if (play)
                     PlayGesture(session, doc);
                 RefreshGestureList();
-            }).CallDeferred();
+            });
         }, TaskScheduler.Default);
     }
 }

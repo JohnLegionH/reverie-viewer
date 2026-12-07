@@ -98,7 +98,7 @@ public sealed class NotecardFeature
         _ = reader.OpenAsync(itemId, token).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully && !token.IsCancellationRequested)
-                Callable.From(() => Shown(itemId, t.Result, objectModify: true)).CallDeferred();
+                EngineCalls.Post(() => Shown(itemId, t.Result, objectModify: true));
         }, TaskScheduler.Default);
     }
 
@@ -115,7 +115,7 @@ public sealed class NotecardFeature
         _ = NotecardReader.OpenTaskAsync(transport, item, objectId, agent, objectModify, token).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully && !token.IsCancellationRequested)
-                Callable.From(() => Shown(item.ItemId, t.Result, objectModify)).CallDeferred();
+                EngineCalls.Post(() => Shown(item.ItemId, t.Result, objectModify));
         }, TaskScheduler.Default);
     }
 
@@ -884,7 +884,7 @@ public partial class NotecardPanel : VBoxContainer
         {
             var result = r.IsCompletedSuccessfully ? r.Result : NotecardSaveResult.Of(NotecardSaveStatus.Failed, "failed");
             if (!token.IsCancellationRequested)
-                Callable.From(() => SaveDone(s, result)).CallDeferred();
+                EngineCalls.Post(() => SaveDone(s, result));
         }, TaskScheduler.Default);
         return true;
     }

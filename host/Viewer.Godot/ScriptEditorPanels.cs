@@ -383,7 +383,7 @@ public partial class ScriptEditorPanel : VBoxContainer
             _ = transport.FetchScriptAsync(e.Access, token).ContinueWith(t =>
             {
                 if (t.IsCompletedSuccessfully && !token.IsCancellationRequested)
-                    Callable.From(() => { if (_editing == e) { e.TextFetched(t.Result); ShowText(); } }).CallDeferred();
+                    EngineCalls.Post(() => { if (_editing == e) { e.TextFetched(t.Result); ShowText(); } });
             }, TaskScheduler.Default);
         }
         if (e.InObject)
@@ -407,7 +407,7 @@ public partial class ScriptEditorPanel : VBoxContainer
         _ = transport.GetScriptRunningAsync(e.Access, token).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully && t.Result is { } r && !token.IsCancellationRequested)
-                Callable.From(() => { if (_editing == e) { e.RunningKnown(r); Sync(); } }).CallDeferred();
+                EngineCalls.Post(() => { if (_editing == e) { e.RunningKnown(r); Sync(); } });
         }, TaskScheduler.Default);
     }
 
@@ -645,7 +645,7 @@ public partial class ScriptEditorPanel : VBoxContainer
         {
             var result = r.IsCompletedSuccessfully ? r.Result : ScriptSaveResult.Of(ScriptSaveStatus.Failed, "failed");
             if (!token.IsCancellationRequested)
-                Callable.From(() => Saved(e, result)).CallDeferred();
+                EngineCalls.Post(() => Saved(e, result));
         }, TaskScheduler.Default);
     }
 
@@ -827,7 +827,7 @@ public partial class ScriptEditorPanel : VBoxContainer
         {
             var result = r.IsCompletedSuccessfully ? r.Result : ScriptSaveResult.Of(ScriptSaveStatus.Failed, "failed");
             if (!token.IsCancellationRequested)
-                Callable.From(() => Saved(e, result)).CallDeferred();
+                EngineCalls.Post(() => Saved(e, result));
         }, TaskScheduler.Default);
     }
 

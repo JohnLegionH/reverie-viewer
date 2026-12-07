@@ -26,6 +26,35 @@ public class QuitGateTests
         Assert.Equal(1, calls);
     }
 
+    /// <summary>A call queued while the gate was open can run on the main thread after the quit; it is skipped then.</summary>
+    [Fact]
+    public void A_call_made_through_the_gate_before_Close_is_skipped_when_it_runs_after_Close()
+    {
+        var gate = new QuitGate();
+        int calls = 0;
+        Action queued = null!;
+        Assert.True(gate.Run(() => queued = gate.Guard(() => calls++)));
+        queued();                       // runs while the gate is open
+        Assert.Equal(1, calls);
+        Assert.Equal(0, gate.Close(new QuitWait(QuitWait.Limit)));
+        queued();                       // runs after Close
+        Assert.Equal(1, calls);
+    }
+
+    /// <summary>The veto handlers run on whatever thread submits an action; the notices they raise wait for the main thread's frame.</summary>
+    [Fact]
+    public void A_post_from_a_pool_thread_runs_only_when_the_main_thread_drains_the_queue()
+    {
+        var queue = new MainThreadQueue();
+        int main = Environment.CurrentManagedThreadId;
+        var ranOn = new List<int>();
+        Task.Run(() => { queue.Post(() => ranOn.Add(Environment.CurrentManagedThreadId)); queue.Post(() => ranOn.Add(-1)); }).Wait(TimeSpan.FromSeconds(20));
+        Assert.Empty(ranOn);            // nothing ran on the pool thread
+        Assert.Equal(2, queue.Drain());
+        Assert.Equal([main, -1], ranOn);
+        Assert.Equal(0, queue.Drain());
+    }
+
     [Fact]
     public void Close_returns_only_after_a_call_already_running_has_finished()
     {

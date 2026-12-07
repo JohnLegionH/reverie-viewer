@@ -34,6 +34,7 @@ public partial class Main
     private bool _addonsInWorld;
     private (Guid Id, int Sequence)[] _addonPlaying = [];
     private readonly ConcurrentQueue<ChatLine> _addonChat = new();
+    private readonly MainThreadQueue _vetoNotices = new();   // add-on and RLV refusals, raised on the submitting thread, shown on the main thread
     private readonly Dictionary<string, (AddonWindowView View, AddonWindow? Window)> _addonViews = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string AddonId, Action Chosen)> _addonMenu = new(StringComparer.Ordinal);
     private readonly List<string> _addonSubmenus = [];
@@ -256,11 +257,11 @@ public partial class Main
         }
         Log.Info("addons.found", CoreLog.F("built_in", found), CoreLog.F("outside", outside), CoreLog.F("built_in_folder", builtIn is not null));
         host.ScreenChanged += SyncAddonScreen;
-        host.Refused += (name, reason) =>
+        host.Refused += (name, reason) => _vetoNotices.Post(() =>   // see EnsureRlvGate: the veto can run on a pool thread
         {
             Log.Info("addons.refused-shown");
             _notes?.Model.Post(new Notification { Kind = NotificationKind.Tip, Title = NoticeText.Raw(name), Body = NoticeText.Raw(reason) });
-        };
+        });
         host.Changed += () => Log.Info("addons.changed", CoreLog.F("running", host.Addons.Count(a => a.Running)));
 
         var s = _shell.Shell;
@@ -292,6 +293,7 @@ public partial class Main
     private void AddonsFrame()
     {
         EnsureAddons();
+        _vetoNotices.Drain();
         if (_addons is not { } host)
             return;
         var session = Model?.Session;

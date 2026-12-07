@@ -49,6 +49,15 @@ public sealed class QuitGate
             if (--_running == 0) Monitor.PulseAll(_lock);
     }
 
+    /// <summary>The action, made to run only while the gate is open. A call queued for the main thread while the gate was open can
+    /// still be waiting when the viewer quits; the engine then runs it with the tree already freed, so it is skipped.</summary>
+    public Action Guard(Action action) => () =>
+    {
+        lock (_lock)
+            if (_closed) return;
+        action();
+    };
+
     /// <summary>Runs <paramref name="call"/> inside the gate; false, without running it, once the gate is closed.</summary>
     public bool Run(Action call)
     {

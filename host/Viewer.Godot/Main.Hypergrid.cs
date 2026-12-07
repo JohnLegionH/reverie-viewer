@@ -98,7 +98,7 @@ public partial class Main
                     lm = LandmarkAsset.Parse(fetched.Bytes.ToArray());
             }
             catch (OperationCanceledException) { }
-            Callable.From(() => ShowLandmark(s, item, asset, lm, strings)).CallDeferred();
+            EngineCalls.Post(() => ShowLandmark(s, item, asset, lm, strings));
         });
     }
 

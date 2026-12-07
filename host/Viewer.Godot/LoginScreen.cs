@@ -347,7 +347,7 @@ public partial class LoginScreen : Control
             SetUpRememberPassword(_model);
             _login.Pressed += OnLogin;
             _cancel.Pressed += () => _model.Cancel();
-            _model.StatusChanged += text => Callable.From(() => { _status.Text = text; ShowBusy(); }).CallDeferred();
+            _model.StatusChanged += text => EngineCalls.Post(() => { _status.Text = text; ShowBusy(); });
             AskBranding();
         }
         else

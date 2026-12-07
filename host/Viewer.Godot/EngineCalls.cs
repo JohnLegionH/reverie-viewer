@@ -14,8 +14,10 @@ internal static class EngineCalls
 {
     private static readonly QuitGate Gate = new();
 
-    /// <summary>Runs <paramref name="action"/> on the main thread later; from any thread. Nothing happens once the gate is closed.</summary>
-    public static void Post(Action action) => Gate.Run(() => Callable.From(action).CallDeferred());
+    /// <summary>Runs <paramref name="action"/> on the main thread later; from any thread. Nothing happens once the gate is closed, and
+    /// an action still queued when it closes is skipped when it comes up.</summary>
+    /// <returns>False when the gate was closed and the action will never run.</returns>
+    public static bool Post(Action action) => Gate.Run(() => Callable.From(Gate.Guard(action)).CallDeferred());
 
     /// <summary>Quit: no further post is made, and one already being made is waited for.</summary>
     public static int Close(QuitWait wait) => Gate.Close(wait);
