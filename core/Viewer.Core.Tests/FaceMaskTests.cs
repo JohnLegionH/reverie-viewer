@@ -155,6 +155,27 @@ public class FaceMaskTests
         Assert.Null(r.Texture!.Mask);
     }
 
+    [Fact]
+    public void A_bake_with_four_components_leaves_the_masked_head_morph_off_and_one_with_five_applies_it()
+    {
+        // Official viewer: a bake with no fifth component gives no auxiliary image, so its morph mask never loads and the masked morph stays
+        // pending, which means it is not applied (llvoavatar.cpp:11337, llpolymorph.cpp:546). The head's unmasked morph (Lift) is unaffected.
+        var (body, def, rig) = Setup();
+        var shape = Shape(rig, def, (80, 255), (400, 255), (401, 255), (410, 255), (420, 255));
+        IReadOnlyDictionary<string, MorphMask>? MasksOf(byte[] codestream)
+        {
+            var t = LmvTexture.Decode(codestream).Texture!;
+            return t.Mask is { } m ? new Dictionary<string, MorphMask> { ["head"] = new MorphMask(m, t.Width, t.Height) } : null;
+        }
+        var four = MasksOf(Planes5(256, (x, y) => 255, count: 4));
+        Assert.Null(four);
+        float lift = Dz(BodyMorph.Compute(body, def, shape, four)![0], body, 0, 2);
+        Assert.InRange(lift, 3f - 1e-4f, 3f + 1e-4f);
+        var five = MasksOf(Planes5(256, (x, y) => 255));
+        Assert.NotNull(five);
+        Assert.True(Dz(BodyMorph.Compute(body, def, shape, five)![0], body, 0, 2) > lift + 0.5f, "a five-component bake's mask applies the masked morph");
+    }
+
     // ---- (b) a masked morph weighted by its mask, as the official viewer does ----
 
     [Fact]
