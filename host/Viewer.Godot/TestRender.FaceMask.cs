@@ -93,7 +93,9 @@ public partial class TestRender
         var front = head.Where(v => v.X > x80).ToArray();
         var zs = front.Select(v => v.Z).Order().ToArray();
         var local = new System.Numerics.Vector3(front.Max(v => v.X) - 0.06f, 0f, zs[zs.Length / 2]);
-        var aim = new GVector3(128f + local.X, Soles + local.Z + measure.PelvisToFoot, -128f);
+        // the body's local frame has its origin at the pelvis, PelvisToFoot above the soles the layer says it drew (region metres; the engine's axes are x, z, -y)
+        if (!avatars.TryDrawnSoles(agent, out var soles, out _)) { _failures.Add("no drawn body to aim at"); return 1; }
+        var aim = new GVector3(soles.X + local.X, soles.Z + local.Z + measure.PelvisToFoot, -(soles.Y + local.Y));
         cam.Position = aim + new GVector3(distance * MathF.Cos(pitch), distance * MathF.Sin(pitch), 0f);
         cam.LookAt(aim, GVector3.Up);
         for (int i = 0; i < 4; i++) { presenter.Frame(); await Frames(1); }
