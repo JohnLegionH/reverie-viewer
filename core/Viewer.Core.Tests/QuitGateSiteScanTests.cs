@@ -199,7 +199,7 @@ public class QuitGateSiteScanTests
             {
                 if (!lines[i].Contains("CallDeferred", StringComparison.Ordinal))
                     continue;
-                var entry = MainThreadDeferred.FirstOrDefault(e => e.File == rel && lines[i].Contains(e.Line, StringComparison.Ordinal));
+                var entry = MainThreadDeferred.FirstOrDefault(e => e.File == rel && (e.Line.StartsWith("}", StringComparison.Ordinal) ? lines[i].Trim() == e.Line : lines[i].Contains(e.Line, StringComparison.Ordinal)));   // a bare closing line must be the whole line, so a call that merely ends the same way is not let through
                 if (entry.File is null) { unlisted.Add(rel + ":" + (i + 1) + " " + lines[i].Trim()); continue; }
                 seen[(entry.File, entry.Line)] = seen.GetValueOrDefault((entry.File, entry.Line)) + 1;
             }
