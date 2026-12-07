@@ -70,19 +70,26 @@ public sealed class CameraViewDragTests
     {
         var sights = Drag(view, pixelsDownPerFrame, out var camera);
         var preset = View(view);
-        // the drag went all the way to a stop: the 89 degree stop, or one of the two limits of the line of sight
-        float end = DegreesFromUp(sights[^1]), pitched = MathF.Abs(camera.AvatarPitch) * 180f / MathF.PI;
-        Assert.True(pitched > 88.5f || end < 6.5f || end > 177.5f, $"stopped early: pitch {pitched:F1}, {end:F1} degrees from straight up");
-        Assert.True((sights[0] - sights[^1]).Length() > 0.05f, "the drag did not move the camera");
+        // the drag went all the way to a stop: the official 89 degree stop of the agent's pitch, the sight 5 degrees from straight up, or the sight 179 degrees (the deliberate stops)
         float ahead = MathF.Sign((preset.Focus - AgentCamera.DefaultHeadOffset - preset.Offset).X);   // which way along the avatar the view looks
+        float end = DegreesFromUp(sights[^1]), pitched = MathF.Abs(camera.AvatarPitch) * 180f / MathF.PI;
+        bool atPitchStop = MathF.Abs(pitched - 89f) < 0.01f;
+        Assert.True(atPitchStop || MathF.Abs(end - 5f) < 0.01f || MathF.Abs(end - 179f) < 0.05f, $"stopped early: pitch {pitched:F2}, {end:F2} degrees from straight up");
+        Assert.True((sights[0] - sights[^1]).Length() > 0.05f, "the drag did not move the camera");
+        // looking back at the avatar, the sight comes nearest straight up at the 89 degree stop: the official number, with no allowance
+        float highest = 4.9f;   // the official 5 degrees, less what the camera as drawn may differ by (checked call by call in CameraPitchLimitTests)
+        if (ahead < 0f)
+        {
+            var atStop = Drag(view, 8f, out var stopped);
+            if (MathF.Abs(stopped.AvatarPitch * 180f / MathF.PI - 89f) > 0.01f) atStop = Drag(view, -8f, out stopped);
+            Assert.Equal(89f, stopped.AvatarPitch * 180f / MathF.PI, 2);
+            highest = DegreesFromUp(atStop[^1]) - 0.01f;
+        }
         for (int i = 0; i < sights.Count; i++)
         {
             float fromUp = DegreesFromUp(sights[i]);
             Assert.True(sights[i].X * ahead > 0f, $"frame {i}: the camera passed over or under the avatar (sight {sights[i]})");
-            // the official 5 degrees applies where the view looks along the avatar; looking back, the official viewer limits the
-            // pitch that raises the sight by the agent's pitch alone, and only straight up itself is kept off limits
-            float highest = ahead > 0f ? 4.9f : 0.95f;
-            Assert.True(fromUp >= highest && fromUp <= 179.05f, $"frame {i}: {fromUp:F1} degrees from straight up");
+            Assert.True(fromUp >= highest && fromUp <= 179.05f, $"frame {i}: {fromUp:F2} degrees from straight up (lowest allowed {highest:F2})");
         }
     }
 
@@ -135,7 +142,7 @@ public sealed class CameraViewDragTests
     {
         float fromUp = DegreesFromUp(sight);
         Assert.True(sight.X > 0f, $"{when}: the camera passed over or under the avatar (sight {sight})");
-        Assert.True(fromUp >= 4.9f && fromUp <= 179.05f, $"{when}: {fromUp:F1} degrees from straight up");
+        Assert.True(fromUp >= 4.9f && fromUp <= 179.05f, $"{when}: {fromUp:F3} degrees from straight up");
     }
 
     [Fact]

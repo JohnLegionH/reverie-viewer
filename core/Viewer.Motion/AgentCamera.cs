@@ -392,24 +392,44 @@ public class AgentCamera
         _smoothedGlobal = null;
     }
 
-    /// <summary>The limits of a pitch on the avatar (llagent.cpp LLAgent::pitch, lines 1431-1467). A positive angle stops at 89 degrees
-    /// of the agent's pitch (its at axis 179 degrees from up) in every view. A negative angle stops where the line of sight, with the
-    /// camera held up by the ground as it is drawn, is 5 degrees from straight up. Two stops are added where the official numbers
-    /// stop nothing, so that the picture never turns over: a negative angle also stops at 89 degrees of agent pitch (in a view that
-    /// looks back at the avatar, such as the front view, the sight limit never applies to it), and the line of sight never passes
-    /// straight up or straight down. The line of sight is worked out for the pitch asked for, because it does not turn by the same
-    /// angle as the agent does.</summary>
+    /// <summary>The limits of a pitch on the avatar, as LLAgent::pitch has them (llagent.cpp 1431-1468). A positive angle stops where the
+    /// agent's at axis is 179 degrees from up (89 degrees of pitch). A negative angle is cut so that the line from the drawn camera to the
+    /// focus stays 5 degrees from up; from inside that, it is pushed back out to 5 degrees, which turns the angle round to a positive one.
+    /// The up is the world's, or while seated the world's turned by the inverse of the seat's rotation (getReferenceUpVector). There is
+    /// one difference from the official viewer, on purpose, described at <see cref="KeepBackViewOverTheAvatar"/>: the raising side of a
+    /// view that looks back at the avatar (the front views).</summary>
     private float LimitAvatarPitch(float angle)
     {
+        bool seated = SeatRotation is not null;
+        if (angle >= 0f)
+        {
+            float atFromUp = MathF.PI / 2 + (seated ? 0f : AvatarPitch);   // a seated agent's frame is kept flat
+            if (atFromUp + angle > AvatarLookDownLimit) angle = AvatarLookDownLimit - atFromUp;
+            return angle;
+        }
+        var up = SeatRotation is { } seat ? Vector3.Transform(Vector3.UnitZ, Quaternion.Inverse(seat)) : Vector3.UnitZ;
+        // the camera as it was last drawn (the official code reads the viewer camera's origin), not where a zoom or wall is taking it
+        var sight = _hasPose ? _lastTarget - _lastEye : SightAt(AvatarPitch, TargetDistance, orbit: true);
+        float fromUp = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(sight), up), -1f, 1f));
+        if (fromUp + angle < AvatarLookUpLimit) angle = AvatarLookUpLimit - fromUp;
+        if (!seated && ViewAhead().X < 0f) angle = KeepBackViewOverTheAvatar(angle);
+        return angle;
+    }
+
+    /// <summary>The one deliberate difference from LLAgent::pitch: in a view that looks back at the avatar, a negative angle raises the
+    /// camera towards and then over the avatar's head, and the official viewer has no stop there (its 5 degrees is on the other side).
+    /// The angle is cut at 89 degrees of the agent's pitch and where the line of sight, as the pitch would make it, comes within
+    /// <see cref="SightDownLimit"/> of straight down, so the picture never turns over.</summary>
+    private float KeepBackViewOverTheAvatar(float angle)
+    {
+        angle = MathF.Max(angle, -(AvatarLookDownLimit - MathF.PI / 2) - AvatarPitch);
         var ahead = ViewAhead();
-        float distance = _hasPose ? _targetDistance : TargetDistance;   // the distance as last posed: a wall may have brought the camera closer
-        float stop = AvatarLookDownLimit - MathF.PI / 2;
-        if (angle > 0f) angle = MathF.Max(0f, MathF.Min(angle, stop - AvatarPitch));
-        else if (angle < 0f) angle = MathF.Min(0f, MathF.Max(angle, -stop - AvatarPitch));
-
-        float Room(float pitch) => SightRoom(pitch, distance, ahead);
-
-        float floor = MathF.Min(0f, Room(AvatarPitch));   // a view already past a limit may still move back
+        float distance = _hasPose ? _targetDistance : TargetDistance;
+        float Room(float pitch)
+        {
+            return SightDownLimit - SightAngleFromUp(SightAt(pitch, distance, orbit: true), ahead);
+        }
+        float floor = MathF.Min(0f, Room(AvatarPitch));   // a view already past the limit may still move back
         if (Room(AvatarPitch + angle) >= floor) return angle;
         float low = 0f, high = 1f;
         for (int i = 0; i < 24; i++)
@@ -420,6 +440,9 @@ public class AgentCamera
         return angle * low;
     }
 
+    /// <summary>The nearest the line of sight comes to straight down in a view that looks back at the avatar, from straight up.</summary>
+    public const float SightDownLimit = 179f * MathF.PI / 180f;
+
     /// <summary>Which way along the avatar the picked view looks, level and not turned.</summary>
     private Vector2 ViewAhead()
     {
@@ -428,20 +451,33 @@ public class AgentCamera
         return ahead.LengthSquared() < 1e-12f ? Vector2.UnitX : Vector2.Normalize(ahead);
     }
 
+    /// <summary>The angle of a line of sight from straight up, measured in the plane of the view's direction <paramref name="ahead"/> (the
+    /// sight's part along it and its part up), so that a sight past straight up or down counts as past it. This is not the official 3D angle
+    /// (llagent.cpp 1451-1462): in a view with a sideways part, such as the side view zoomed in, the official 5 degrees is never reached
+    /// and the pitch would turn the camera round the avatar without end.</summary>
+    private static float SightAngleFromUp(Vector3 sight, Vector2 ahead)
+    {
+        float fromUp = MathF.Atan2(Vector2.Dot(new Vector2(sight.X, sight.Y), ahead), sight.Z);
+        if (fromUp < -MathF.PI / 2) fromUp += 2 * MathF.PI;   // past straight down counts on, not round to the other side
+        return fromUp;
+    }
+
     /// <summary>How far inside the limits of the line of sight a pitch is at a distance (below zero: past one of them).</summary>
     private float SightRoom(float pitch, float distance, Vector2 ahead)
     {
-        var sight = SightAt(pitch, distance, orbit: true);
-        float fromUp = MathF.Atan2(Vector2.Dot(new Vector2(sight.X, sight.Y), ahead), sight.Z);
-        if (fromUp < -MathF.PI / 2) fromUp += 2 * MathF.PI;   // past straight down counts on, not round to the other side
+        float fromUp = SightAngleFromUp(SightAt(pitch, distance, orbit: true), ahead);
         // the official 5 degrees limits a negative pitch, which raises the sight only in a view that looks along the avatar; in one
         // that looks back, the sight rises under a positive pitch, which the official viewer limits by the agent's pitch alone
         float up = ahead.X >= 0f ? AvatarLookUpLimit : OrbitMinFromUp;
         return MathF.Min(fromUp - up, SightDownLimit - fromUp);
     }
 
-    /// <summary>A zoom or a wall that brings the camera closer turns the line of sight further at the same pitch: the pitch then comes back
-    /// towards level until the sight is inside its limits again. True when it did. A view past a limit even when level is left alone.</summary>
+    /// <summary>The second deliberate difference from the official viewer, which pitches the agent only where it is asked to (llagent.cpp
+    /// 1431-1467) and never takes a pitch back. Its 5 degrees is cut against the camera as last drawn, and a drag, a zoom or a wall
+    /// then moves the drawn camera by more than the pitch, so the sight can end past straight up or down and the picture turns over (seen
+    /// in live drags without this step). A zoom or a wall that brings the camera closer turns the line of sight further at the same pitch:
+    /// the pitch then comes back towards level until the sight is inside its limits again. True when it did. A view past a limit even when
+    /// level is left alone.</summary>
     private bool HoldPitchInLimits(float distance)
     {
         if (AvatarPitch == 0f || SeatRotation is not null) return false;
@@ -492,9 +528,6 @@ public class AgentCamera
     /// <summary>The agent's pitch limits (LLAgent::pitch: look_down_limit 179 degrees, look_up_limit 5 degrees) and the time constant a reset
     /// of the view levels the pitch with (resetView: LLSmoothInterpolation::getInterpolant(0.3)).</summary>
     public const float AvatarLookDownLimit = 179f * MathF.PI / 180f, AvatarLookUpLimit = 5f * MathF.PI / 180f, PitchLevelTimeConstant = 0.3f;
-    /// <summary>The nearest the line of sight comes to straight down in a pitch on the avatar, from straight up.</summary>
-    public const float SightDownLimit = 179f * MathF.PI / 180f;
-
     /// <summary>resetView leaving mouse steering: the at axis moves towards its flattened self by 1 - 2^(-dt / 0.3), and the frame is rebuilt from it.</summary>
     private void LevelAvatarPitch(double dt)
     {
@@ -705,7 +738,7 @@ public class AgentCamera
         return (eye, target);
     }
 
-    private (Vector3, Vector3) RearPose(Vector3 anchor, float heading, double dt, Vector3 velocity, float secondsInAir, bool holdPitch = true)
+    private (Vector3, Vector3) RearPose(Vector3 anchor, float heading, double dt, Vector3 velocity, float secondsInAir, int holds = 4)
     {
         var baseAt = anchor + ThirdPersonHeadOffset;
         var turn = AvatarFrame(heading) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, OrbitYaw);
@@ -737,8 +770,8 @@ public class AgentCamera
         }
         target = MathF.Max(target, MinDistance);
         _targetDistance = target;
-        // posed again with the pitch brought back, since the pitch also decides where a wall is met
-        if (holdPitch && HoldPitchInLimits(target)) return RearPose(anchor, heading, dt, velocity, secondsInAir, holdPitch: false);
+        // posed again with the pitch brought back (a few times at most), since the pitch also decides where a wall is met
+        if (holds > 0 && HoldPitchInLimits(target)) return RearPose(anchor, heading, dt, velocity, secondsInAir, holds - 1);
         _distance = _distance < 0 ? target : target + (_distance - target) * (float)Math.Pow(0.5, Math.Max(0, dt) / ZoomHalfLife);
         var eye = baseAt + direction * _distance;
 
