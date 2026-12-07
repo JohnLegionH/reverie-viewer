@@ -93,9 +93,13 @@ public partial class TestRender
         var front = head.Where(v => v.X > x80).ToArray();
         var zs = front.Select(v => v.Z).Order().ToArray();
         var local = new System.Numerics.Vector3(front.Max(v => v.X) - 0.06f, 0f, zs[zs.Length / 2]);
-        // the body's local frame has its origin at the pelvis, PelvisToFoot above the soles the layer says it drew (region metres; the engine's axes are x, z, -y)
-        if (!avatars.TryDrawnSoles(agent, out var soles, out _)) { _failures.Add("no drawn body to aim at"); return 1; }
-        var aim = new GVector3(soles.X + local.X, soles.Z + local.Z + measure.PelvisToFoot, -(soles.Y + local.Y));
+        // the head's frame is the skeleton's: the aim is the point's offset from the eyes' midpoint there, added to where the layer drew the eyes (region metres; the engine's axes are x, z, -y)
+        var joints = new AvatarJoints(avatarRig) { Shape = shape };
+        joints.Begin(null, 0);
+        var eyesHere = (joints.World(avatarRig.Find("mEyeLeft")).Translation + joints.World(avatarRig.Find("mEyeRight")).Translation) / 2;
+        if (!avatars.TryDrawnJoint(agent, "mEyeLeft", out var drawnLeft) || !avatars.TryDrawnJoint(agent, "mEyeRight", out var drawnRight)) { _failures.Add("no drawn body to aim at"); return 1; }
+        var at = (drawnLeft + drawnRight) / 2 + (local - eyesHere);
+        var aim = new GVector3(at.X, at.Z, -at.Y);
         cam.Position = aim + new GVector3(distance * MathF.Cos(pitch), distance * MathF.Sin(pitch), 0f);
         cam.LookAt(aim, GVector3.Up);
         for (int i = 0; i < 4; i++) { presenter.Frame(); await Frames(1); }

@@ -717,6 +717,22 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         return false;
     }
 
+    /// <summary>Where a joint of the body drawn for <paramref name="agent"/> is now (region metres); false when no body is shown or the skeleton has no such joint. A development aid.</summary>
+    internal bool TryDrawnJoint(Guid agent, string joint, out System.Numerics.Vector3 position)
+    {
+        position = default;
+        if (_layer is null) return false;
+        int node = _layer.Rig.Find(joint);
+        if (node < 0) return false;
+        foreach (var (_, row) in DrawnInstances(agent))
+        {
+            if (!_layer.TryNodeWorld(row, node, out var world)) return false;
+            position = world.Translation;
+            return true;
+        }
+        return false;
+    }
+
     private static readonly string[] LimbVolumes = ["L_HAND", "R_HAND", "L_FOOT", "R_FOOT", "L_LOWER_LEG", "R_LOWER_LEG"];
 
     /// <summary>Where the origins of the hand, foot and lower-leg collision volumes of a body of <paramref name="agent"/> shown now are drawn (region metres), by volume
