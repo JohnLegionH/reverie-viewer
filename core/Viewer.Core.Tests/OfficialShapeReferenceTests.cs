@@ -54,7 +54,9 @@ public class OfficialShapeReferenceTests
             for (int i = 0; i < order.Length; i++) bytes[i] = given[order[i]];
             var shape = AvatarShape.From(rig, def, new VisualParamSet(bytes, order));
             Assert.Equal(vec.GetProperty("male").GetBoolean(), shape.Male);
-            var morphed = BodyMorph.Compute(body, def, shape);
+            // The reference script applies every morph at its whole weight and has no morph masks. In the official viewer a masked morph is off until its mask has
+            // loaded (llpolymorph.cpp:546) and scaled by the mask afterwards, so a mask of 255 everywhere is the state the reference was made with.
+            var morphed = BodyMorph.Compute(body, def, shape, BodyMorphTests.FullMasks);
             foreach (var part in vec.GetProperty("parts").EnumerateObject())
             {
                 int pi = body.Parts.ToList().FindIndex(p => p.Type == part.Name);

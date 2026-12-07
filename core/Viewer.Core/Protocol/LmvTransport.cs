@@ -41,7 +41,7 @@ public static class ProtocolAdapters
 /// (ArchitectureTests enforces it). Extracted from the web gateway's AgentSession (web-viewer bb91ba5).
 /// Per instance, never static: the simulator map, the handlers, the client.
 /// </summary>
-internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryRequester, ISessionTransport, IMapBlockRequester, IAgentControlTransport, IAgentAnimationTransport, ICommandTransport, IAgentNameRequester, IOfflineMessageRequester, IGroupRequester, IMuteListRequester, Viewer.Core.Assets.IAnimationTransport, Viewer.Core.Assets.ISettingsTransport, Viewer.Core.Assets.ISoundTransport, Viewer.Core.Assets.ISoundProbe, Viewer.Core.Assets.IMeshTransport, Viewer.Core.Protocol.IRawTextureEntryTransport, Viewer.Core.Assets.ITextureTransport, Viewer.Core.Assets.ITextureRangeTransport,
+internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryRequester, ISessionTransport, IMapBlockRequester, IAgentControlTransport, IAgentAnimationTransport, ICommandTransport, IAgentNameRequester, IOfflineMessageRequester, IGroupRequester, IMuteListRequester, Viewer.Core.Assets.IAnimationTransport, Viewer.Core.Assets.ISettingsTransport, Viewer.Core.Assets.ISoundTransport, Viewer.Core.Assets.ISoundProbe, Viewer.Core.Assets.IMeshTransport, Viewer.Core.Protocol.IRawTextureEntryTransport, Viewer.Core.Protocol.IRawParticleTransport, Viewer.Core.Assets.ITextureTransport, Viewer.Core.Assets.ITextureRangeTransport,
     Viewer.Core.Assets.ITextureCapabilityProbe, Viewer.Core.Assets.ITextureRouteProbe, Viewer.Core.Assets.IMaterialTransport, IMapRequester, IMapTileTransport
     , IInboundGate, Viewer.Core.Building.ITextureUploadService, Viewer.Core.Building.IModelUploadService
 {
@@ -245,6 +245,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
 
     /// <summary>The last render material entries raised per object, per simulator (raised again only when they change).</summary>
     private readonly Dictionary<Simulator, Dictionary<uint, IReadOnlyList<Viewer.Core.World.RenderMaterialEntry>>> _pbr = new();
+    private readonly Dictionary<Simulator, Dictionary<uint, Viewer.Core.World.ParticleSource>> _particles = new();   // the particle system last raised for each object, by region and local id
 
     /// <summary>
     /// The visual-parameter wire order of the pinned LibreMetaverse (3.1.6): the parameter id at each position of an
@@ -1749,6 +1750,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
             _materials.CancelRegion();   // and its legacy material requests
             _primMedia.CancelAll();
             lock (_pbr) _pbr.Clear();   // and what its objects' render material parameters were
+            lock (_particles) _particles.Clear();   // and their particle systems (the world drops its own with the region)
             CancelTextureFetches();   // the previous region's texture capability is gone
         }
         Raise(new SimConnected(Map(sim), (int)sim.SizeX, (int)sim.SizeY, sim.Protocols.HasFlag(RegionProtocols.AgentAppearanceService), TerrainOf(sim), sim.WaterHeight, sim.IsEstateManager));
@@ -1867,7 +1869,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
             return;
         }
         if (prim?.PrimData.PCode != PCode.Prim)
-            return;   // trees, grass, particle systems: later sessions
+            return;   // trees and grass come by their own events; an object's particle system comes from the raw packets (see ParticleSeen)
         Avatar? parent = null;
         if (prim.ParentID != 0)
             e.Simulator?.ObjectsAvatars.TryGetValue(prim.ParentID, out parent);
@@ -2069,15 +2071,17 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
     internal static AvatarAnimationsReceived ToAnimations(SimRef? sim, AvatarAnimationPacket p) =>
         new(sim, p.Sender.ID.Guid, (p.AnimationList ?? []).Select(a => new Viewer.Core.World.PlayingAnimation(a.AnimID.Guid, a.AnimSequenceID)).ToArray());
 
-    private void OnKillObject(object? sender, KillObjectEventArgs e)
+    internal void OnKillObject(object? sender, KillObjectEventArgs e)
     {
         ForgetPbr(e.Simulator, [e.ObjectLocalID]);
+        ForgetParticles(e.Simulator, [e.ObjectLocalID]);
         Raise(new ObjectsKilled(MapOrNull(e.Simulator), [e.ObjectLocalID]));
     }
 
-    private void OnKillObjects(object? sender, KillObjectsEventArgs e)
+    internal void OnKillObjects(object? sender, KillObjectsEventArgs e)
     {
         ForgetPbr(e.Simulator, e.ObjectLocalIDs);
+        ForgetParticles(e.Simulator, e.ObjectLocalIDs);
         Raise(new ObjectsKilled(MapOrNull(e.Simulator), e.ObjectLocalIDs.ToArray()));
     }
 
@@ -2085,6 +2089,9 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
 
     /// <summary>The texture entry bytes of every full object update, as the packet carried them (the capture tool's reader).</summary>
     public event Action<Viewer.Core.Protocol.RawTextureEntry>? RawTextureEntrySeen;
+
+    /// <summary>The particle bytes of every full and compressed object update, as the packet carried them (the capture tool's reader).</summary>
+    public event Action<Viewer.Core.Protocol.RawParticleBytes>? RawParticleSeen;
 
     internal void OnObjectUpdatePacket(object? sender, PacketReceivedEventArgs e)
     {
@@ -2094,18 +2101,86 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
             foreach (var b in p.ObjectData)
                 if (b.TextureEntry is { Length: > 0 } te)
                     raw(new Viewer.Core.Protocol.RawTextureEntry(b.FullID.Guid, b.ID, (byte[])te.Clone()));
+        if (RawParticleSeen is { } rawParticles)
+            foreach (var b in p.ObjectData)
+                if (b.PSBlock is { Length: > 0 } ps)
+                    rawParticles(new Viewer.Core.Protocol.RawParticleBytes(Viewer.Core.Protocol.RawParticleKind.FullUpdate, b.FullID.Guid, b.ID, b.PCode, b.OwnerID.Guid, (byte[])ps.Clone()));
         foreach (var b in p.ObjectData)
+        {
+            // an object's particle system rides in the PSBlock of its full update; the official viewer reads it for every object kind (llviewerobject.cpp:1553)
+            ParticleSeen(sim, b.ID, b.FullID.Guid, b.OwnerID.Guid, ParticleBlock.FromFullUpdate(b.PSBlock ?? []));
             if (b.PCode == (byte)PCode.Prim)
                 PbrSeen(sim, b.ID, b.ExtraParams is { Length: > 0 } x ? ExtraParams.RenderMaterials(x, 0) : null);
+        }
     }
 
     internal void OnObjectUpdateCompressedPacket(object? sender, PacketReceivedEventArgs e)
     {
         if (e.Packet is not ObjectUpdateCompressedPacket p || e.Simulator is not { } sim)
             return;
+        if (RawParticleSeen is { } rawParticles)
+            foreach (var b in p.ObjectData)
+                if (b.Data is { Length: >= 84 } raw)
+                    rawParticles(new Viewer.Core.Protocol.RawParticleBytes(Viewer.Core.Protocol.RawParticleKind.CompressedUpdate,
+                        ExtraParams.UuidFromBytes(raw), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(16)), raw[20],
+                        ExtraParams.UuidFromBytes(raw.AsSpan(68)), (byte[])raw.Clone()));
         foreach (var b in p.ObjectData)
-            if (b.Data is { } d && ExtraParams.CompressedLayout(d, out uint local, out byte pcode, out int at) && pcode == (byte)PCode.Prim)
+        {
+            if (b.Data is not { } d)
+                continue;
+            // the library keeps no particle system from a compressed update (its legacy block is cut to the wrong length and the new block is never read), so they are read here
+            if (ParticleBlock.ReadCompressed(d, out var particles))
+                ParticleSeen(sim, particles.LocalId, particles.FullId, particles.OwnerId, particles.System);
+            if (ExtraParams.CompressedLayout(d, out uint local, out byte pcode, out int at) && pcode == (byte)PCode.Prim)
                 PbrSeen(sim, local, ExtraParams.RenderMaterials(d, at));
+        }
+    }
+
+    /// <summary>
+    /// Raises an object's particle system (null: it has none) when it, or the owner the update named, differs from the last one raised for it. An update that
+    /// names none removes the system the object had, as the official viewer's unpack does (llviewerobject.cpp:6411-6506); the owner of a removal is the old one,
+    /// because an update only names its owner when it carries a system (llviewerobject.cpp:1344).
+    /// </summary>
+    internal void ParticleSeen(Simulator sim, uint localId, Guid fullId, Guid ownerId, Viewer.Core.World.ParticleSystemData? system)
+    {
+        Guid raisedOwner;
+        lock (_particles)
+        {
+            if (!_particles.TryGetValue(sim, out var bySim))
+                _particles[sim] = bySim = new();
+            bool had = bySim.TryGetValue(localId, out var last);
+            if (system is null)
+            {
+                if (!had)
+                    return;
+                bySim.Remove(localId);
+                raisedOwner = last!.OwnerId;
+            }
+            else
+            {
+                var next = new Viewer.Core.World.ParticleSource(localId, fullId, ownerId, system);
+                if (had && last == next)
+                    return;
+                bySim[localId] = next;
+                raisedOwner = ownerId;
+            }
+        }
+        Raise(new ParticleSourceChanged(Map(sim), localId, fullId, raisedOwner, system));
+    }
+
+    /// <summary>Stops the particle systems of the objects killed (the official viewer deletes an object's source when the object dies, llviewerobject.cpp:497-500).</summary>
+    private void ForgetParticles(Simulator? sim, IEnumerable<uint> ids)
+    {
+        if (sim is null)
+            return;
+        var gone = new List<Viewer.Core.World.ParticleSource>();
+        lock (_particles)
+            if (_particles.TryGetValue(sim, out var bySim))
+                foreach (var id in ids)
+                    if (bySim.Remove(id, out var had))
+                        gone.Add(had);
+        foreach (var g in gone)
+            Raise(new ParticleSourceChanged(Map(sim), g.LocalId, g.FullId, g.OwnerId, null));
     }
 
     /// <summary>Raises an object's render material entries when they differ from the last ones raised for it.</summary>
