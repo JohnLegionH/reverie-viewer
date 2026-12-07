@@ -388,7 +388,7 @@ public class AvatarTests
         return Vector3.Lerp(Vector3.Transform(x, skin[p.BoneA[v]]), Vector3.Transform(x, skin[p.BoneB[v]]), p.WeightB[v]);
     }
 
-    internal static byte[] Llm(Vector3[] pos, ushort[] indices, float[]? weights, string[] joints, bool detail, (string Name, int[] Index, Vector3[] Coords, Vector3[] Normals, Vector2[] Uvs)[]? morphs = null)
+    internal static byte[] Llm(Vector3[] pos, ushort[] indices, float[]? weights, string[] joints, bool detail, (string Name, int[] Index, Vector3[] Coords, Vector3[] Normals, Vector2[] Uvs)[]? morphs = null, (int Src, int Dst)[]? remaps = null)
     {
         var ms = new MemoryStream();
         var w = new BinaryWriter(ms);
@@ -426,7 +426,8 @@ public class AvatarTests
             }
         }
         w.Write(Encoding.ASCII.GetBytes("End Morphs".PadRight(64, '\0')));
-        w.Write(0);   // no remaps
+        w.Write(remaps?.Length ?? 0);
+        foreach (var (src, dst) in remaps ?? []) { w.Write(src); w.Write(dst); }
         return ms.ToArray();
     }
 

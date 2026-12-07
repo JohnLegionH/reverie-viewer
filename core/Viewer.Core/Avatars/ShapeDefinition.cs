@@ -49,6 +49,9 @@ public sealed class ShapeDefinition
     /// <summary>The morph parameters listed under the level-0 body meshes, in file order (a parameter named under two meshes appears twice).</summary>
     public IReadOnlyList<MorphParam> Morphs { get; }
 
+    /// <summary>The morphs the file's morph_masks block names, by parameter name, with the bake slot whose mask each takes.</summary>
+    public IReadOnlyDictionary<string, MaskedMorph> MaskedMorphs { get; private init; } = new Dictionary<string, MaskedMorph>();
+
     public IReadOnlyDictionary<int, ShapeParam> Params => _params;
 
     /// <summary>The parameters in ascending id order (the order the official viewer applies them in).</summary>
@@ -97,7 +100,21 @@ public sealed class ShapeDefinition
             if (map.TryGetValue(id, out var already) && (already.Bones.Count > 0 || already.Driven.Count > 0 || (bones.Count == 0 && driven.Count == 0))) continue;
             map[id] = new ShapeParam(id, e.GetAttribute("name"), min, max, def, sex, bones, driven);
         }
-        return new ShapeDefinition(map, BodyMorph.ParseMorphs(doc));
+        return new ShapeDefinition(map, BodyMorph.ParseMorphs(doc)) { MaskedMorphs = ParseMaskedMorphs(doc) };
+    }
+
+    /// <summary>The bake slot each body region's mask comes from (the official dictionary's baked texture of a region name).</summary>
+    private static string? SlotOfRegion(string region) => region switch { "head" => "head", "upper_body" => "upper", "lower_body" => "lower", _ => null };
+
+    /// <summary>The morph_masks block: for each named morph the bake slot of its body region and whether its mask is inverted (a region that is no body bake is skipped).</summary>
+    private static Dictionary<string, MaskedMorph> ParseMaskedMorphs(XmlDocument doc)
+    {
+        var masked = new Dictionary<string, MaskedMorph>(StringComparer.Ordinal);
+        foreach (var block in doc.GetElementsByTagName("morph_masks").OfType<XmlElement>())
+            foreach (var m in block.ChildNodes.OfType<XmlElement>().Where(e => e.Name == "mask"))
+                if (m.GetAttribute("morph_name") is { Length: > 0 } name && SlotOfRegion(m.GetAttribute("body_region")) is { } slot)
+                    masked[name] = new MaskedMorph(slot, m.GetAttribute("invert") is "true" or "1");
+        return masked;
     }
 
     private static float Num(XmlElement e, string name, float fallback) =>

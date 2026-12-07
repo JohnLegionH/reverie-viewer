@@ -35,6 +35,8 @@ public sealed class LlmMesh
     /// <summary>The shape morphs the file carries, by name (empty when it has none, as the lower-detail files and the synthetic meshes of tests).</summary>
     public IReadOnlyDictionary<string, MorphTarget> Morphs { get; init; } = NoMorphs;
     public bool Weighted => Weights.Length > 0;
+    /// <summary>The file's vertex remaps: a vertex that repeats another's place (a seam) to the vertex whose texture coordinate the morph masks read.</summary>
+    public IReadOnlyDictionary<int, int> SharedVertices { get; init; } = new Dictionary<int, int>();
 
     public static LlmMesh Parse(ReadOnlySpan<byte> b)
     {
@@ -71,8 +73,9 @@ public sealed class LlmMesh
             int z = name.IndexOf((byte)0);
             joints[i] = Encoding.ASCII.GetString(z < 0 ? name : name[..z]);
         }
-        var morphs = r.Remaining > 0 ? MorphTarget.ReadAll(r.Rest()) : NoMorphs;
-        return new LlmMesh { VertexCount = n, Positions = pos, Normals = nrm, Uvs = uv, Weights = w, Indices = idx, SkinJoints = joints, MeshPosition = position, MeshScale = scale, Morphs = morphs };
+        var remaps = new Dictionary<int, int>();
+        var morphs = r.Remaining > 0 ? MorphTarget.ReadAll(r.Rest(), out remaps) : NoMorphs;
+        return new LlmMesh { VertexCount = n, Positions = pos, Normals = nrm, Uvs = uv, Weights = w, Indices = idx, SkinJoints = joints, MeshPosition = position, MeshScale = scale, Morphs = morphs, SharedVertices = remaps };
     }
 
     private static readonly IReadOnlyDictionary<string, MorphTarget> NoMorphs = new Dictionary<string, MorphTarget>();

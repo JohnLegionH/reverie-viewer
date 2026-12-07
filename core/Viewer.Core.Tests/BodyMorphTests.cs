@@ -458,6 +458,12 @@ public class BodyMorphTests
         return wire;
     }
 
+    /// <summary>A mask of 255 on each body bake: every masked morph at its whole weight.</summary>
+    internal static readonly IReadOnlyDictionary<string, MorphMask> FullMasks = new Dictionary<string, MorphMask>
+    {
+        ["head"] = new([255], 1, 1), ["upper"] = new([255], 1, 1), ["lower"] = new([255], 1, 1),
+    };
+
     private static void BodyAgainstTheFiles(Dictionary<int, byte> wire)
     {
         string dir = CharacterFactAttribute.Folder!;
@@ -468,7 +474,8 @@ public class BodyMorphTests
         var shape = AvatarShape.From(rig, def, new VisualParamSet(wire.OrderBy(kv => kv.Key).Select(kv => kv.Value), [.. wire.Keys.OrderBy(k => k)]));
         var (weight, male) = RealWeights(lad, wire);
         Assert.Equal(male, shape.Male);
-        var morphed = BodyMorph.Compute(body, def, shape);
+        // the second computation below applies every morph in full: the bakes' morph masks, at 255 everywhere, are the same thing (a masked morph with no mask is off, FaceMaskTests)
+        var morphed = BodyMorph.Compute(body, def, shape, FullMasks);
         int changedParts = 0;
         for (int pi = 0; pi < body.Parts.Count; pi++)
         {

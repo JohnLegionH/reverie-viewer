@@ -63,6 +63,7 @@ public partial class TestRender
             "crowd" => await AvatarCrowd(body, surfaces, assets, args),
             "shapelook" => await AvatarShapeLook(body, surfaces, Arg(args, "--tr-alter=")),
             "faceshape" => await AvatarFaceShape(body, surfaces, Arg(args, "--tr-alter=")),
+            "facemask" => await AvatarFaceMask(body, surfaces, assets, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "morphlook" => await AvatarMorphLook(body, surfaces, Arg(args, "--tr-alter=")),
             "editlook" => await AvatarEditLook(body, surfaces, dir, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "bakelook" => await AvatarBakeLook(body, surfaces, Arg(args, "--tr-textures="), Arg(args, "--tr-alter=")),

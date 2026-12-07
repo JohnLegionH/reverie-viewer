@@ -425,11 +425,11 @@ public sealed class AvatarLayer : IDisposable
     /// <summary>The body's surfaces with an avatar's shape morphs applied, prepared off the main thread (reads the body only); null when the
     /// shape morphs nothing, so the avatar keeps the layer's shared mesh.</summary>
     public static PreparedSkinnedSurface[]? PrepareMorphed(AvatarBody body, ShapeDefinition def, AvatarShape shape, int handPose = HandMotion.Relaxed, bool shapeless = false,
-        IReadOnlyDictionary<string, float>? face = null)
+        IReadOnlyDictionary<string, float>? face = null, IReadOnlyDictionary<string, MorphMask>? masks = null)
     {
         // an avatar whose hands are not relaxed needs its own body even when its shape morphs nothing, since the shared body has relaxed hands
         // the face's expression weights (by name) ride along with the hand pose's
-        var morphed = BodyMorph.Compute(body, def, shape, AvatarFaceSurfaces.Named(HandWeights(handPose), face), onlyNamed: shapeless);
+        var morphed = BodyMorph.Compute(body, def, shape, AvatarFaceSurfaces.Named(HandWeights(handPose), face), onlyNamed: shapeless, masks);
         if (morphed is null) return handPose == HandMotion.Relaxed ? null : body.Parts.Select(p => AvatarSurfaceData.Encode(p, body.Palette.Length)).ToArray();
         return body.Parts.Select((p, i) => AvatarSurfaceData.Encode(p, morphed[i], body.Palette.Length)).ToArray();
     }
