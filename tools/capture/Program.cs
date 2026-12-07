@@ -20,7 +20,7 @@ using Viewer.Core.Session;
 //   with --avatar, also the grid's built-in stand and walk animations (kept if they read as animations) and this
 //   avatar's own server bakes (kept if they pass the decode guard), with self-bakes.json naming each bake slot's texture.
 //   f55     --accounts <file> --a tester1 --b viewer1 --start "uri:Alpha&128&128&25" [--settle 5] [--observe 20]
-//   te-capture --accounts <file> --account tester2 --id <object uuid> --start "uri:Alpha&128&128&25" [--faces 6] [--wait 90]
+//   te-capture --accounts <file> --account <alias> --id <object uuid> --start "uri:Alpha&128&128&25" [--faces 6] [--wait 90]
 //   one shot: logs the account in, waits for the full object update of the prim with that UUID, prints its TextureEntry as hex
 //   (TE-HEX) and the decoded fields of the default and of each face (TE-DEFAULT, TE-FACE), then logs out. The bytes are the
 //   packet's own, not the library's parse. Sends nothing but the login and the logout. Exit 0 found, 1 not found or login failed.
