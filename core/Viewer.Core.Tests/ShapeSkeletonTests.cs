@@ -447,6 +447,13 @@ public class ShapeSkeletonTests
             if (j == SkinBinding.Root) continue;
             var expected = joints.World(j);
             var actual = body.Skeleton.DefaultWorld[j] * matrices[i];
+            if (body.PaletteUnscaled[i])
+            {
+                // a rigid part's entry (the system eyeball) is the joint's world without its own scale: same place, same turn
+                Assert.True(Vector3.Distance(expected.Translation, actual.Translation) < 2e-4f, $"{body.Skeleton.Joints[j].Name} rigid entry is not at the joint");
+                Assert.True(MathF.Abs(actual.GetDeterminant() - 1f) < 2e-4f, $"{body.Skeleton.Joints[j].Name} rigid entry carries a scale");
+                continue;
+            }
             for (int r = 0; r < 4; r++)
                 for (int c = 0; c < 4; c++)
                     Assert.True(MathF.Abs(expected[r, c] - actual[r, c]) < 2e-4f, $"{body.Skeleton.Joints[j].Name} [{r},{c}] {expected[r, c]} vs {actual[r, c]}");
