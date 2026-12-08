@@ -199,3 +199,5 @@ core/Viewer.Core/Avatars/BuiltInAnimations.cs	LGPL-2.1-only	Copyright (C) 2010, 
 core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	@file llviewerpartsource.cpp
 core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	@file llviewerpartsim.cpp
 core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.
+core/Viewer.Core/World/ParticleDraw.cs	LGPL-2.1-only	@file llvopartgroup.cpp
+core/Viewer.Core/World/ParticleDraw.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.

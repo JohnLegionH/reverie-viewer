@@ -19,6 +19,8 @@
     <EmbeddedResource Include="World\Data\cloud-noise.tga" LogicalName="cloud-noise.tga" />
     <!-- The terrain blend ramp picture (THIRD-PARTY-NOTICES.md), read by TerrainRamp. -->
     <EmbeddedResource Include="World\Data\terrain-ramp.raw" LogicalName="terrain-ramp.raw" />
+    <!-- The default particle picture (THIRD-PARTY-NOTICES.md), read by ParticleDefaultTexture. -->
+    <EmbeddedResource Include="World\Data\pixiesmall.j2c" LogicalName="pixiesmall.j2c" />
   </ItemGroup>
 
   <ItemGroup>

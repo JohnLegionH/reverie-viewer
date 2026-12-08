@@ -318,6 +318,9 @@ public sealed class ParticleSimulator
     /// <summary>Every live particle, group by group.</summary>
     public IReadOnlyList<SimParticle> Particles => _groups.SelectMany(g => g.Particles).ToList();
 
+    /// <summary>The groups of particles as they stand, for the drawing (<see cref="ParticleDraw"/>); not a copy, and not to be changed.</summary>
+    internal IReadOnlyList<ParticleGroup> DrawGroups => _groups;
+
     public int SourceCount => _sources.Count(s => !s.IsDead);
 
     public IReadOnlyList<SimSource> Sources => _sources.FindAll(s => !s.IsDead);

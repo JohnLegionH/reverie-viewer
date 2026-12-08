@@ -151,6 +151,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     (file header `llenvmanager.cpp`, copyright 2011) and `indra/newview/llsettingsvo.cpp` (copyright 2017).
   - `core/Viewer.Core/World/Data/cloud-noise.tga`: a byte-identical copy of `indra/newview/app_settings/windlight/clouds2.tga`, the viewer's default cloud noise picture. It is a
     texture of the viewer repository, which is under the licence above; no separate licence for it was found in that repository.
+  - `core/Viewer.Core/World/ParticleDraw.cs` (which particles are drawn and the square each one is): `indra/newview/llvopartgroup.cpp` (`LLVOPartGroup::updateGeometry`'s area budget and small-particle drop,
+    `getGeometry`'s orientation of a particle's square, `LLParticlePartition::getGeometry`'s rule for which particles share a draw; copyright 2010). The file carries the header of `llvopartgroup.cpp`.
+  - `core/Viewer.Core/World/Data/pixiesmall.j2c`: a byte-identical copy of `indra/newview/skins/default/textures/pixiesmall.j2c`, the viewer's default particle picture (drawn when a
+    particle system names no texture: `indra/newview/llviewertexturelist.cpp` and `llviewerobject.cpp`), a 128 x 128 picture with an alpha channel. The Firestorm source tree holds the same file.
+    It is a texture of the viewer repository, which is under the licence above, and a viewer skin picture, so the viewer repository's `doc/LICENSE-logos.txt` notice for its artwork
+    (Creative Commons Attribution-Share Alike 3.0, copied unchanged to `ThirdPartyLicenses/LICENSE-secondlife-viewer-artwork-CC-BY-SA-3.0.txt`) is shipped with it. The file carries no
+    notice of its own and no separate licence for it was found in that repository. It is not changed.
   - `host/Viewer.Godot/Presentation/EnvironmentLayer.cs` (the cloud layer of the sky shader): `indra/newview/app_settings/shaders/class1/deferred/cloudsV.glsl`
     (file header `WLCloudsV.glsl`) and `cloudsF.glsl` (copyright 2005 for both).
   - `core/Viewer.Core/Appearance/WearableAsset.cs` (the wearable file's layout and limits, `TerseWeight`): `indra/llappearance/llwearable.cpp` (`importStream`, `exportStream`, `terse_F32_to_string`).
