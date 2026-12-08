@@ -28,7 +28,7 @@ public sealed class ParticleLayer : IDisposable
 
     private readonly Rid _scenario;
     private readonly TextureSource? _textures;
-    private ArrayMesh? _quad;
+    private Rid _quad;   // the engine mesh of one square, handed over as every surface is (PrimLayer.HandOver)
     private readonly Dictionary<ParticleBatchKey, Batch> _batches = new();
     private readonly Dictionary<string, Shader> _shaders = new();
     private readonly Dictionary<Guid, TextureEntry> _entries = new();
@@ -144,9 +144,9 @@ public sealed class ParticleLayer : IDisposable
         string code = ShaderCode(map, key.Emissive);
         if (!_shaders.TryGetValue(code, out var shader))
             _shaders[code] = shader = new Shader { Code = code };
-        _quad ??= MakeQuad();
+        if (!_quad.IsValid) _quad = MakeQuad();
         b = new Batch { MultiMesh = Rids.MultiMeshCreate("particle batch"), ShaderKey = code, Material = new ShaderMaterial { Shader = shader } };
-        RenderingServer.MultimeshSetMesh(b.MultiMesh, _quad.GetRid());
+        RenderingServer.MultimeshSetMesh(b.MultiMesh, _quad);
         b.Instance = Rids.InstanceCreate2(b.MultiMesh, _scenario, "particle batch instance");
         RenderingServer.InstanceSetLayerMask(b.Instance, GlowPass.NotInGlowLayer);   // not in the glow picture (glow is drawn by a later stage)
         RenderingServer.InstanceGeometrySetCastShadowsSetting(b.Instance, RenderingServer.ShadowCastingSetting.Off);
@@ -155,16 +155,18 @@ public sealed class ParticleLayer : IDisposable
         return b;
     }
 
-    private static ArrayMesh MakeQuad()
+    /// <summary>One square two metres on a side (its corners at plus and minus one) in the engine's axes, facing +z, with its picture's corners; each instance's
+    /// transform turns, sizes and places it.</summary>
+    private static Rid MakeQuad()
     {
-        var arrays = new global::Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = new[] { new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0) };
-        arrays[(int)Mesh.ArrayType.Normal] = new[] { Vector3.Back, Vector3.Back, Vector3.Back, Vector3.Back };
-        arrays[(int)Mesh.ArrayType.TexUV] = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
-        arrays[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        var surface = MeshSurfaceData.Encode(
+            [-1f, -1f, 0f, 1f, -1f, 0f, 1f, 1f, 0f, -1f, 1f, 0f],
+            [0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f],
+            [0, 1, 2, 0, 2, 3],
+            [0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f],
+            colors: null, slAxes: false, reverseWinding: false);
+        var mesh = Rids.MeshCreate("particle quad");
+        PrimLayer.HandOver(mesh, surface);
         return mesh;
     }
 
@@ -297,7 +299,6 @@ void fragment() {
     {
         foreach (var e in _entries.Values) if (e.Texture is not null) yield return ("particle texture", e.Texture);
         if (_default is not null) yield return ("default particle texture", _default);
-        if (_quad is not null) yield return ("particle quad", _quad);
         foreach (var b in _batches.Values) yield return ("particle material", b.Material);
         foreach (var s in _shaders.Values) yield return ("particle shader", s);
     }
@@ -314,8 +315,7 @@ void fragment() {
         _entries.Clear();
         _default?.Dispose();
         _default = null;
-        _quad?.Dispose();
-        _quad = null;
+        if (_quad.IsValid) { Rids.Free(_quad); _quad = default; }
         foreach (var s in _shaders.Values) s.Dispose();
         _shaders.Clear();
     }

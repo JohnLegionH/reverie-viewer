@@ -72,14 +72,14 @@ public static class ParticleBlend
 {
     public const byte One = 0, Zero = 1, DestColour = 2, SourceColour = 3, OneMinusDestColour = 4, OneMinusSourceColour = 5, SourceAlpha = 7, OneMinusSourceAlpha = 9;
 
-    private static readonly byte[] Valid = [One, Zero, DestColour, SourceColour, OneMinusDestColour, OneMinusSourceColour, SourceAlpha, OneMinusSourceAlpha];
+    private static readonly IReadOnlyList<byte> Valid = Array.AsReadOnly<byte>([One, Zero, DestColour, SourceColour, OneMinusDestColour, OneMinusSourceColour, SourceAlpha, OneMinusSourceAlpha]);
 
     /// <summary>The factor values a particle may carry.</summary>
     public static IReadOnlyList<byte> ValidFactors => Valid;
 
-    public static bool IsValid(byte factor) => Array.IndexOf(Valid, factor) >= 0;
+    public static bool IsValid(byte factor) => Valid.Contains(factor);
 
-    private static readonly Dictionary<(byte, byte), ParticleBlendMapping> Table = Build();
+    private static readonly IReadOnlyDictionary<(byte, byte), ParticleBlendMapping> Table = Build();
 
     /// <summary>The drawing of a pair. A pair with an unsupported factor (destination alpha, one minus destination alpha, or a value above 9) is the default pair's.</summary>
     public static ParticleBlendMapping Map(byte source, byte dest)

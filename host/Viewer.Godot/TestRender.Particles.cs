@@ -27,7 +27,7 @@ public partial class TestRender
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
     {
         var rig = MakeRig();
-        var env = rig.Environment.Environment!;
+        var env = Stage.EnvironmentOf(rig.Environment);
         env.BackgroundColor = new Color(0.35f, 0.50f, 0.25f);
         rig.Sun.LightEnergy = 1.0f;
         rig.Camera.Fov = 60f;

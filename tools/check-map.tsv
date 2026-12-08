@@ -64,7 +64,7 @@
 ^core/Viewer\.Core/World/LookSummary\.cs$	terrain
 ^core/Viewer\.Core/World/BlendOrder\.cs$	objects,avatars,environment,build
 # full because: any other World file (WorldState, the object table, materials, lights, motion, appearance, trees, terrain data) is the shared model the protocol fills and every layer reads, or is used by a hub or the session as well; the code shows no narrower set. A new World file lands here until it is placed above.
-^core/Viewer\.Core/World/(?!(CloudNoise|CloudLighting|SunDisc|WaterShading|WaterWaves|UnderwaterView|FixedSkyStore|KnownSkies|WaterPlan|SkyProbe|ToneMap|GlowChooser|ProjectorPicture|ViewFrustum|Glow|AutoMask|GlowOccluders|TreeNoise|LookSummary|BlendOrder)\.cs$)	full
+^core/Viewer\.Core/World/(?!(CloudNoise|CloudLighting|SunDisc|WaterShading|WaterWaves|UnderwaterView|FixedSkyStore|KnownSkies|WaterPlan|SkyProbe|ToneMap|GlowChooser|ProjectorPicture|ViewFrustum|Glow|AutoMask|GlowOccluders|TreeNoise|LookSummary|BlendOrder|ParticleBlend|ParticleDraw|ParticleDefaultTexture|WorldParticleScene)\.cs$)	full
 # Main.cs alone: one render case from each area on Vulkan; the next full gate runs the full set.
 ^host/Viewer\.Godot/Main\.cs$	mainsample
 ^host/Viewer\.Godot/PointerControl\.cs$|^host/Viewer\.Shell/PointerGate\.cs$	mainsample
@@ -99,6 +99,8 @@
 ^core/Viewer\.Core/Building/	build,smoke
 ^fixtures/build/	build
 # The sky, the water and the light.
+# Particles: the drawing builder, the blend table, the default picture and the scene adapter (core), the layer and its host, and the particle render cases.
+^(core/Viewer\.Core/World/(ParticleBlend|ParticleDraw|ParticleDefaultTexture|WorldParticleScene)\.cs|core/Viewer\.Core/World/Data/pixiesmall\.j2c|host/Viewer\.Godot/(TestRender\.Particles|Presentation/(ParticleLayer|ParticleHost))\.cs)$	particles
 ^host/Viewer\.Godot/(Main\.Environment|TestRender\.(Clouds|Haze|SunDisc|SkyCycle|WorldLight|SkinLight|Underwater)|Presentation/(EnvironmentLayer|HdrTonemap|ProbeCapture))\.cs$	environment
 ^fixtures/environment/	environment
 # Avatars.

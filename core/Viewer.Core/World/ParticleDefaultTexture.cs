@@ -13,31 +13,22 @@ namespace Viewer.Core.World;
 /// </summary>
 public static class ParticleDefaultTexture
 {
-    private static byte[]? _bytes;
-    private static Viewer.Core.Imaging.DecodedTexture? _decoded;
-    private static readonly object Gate = new();
+    // Both are made once from the bundled file and never change, so one copy serves every session.
+    private static readonly Lazy<byte[]> Bytes = new(Load);
+    private static readonly Lazy<Viewer.Core.Imaging.DecodedTexture?> Picture = new(() => LmvTexture.Decode(Bytes.Value).Texture);
+
+    private static byte[] Load()
+    {
+        using var s = typeof(ParticleDefaultTexture).Assembly.GetManifestResourceStream("pixiesmall.j2c")
+            ?? throw new InvalidOperationException("the default particle picture is not bundled");
+        using var m = new MemoryStream();
+        s.CopyTo(m);
+        return m.ToArray();
+    }
 
     /// <summary>The JPEG 2000 codestream as bundled.</summary>
-    public static byte[] Codestream()
-    {
-        lock (Gate)
-        {
-            if (_bytes is not null) return _bytes;
-            using var s = typeof(ParticleDefaultTexture).Assembly.GetManifestResourceStream("pixiesmall.j2c")
-                ?? throw new InvalidOperationException("the default particle picture is not bundled");
-            using var m = new MemoryStream();
-            s.CopyTo(m);
-            return _bytes = m.ToArray();
-        }
-    }
+    public static byte[] Codestream() => Bytes.Value;
 
     /// <summary>The decoded picture (full size, RGBA, no mipmaps); null when the codestream will not decode.</summary>
-    public static Viewer.Core.Imaging.DecodedTexture? Decoded()
-    {
-        lock (Gate)
-        {
-            if (_decoded is not null) return _decoded;
-            return _decoded = LmvTexture.Decode(Codestream()).Texture;
-        }
-    }
+    public static Viewer.Core.Imaging.DecodedTexture? Decoded() => Picture.Value;
 }

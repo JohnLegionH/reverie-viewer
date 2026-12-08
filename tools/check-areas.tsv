@@ -21,3 +21,4 @@ environment	^(haze|sundisc|shared_env|water|underwater|personal_sky|sky|clouds?_
 avatars	^(avatars|avatarprep|crowd|arrival|skinlight|skinnormal|nametags|pipeline_gate_crowd|lifecycle_avatars|proportions|ui_appearance|ui_outfits)	vulkan	no
 terrain	^(golden_|negative_|terrain|seam_|neighbours|path_terrain|region_|lifecycle_|trees)	vulkan	no
 objects	^(zoo|mesh|detail|layered|glow|projector|blended|meshprep|busy|merge|tex_|auto_mask|mat_|alphazoo|readback|mipcheck|colour|orient|banlines|select|trees|sharedtex|surfaces|primlod|sculpt|decodedbound|region_|viewreuse|keptcollections|engineerrors|warmup|pipeline_gate|teardown|lifecycle_)	vulkan	no
+particles	^particles	vulkan,d3d12	no
