@@ -27,6 +27,8 @@ public partial class TestRender
     ///            has no source-alpha factor (the official viewer lifts the cut-off for it, lldrawpoolalpha.cpp:776-783), must show.
     ///   world:   sources in a world (a prim and an object worn on an avatar) drawn through <see cref="ParticleHost.OnFrame"/>, the call the viewer's main loop makes each frame: the
     ///            host takes the sources from the world, finds the worn one's place from the attachment point the test gives, steps the simulation and draws.
+    ///   glow:    a particle with a glow weight beside one with none, over a flat background with the glow pass on: the pixels just outside the glowing one's edge are
+    ///            brighter than the background (its halo), and the same place by the other is not.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
     /// </summary>
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
@@ -62,13 +64,17 @@ public partial class TestRender
             case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
             case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
             case "fade": extra = BuildFadeScene(frame, faint, rig.Camera, probes); break;
+            case "glow":
+                extra = BuildGlowScene(frame, white, rig.Camera, probes);
+                rig.Root.AddChild(new GlowPass(null, rig.World, rig.Environment) { Particles = layer });
+                break;
             case "world":
                 host = BuildWorldScene(rig.Scenario, rig.Camera, probes, out extra);
                 host.Layer.DrawNothing = alter == "noparticles";
                 layer.Dispose();
                 layer = host.Layer;
                 break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade or world");
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow or world");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
@@ -290,6 +296,29 @@ public partial class TestRender
         var (ax, ay) = PixelOf(cam, Place(3f));
         probes.Add(new Probe("add pair has no cut-off", ax, ay, i => Enc(ParticleBlend.Reference(FactorOne, FactorOne, white, under, Lin(Background(i)))), 0.02));
         return new { stack = FadeStack, under_cutoff = under, over_cutoff = over, shown_over = shown };
+    }
+
+    // ---- glow: a particle's glow weight -----------------------------------------------------------------------------------------------
+
+    private object BuildGlowScene(ParticleDrawFrame frame, Guid texture, Camera3D cam, List<Probe> probes)
+    {
+        // one pair, emissive white squares: the left one glows (weight 1), the right one has the same square and no glow
+        var glowing = new ParticleBatchKey(texture, ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha, true, true);
+        var plain = new ParticleBatchKey(texture, ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha, true, false);
+        var size = new System.Numerics.Vector2(2f, 2f);
+        var leftAt = new System.Numerics.Vector3(-3f, 12f, 0f);
+        var rightAt = new System.Numerics.Vector3(3f, 12f, 0f);
+        Single(frame, glowing).Add(QuadFacing(leftAt, size, System.Numerics.Vector4.One, glow: 1f));
+        Single(frame, plain).Add(QuadFacing(rightAt, size, System.Numerics.Vector4.One));
+        Color Background(Image i) => i.GetPixel(2, 2);
+        // a point 0.35 m outside the square's side (the halo spreads a little further than that)
+        var (lx, ly) = PixelOf(cam, leftAt + new System.Numerics.Vector3(-1.35f, 0f, 0f));
+        probes.Add(new Probe("the glow's halo lies outside the glowing particle", lx, ly, Background, 0.015, true));
+        var (rx, ry) = PixelOf(cam, rightAt + new System.Numerics.Vector3(1.35f, 0f, 0f));
+        probes.Add(new Probe("no halo outside the particle that does not glow", rx, ry, Background, 0.006));
+        var (cx, cy) = PixelOf(cam, leftAt);
+        probes.Add(new Probe("the glowing particle itself shows", cx, cy, Background, 0.15, true));
+        return new { glow_weight = 1f };
     }
 
     // ---- world: sources in a world, drawn through the host's frame hook ---------------------------------------------------------------

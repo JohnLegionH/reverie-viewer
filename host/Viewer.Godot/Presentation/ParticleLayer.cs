@@ -79,6 +79,10 @@ public sealed class ParticleLayer : IDisposable
     /// <summary>Engine multi-meshes held (drawn or kept for reuse).</summary>
     public int BatchesHeld => _batches.Count;
     public int TexturesHeld => _entries.Count;
+    /// <summary>Squares drawn this frame that glow (a glow weight above 0), and a sphere round each batch that holds one (the glow pass builds itself while one is in view).</summary>
+    public int GlowQuads { get; private set; }
+    public IReadOnlyList<(Vector3 Centre, float Radius)> GlowSpheres => _glowSpheres;
+    private readonly List<(Vector3 Centre, float Radius)> _glowSpheres = new();
 
     private static Vector3 ToEngine(System.Numerics.Vector3 v) => new(v.X, v.Z, -v.Y);
 

@@ -970,11 +970,11 @@ function Invoke-TreeCases {
 }
 
 function Invoke-ParticleCases {
-    # particles drawn by the particle layer (--tr-particles=blend|texture|sim|fade|world), each square or pixel probed against its own arithmetic: the 64 blend pairs
+    # particles drawn by the particle layer (--tr-particles=blend|texture|sim|fade|glow|world), each square or pixel probed against its own arithmetic: the 64 blend pairs
     # (exact pairs against the official blend, all pairs against the Godot mapping), the picture's quarters and the shape, and simulator particles drawn far
     # to near; the control (--tr-alter=noparticles) draws nothing and must FAIL the same probes
     foreach ($be in $Backends) {
-        foreach ($kind in @('blend', 'texture', 'fade', 'world')) {
+        foreach ($kind in @('blend', 'texture', 'fade', 'glow', 'world')) {
             $r = Invoke-Render $be "particles-$kind-$be" "--tr-particles=$kind"
             $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.particles.failed -eq 0 -and $r.Json.particles.probes -gt 0 -and $r.Json.particles.quads_drawn -gt 0
             Add-Case "particles_${kind}_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) probes $($r.Json.particles.probes), off $($r.Json.particles.failed), squares drawn $($r.Json.particles.quads_drawn)$(if (-not $ok -and $r.Json) { ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
