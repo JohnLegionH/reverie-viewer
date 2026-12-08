@@ -27,6 +27,8 @@ public sealed class ParticleLayer : IDisposable
     private const int KeepFrames = 300;
     /// <summary>The official minimum alpha, about 1/255 (<c>MINIMUM_ALPHA</c>, lldrawpoolalpha.cpp:63): under it a fragment is dropped.</summary>
     internal const float MinimumAlpha = 0.004f;
+    /// <summary>How far, in metres, the glow of a batch is taken to reach beyond its squares when asking whether it is in view.</summary>
+    private const float GlowReach = 2f;
 
     private readonly Rid _scenario;
     private readonly TextureSource? _textures;
@@ -93,6 +95,8 @@ public sealed class ParticleLayer : IDisposable
         _uploadsThisFrame = 0;
         BatchesDrawn = QuadsDrawn = BatchesWaiting = 0;
         foreach (var b in _batches.Values) b.Count = 0;
+        GlowQuads = 0;
+        _glowSpheres.Clear();
         if (!DrawNothing)
             foreach (var batch in frame.Batches)
                 PresentBatch(batch);
@@ -149,20 +153,33 @@ public sealed class ParticleLayer : IDisposable
         b.Count = n;
         BatchesDrawn++;
         QuadsDrawn += n;
+        if (batch.Key.HasGlow)
+        {
+            int glowing = 0;
+            for (int i = 0; i < n; i++)
+                if (batch.Quads[i].Glow > 0f) glowing++;
+            if (glowing > 0)
+            {
+                GlowQuads += glowing;
+                // the halo reaches a little beyond the squares: the sphere holds the batch's box with two metres to spare
+                _glowSpheres.Add(((lo + hi) * 0.5f, (hi - lo).Length() * 0.5f + GlowReach));
+            }
+        }
     }
 
     private Batch BatchFor(ParticleBatchKey key)
     {
         if (_batches.TryGetValue(key, out var b)) return b;
         var map = ParticleBlend.Map(key.BlendSource, key.BlendDest);
-        string code = ShaderCode(map, key.Emissive, CutsOffFaint(key.BlendSource, key.BlendDest));
+        string code = ShaderCode(map, key.Emissive, CutsOffFaint(key.BlendSource, key.BlendDest), key.HasGlow);
         if (!_shaders.TryGetValue(code, out var shader))
             _shaders[code] = shader = new Shader { Code = code };
         if (!_quad.IsValid) _quad = MakeQuad();
         b = new Batch { MultiMesh = Rids.MultiMeshCreate("particle batch"), ShaderKey = code, Material = new ShaderMaterial { Shader = shader } };
         RenderingServer.MultimeshSetMesh(b.MultiMesh, _quad);
         b.Instance = Rids.InstanceCreate2(b.MultiMesh, _scenario, "particle batch instance");
-        RenderingServer.InstanceSetLayerMask(b.Instance, GlowPass.NotInGlowLayer);   // not in the glow picture (glow is drawn by a later stage)
+        // a batch that holds glowing particles is in the glow picture too (its shader draws the glow there, GlowCamera); the others are not
+        RenderingServer.InstanceSetLayerMask(b.Instance, key.HasGlow ? 1u | GlowPass.InGlowPicture : GlowPass.NotInGlowLayer);
         RenderingServer.InstanceGeometrySetCastShadowsSetting(b.Instance, RenderingServer.ShadowCastingSetting.Off);
         RenderingServer.InstanceGeometrySetMaterialOverride(b.Instance, b.Material.GetRid());
         _batches[key] = b;
@@ -201,7 +218,7 @@ public sealed class ParticleLayer : IDisposable
     /// A fragment whose picture alpha times colour alpha is under <see cref="MinimumAlpha"/> is not drawn, as the official alpha pass does (alphaF.glsl:233-240),
     /// unless <paramref name="cutOffFaint"/> is false.
     /// </summary>
-    internal static string ShaderCode(ParticleBlendMapping m, bool emissive, bool cutOffFaint = true)
+    internal static string ShaderCode(ParticleBlendMapping m, bool emissive, bool cutOffFaint = true, bool glow = false)
     {
         string mode = m.Mode switch { ParticleBlendMode.Mix => "blend_mix", ParticleBlendMode.Add => "blend_add", ParticleBlendMode.PremulAlpha => "blend_premul_alpha", _ => "blend_mul" };
         string colour = m.Colour switch
@@ -218,21 +235,25 @@ public sealed class ParticleLayer : IDisposable
         return "shader_type spatial;\nrender_mode " + mode + ", cull_disabled, depth_draw_never, shadows_disabled" + (emissive ? ", unshaded" : "") + @";
 uniform sampler2D tex : filter_linear_mipmap, repeat_disable;
 varying vec4 particle_colour;
-
+" + (glow ? "varying float glow_w;\n" + FaceShader.GlowFunctions : "") + @"
 vec3 srgb_to_linear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
 void vertex() {
     particle_colour = COLOR;
-}
+" + (glow ? "    glow_w = INSTANCE_CUSTOM.x;\n" : "") + @"}
 
 void fragment() {
     vec4 texel = texture(tex, UV);
     vec4 c = texel * particle_colour;
     vec3 lin = srgb_to_linear(c.rgb);
     float a = c.a;
-" + (cutOffFaint ? "    if (a < " + MinimumAlpha.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ") discard;\n" : "") + @"    ALBEDO = " + colour + ";\n    ALPHA = " + alpha + ";\n" + (emissive ? "" : "    NORMAL = vec3(0.0, 0.0, 1.0);\n") + "}\n";
+" + (cutOffFaint ? "    if (a < " + MinimumAlpha.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ") discard;\n" : "") + @"    float out_a = " + alpha + ";\n    ALBEDO = " + colour + ";\n    ALPHA = out_a;\n" + (emissive ? "" : "    NORMAL = vec3(0.0, 0.0, 1.0);\n")
+            // the glow picture (GlowPass): the particle's colour times its glow weight and its picture's alpha, as a glowing face draws it (FaceShader); the blend then
+            // adds the share of the colour that out_a gives, so that is divided out. A particle with no glow weight draws nothing there.
+            + (glow ? "    if (" + FaceShader.GlowCamera + ") {\n        if (glow_w <= 0.0) { discard; }\n        ALBEDO *= glow_k(ALBEDO, glow_w * texel.a) / max(out_a, 0.004);\n    }\n" : "")
+            + "}\n";
     }
 
     // ---- textures ------------------------------------------------------------------------------------------------------------------

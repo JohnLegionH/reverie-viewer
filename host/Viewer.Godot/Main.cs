@@ -1229,6 +1229,7 @@ public partial class Main : Node
         _glow = new GlowPass(prims, World(), envNode);   // the glow of faces that glow; draws nothing while none is loaded
         AddChild(_glow);
         _particles = new ParticleHost(session.World, scenario, _textures, attachmentPoints: (uint wearer, int point, out System.Numerics.Matrix4x4 frame) => avatars.TryPoint(wearer, point, out frame));
+        _glow.Particles = _particles.Layer;   // a glowing particle glows in the glow picture too
         _presented = session;
         if (session.NeighboursEnabled) AttachNeighbours(session);
         _cameraFor = (0, 0);
@@ -1275,7 +1276,7 @@ public partial class Main : Node
             // the tags are drawn over the main view, which stays: the frame loop that plans them stops with the world
             ("name tags", () => { _nameTags?.HideAll(); _lastTags = []; }),
             ("glow", () => { if (_glow is not null) { RemoveChild(_glow); _glow.Free(); _glow = null; } }),
-            ("particles", () => { _particles?.Dispose(); _particles = null; }),
+            ("particles", () => { _particles?.Dispose(); _particles = null; }),   // after the glow pass, which reads its layer
             ("neighbours", DetachNeighbours),
             ("presenter", () => _presenter?.Dispose()),
             ("avatar body", () => { _bodyHost?.Dispose(); _bodyHost = null; }),
