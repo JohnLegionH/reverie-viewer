@@ -77,19 +77,19 @@
       "case": "avatars_skirt",
       "backend": "vulkan",
       "file": "golden-avatars-skirt-vulkan.png",
-      "sha256": "3ae7098a49f63b9c5f021a87149857c69c02aa0cb6ffd152b78400b6a9a125b0",
+      "sha256": "6688b6f654a5cc8fa0bd74050506cd111a315a0b896504ecbfe8458c2e998e17",
       "status": "approved",
       "proposed": "NVIDIA GeForce RTX 5060 Ti; the default body from the front and the side wearing a system skirt on a bake made in the case (red, soft vertical alpha bands): the legs show through the soft parts; the skirt is drawn only because it has a bake",
-      "approved_by": "viewed by the writer of the order's change and ruled on (SYSHAIR-1)"
+      "approved_by": "viewed (before, after and difference pictures) and ruled on by the writer of the change: only the inner faces of the skirt differ from the earlier picture, now lit as the official viewer lights a back face"
     },
     {
       "case": "avatars_skirt",
       "backend": "d3d12",
       "file": "golden-avatars-skirt-d3d12.png",
-      "sha256": "2d2c21e2a562a7cbe3c3e70aa4fd3538a545384cbcd54252dc9b35d2d102133f",
+      "sha256": "a799e2277a207d2a8cd85eeb87302804b2c24081195815e5e3075b59785c7e41",
       "status": "approved",
       "proposed": "NVIDIA GeForce RTX 5060 Ti (as vulkan)",
-      "approved_by": "viewed by the writer of the order's change and ruled on (SYSHAIR-1)"
+      "approved_by": "viewed (before, after and difference pictures) and ruled on by the writer of the change: only the inner faces of the skirt differ from the earlier picture, now lit as the official viewer lights a back face"
     }
   ]
 }
