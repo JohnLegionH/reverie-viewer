@@ -149,7 +149,21 @@ Hold **Alt** and click an object, an avatar or the ground. The camera now looks 
 
 ### Reset
 
-Press **Esc**. The camera goes back behind your avatar. Your avatar does not turn.
+Press **Esc**. The camera goes back to the picked view, behind your avatar unless you picked another. Your avatar does not turn.
+
+### Camera views
+
+Open **Me > Camera controls...** (Ctrl+K). **Front view**, **Side view** and **Rear view** move the camera there. To keep a view of your own, turn and zoom the camera, type a name and press **Save as preset**. Pick it again under **Use preset**; **Delete** removes the picked preset. Your presets and the picked view stay after a restart. To go back to the usual view, press **Rear view**.
+
+While you stand or fly, you can drag up or down on your avatar in every view. The camera stops before the picture would turn over, also when you then zoom in. A preset does not keep a tilt made this way; it keeps the turn and the zoom you see otherwise, as the official viewer does. Two things differ from the official viewer on purpose. In **Front view** the drag that raises the camera also stops; the official viewer has no working stop there. And when a zoom, a wall or a quick drag would leave the camera past straight up or down, Reverie eases the tilt back until it is not; the official viewer never takes a tilt back, and without this the picture was seen turning over.
+
+| In Reverie | In the official viewer |
+|---|---|
+| Me > Camera controls... (Ctrl+K) | Me > Camera Controls... (Ctrl+K) |
+| Front view, Side view, Rear view | The three view pictures in Camera Controls |
+| Use preset | The Use preset list in Camera Controls |
+| Save as preset, with the name beside it | Save as preset... in Camera Controls |
+| Delete | The gear button, then My Camera Presets |
 
 ## The Move & View preferences
 
@@ -174,7 +188,7 @@ Every change takes effect at once. Press **OK** to keep your changes, or **Cance
 
 ## Not in Reverie yet
 
-- A camera controls window, and saved camera views.
+- The camera controls window's rotate, zoom and move controls, its Object view and mouselook buttons, and a toolbar button for it.
 - A key binding editor. Reverie uses the standard keys in the table above.
 - Pressing **Enter** does not jump to the chat bar yet. Click the chat bar to type. See [Chat and people](chat-and-people.md).
 

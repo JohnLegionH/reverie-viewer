@@ -196,6 +196,7 @@ public class AgentCamera
     private float _distance = -1;   // eased distance; negative until the first pose
     private double _lastDt;          // the last pose's frame time, for a reset of the view's levelling
     private float _targetDistance = CameraOffset.Length();
+    private Vector3 _viewOffset = CameraOffset, _viewFocus = FocusOffset;   // the picked view: the rear view until another is picked
 
     // the unlocked view
     private Vector3 _offsetTarget, _focusFixed, _focusOffset, _focusExtents;
@@ -217,7 +218,7 @@ public class AgentCamera
 
     /// <summary>The distance the camera eases towards. The rear view is held to <see cref="MaxDistance"/> unless the constraints are off
     /// (the official offset is the zoom fraction times the rear offset, with no cap of its own: llagentcamera.cpp 1827-1828).</summary>
-    public float TargetDistance => ConstraintsOff ? CameraOffset.Length() * Zoom : MathF.Min(CameraOffset.Length() * Zoom, MaxDistance);
+    public float TargetDistance => ConstraintsOff ? _viewOffset.Length() * Zoom : MathF.Min(_viewOffset.Length() * Zoom, MaxDistance);
     public float Distance => _distance < 0 ? TargetDistance : _distance;
 
     /// <summary>The preset orbit of the rear view (automation and tests): turns the rear view by <paramref name="yaw"/> (about up) and
@@ -227,8 +228,11 @@ public class AgentCamera
     public void SetOrbit(float yaw, float pitch)
     {
         OrbitYaw = MathF.IEEERemainder(yaw, 2 * MathF.PI);
-        float baseElevation = MathF.Atan2(CameraOffset.Z, -CameraOffset.X);
-        OrbitPitch = Math.Clamp(pitch, -MaxPitch - baseElevation, MaxPitch - baseElevation);
+        float baseElevation = MathF.Atan2(_viewOffset.Z, MathF.Sqrt(_viewOffset.X * _viewOffset.X + _viewOffset.Y * _viewOffset.Y));
+        // the tilt is about the avatar's side axis, so for a camera ahead of the avatar a positive pitch lowers it
+        OrbitPitch = _viewOffset.X > 0f
+            ? Math.Clamp(pitch, baseElevation - MaxPitch, baseElevation + MaxPitch)
+            : Math.Clamp(pitch, -MaxPitch - baseElevation, MaxPitch - baseElevation);
     }
 
     /// <summary>Multiplies the zoom (above 1: farther), within the limits.</summary>
@@ -252,6 +256,41 @@ public class AgentCamera
         _lag = default;
         _distance = -1;
         _hasPose = false;
+    }
+
+    /// <summary>Takes a camera view (where the camera stands and what it looks at, both from the avatar, x forward) as the view the
+    /// camera returns to, and goes to it: the turn and the zoom clear and the focus is back on the avatar.</summary>
+    public void ApplyView(Vector3 offset, Vector3 focus)
+    {
+        _viewOffset = offset;
+        _viewFocus = focus;
+        Zoom = 1f;
+        AvatarPitch = 0f;
+        ResetView(changeCamera: true, turnAvatar: false);
+        _distance = -1;
+        _smoothedOffset = null;
+    }
+
+    /// <summary>The third-person view as it is now, with the turn and the zoom taken into the two offsets, so applying it again puts the
+    /// camera where it is.</summary>
+    public (Vector3 Offset, Vector3 Focus) CurrentView()
+    {
+        // with the focus moved off the avatar the view is what the last frame showed, taken back into the avatar's frame
+        if (!FocusOnAvatar && _hasPose && _anchor is { } anchor)
+        {
+            // the agent's whole frame, its pitch included (llagentcamera.cpp getCurrentCameraOffset, getCurrentFocusOffset and
+            // getCurrentAvatarRotation), so a tilt made by dragging before the focus left the avatar is not saved either
+            var agent = AvatarFrame(_heading);
+            if (SeatRotation is null && AvatarPitch != 0f) agent *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, AvatarPitch);
+            var back = Quaternion.Conjugate(agent);
+            return (Vector3.Transform(_lastEye - anchor - ThirdPersonHeadOffset, back), Vector3.Transform(_lastTarget - anchor, back));
+        }
+        // the agent's own tilt (from a drag on the avatar) is not part of a saved view: the official viewer saves the picked view's
+        // offset times the zoom (llfloatersavecamerapreset.cpp, lines 118-122). With the tilt taken in, a steep one put the offset
+        // ahead of the avatar, so that a later press read the view as a front view and spun the avatar round
+        var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, OrbitYaw);
+        var offset = Vector3.Transform(Vector3.Normalize(_viewOffset), yaw * Quaternion.CreateFromAxisAngle(Vector3.UnitY, OrbitPitch)) * TargetDistance;
+        return (offset, Vector3.Transform(_viewFocus, yaw));
     }
 
     // ---- the official operations ----
@@ -341,8 +380,8 @@ public class AgentCamera
     {
         if (Mode == CameraViewMode.ThirdPerson && SeatRotation is null)
         {
-            var (forward, _) = Axes();
-            if (forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(MathF.Atan2(forward.Y, forward.X));
+            var (forward, left) = Axes();
+            if (forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(HeadingFromCamera(forward, left));
             AvatarPitch = 0;
         }
         if (FocusOnAvatar) return;
@@ -353,31 +392,142 @@ public class AgentCamera
         _smoothedGlobal = null;
     }
 
-    /// <summary>LLAgent::pitch's limits: turning down stops with the at axis 179 degrees from up; turning up stops with the camera's
-    /// line to the focus 5 degrees from straight up.</summary>
+    /// <summary>The limits of a pitch on the avatar, as LLAgent::pitch has them (llagent.cpp 1431-1468). A positive angle stops where the
+    /// agent's at axis is 179 degrees from up (89 degrees of pitch). A negative angle is cut so that the line from the drawn camera to the
+    /// focus stays 5 degrees from up; from inside that, it is pushed back out to 5 degrees, which turns the angle round to a positive one.
+    /// The up is the world's, or while seated the world's turned by the inverse of the seat's rotation (getReferenceUpVector). There is
+    /// one difference from the official viewer, on purpose, described at <see cref="KeepBackViewOverTheAvatar"/>: the raising side of a
+    /// view that looks back at the avatar (the front views).</summary>
     private float LimitAvatarPitch(float angle)
     {
+        bool seated = SeatRotation is not null;
         if (angle >= 0f)
         {
-            float atFromUp = MathF.PI / 2 + AvatarPitch;
+            float atFromUp = MathF.PI / 2 + (seated ? 0f : AvatarPitch);   // a seated agent's frame is kept flat
             if (atFromUp + angle > AvatarLookDownLimit) angle = AvatarLookDownLimit - atFromUp;
+            return angle;
         }
-        else if (_hasPose)
-        {
-            var look = _lastTarget - _lastEye;
-            if (look.LengthSquared() > 1e-12f)
-            {
-                float lookFromUp = MathF.Acos(Math.Clamp(Vector3.Normalize(look).Z, -1f, 1f));
-                if (lookFromUp + angle < AvatarLookUpLimit) angle = AvatarLookUpLimit - lookFromUp;
-            }
-        }
+        var up = SeatRotation is { } seat ? Vector3.Transform(Vector3.UnitZ, Quaternion.Inverse(seat)) : Vector3.UnitZ;
+        // the camera as it was last drawn (the official code reads the viewer camera's origin), not where a zoom or wall is taking it
+        var sight = _hasPose ? _lastTarget - _lastEye : SightAt(AvatarPitch, TargetDistance, orbit: true);
+        float fromUp = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(sight), up), -1f, 1f));
+        if (fromUp + angle < AvatarLookUpLimit) angle = AvatarLookUpLimit - fromUp;
+        if (!seated && ViewAhead().X < 0f) angle = KeepBackViewOverTheAvatar(angle);
         return angle;
+    }
+
+    /// <summary>The one deliberate difference from LLAgent::pitch: in a view that looks back at the avatar, a negative angle raises the
+    /// camera towards and then over the avatar's head, and the official viewer has no stop there (its 5 degrees is on the other side).
+    /// The angle is cut at 89 degrees of the agent's pitch and where the line of sight, as the pitch would make it, comes within
+    /// <see cref="SightDownLimit"/> of straight down, so the picture never turns over.</summary>
+    private float KeepBackViewOverTheAvatar(float angle)
+    {
+        angle = MathF.Max(angle, -(AvatarLookDownLimit - MathF.PI / 2) - AvatarPitch);
+        var ahead = ViewAhead();
+        float distance = _hasPose ? _targetDistance : TargetDistance;
+        float Room(float pitch)
+        {
+            return SightDownLimit - SightAngleFromUp(SightAt(pitch, distance, orbit: true), ahead);
+        }
+        float floor = MathF.Min(0f, Room(AvatarPitch));   // a view already past the limit may still move back
+        if (Room(AvatarPitch + angle) >= floor) return angle;
+        float low = 0f, high = 1f;
+        for (int i = 0; i < 24; i++)
+        {
+            float middle = (low + high) / 2;
+            if (Room(AvatarPitch + angle * middle) >= floor) low = middle; else high = middle;
+        }
+        return angle * low;
+    }
+
+    /// <summary>The nearest the line of sight comes to straight down in a view that looks back at the avatar, from straight up.</summary>
+    public const float SightDownLimit = 179f * MathF.PI / 180f;
+
+    /// <summary>Which way along the avatar the picked view looks, level and not turned.</summary>
+    private Vector2 ViewAhead()
+    {
+        var level = SightAt(0f, TargetDistance, orbit: false);
+        var ahead = new Vector2(level.X, level.Y);
+        return ahead.LengthSquared() < 1e-12f ? Vector2.UnitX : Vector2.Normalize(ahead);
+    }
+
+    /// <summary>The angle of a line of sight from straight up, measured in the plane of the view's direction <paramref name="ahead"/> (the
+    /// sight's part along it and its part up), so that a sight past straight up or down counts as past it. This is not the official 3D angle
+    /// (llagent.cpp 1451-1462): in a view with a sideways part, such as the side view zoomed in, the official 5 degrees is never reached
+    /// and the pitch would turn the camera round the avatar without end.</summary>
+    private static float SightAngleFromUp(Vector3 sight, Vector2 ahead)
+    {
+        float fromUp = MathF.Atan2(Vector2.Dot(new Vector2(sight.X, sight.Y), ahead), sight.Z);
+        if (fromUp < -MathF.PI / 2) fromUp += 2 * MathF.PI;   // past straight down counts on, not round to the other side
+        return fromUp;
+    }
+
+    /// <summary>How far inside the limits of the line of sight a pitch is at a distance (below zero: past one of them).</summary>
+    private float SightRoom(float pitch, float distance, Vector2 ahead)
+    {
+        float fromUp = SightAngleFromUp(SightAt(pitch, distance, orbit: true), ahead);
+        // the official 5 degrees limits a negative pitch, which raises the sight only in a view that looks along the avatar; in one
+        // that looks back, the sight rises under a positive pitch, which the official viewer limits by the agent's pitch alone
+        float up = ahead.X >= 0f ? AvatarLookUpLimit : OrbitMinFromUp;
+        return MathF.Min(fromUp - up, SightDownLimit - fromUp);
+    }
+
+    /// <summary>The second deliberate difference from the official viewer, which pitches the agent only where it is asked to (llagent.cpp
+    /// 1431-1467) and never takes a pitch back. Its 5 degrees is cut against the camera as last drawn, and a drag, a zoom or a wall
+    /// then moves the drawn camera by more than the pitch, so the sight can end past straight up or down and the picture turns over (seen
+    /// in live drags without this step). A zoom or a wall that brings the camera closer turns the line of sight further at the same pitch:
+    /// the pitch then comes back towards level until the sight is inside its limits again. True when it did. A view past a limit even when
+    /// level is left alone.</summary>
+    private bool HoldPitchInLimits(float distance)
+    {
+        if (AvatarPitch == 0f || SeatRotation is not null) return false;
+        var ahead = ViewAhead();
+        if (SightRoom(AvatarPitch, distance, ahead) >= -1e-4f || SightRoom(0f, distance, ahead) < 0f) return false;
+        float low = 0f, high = 1f;
+        for (int i = 0; i < 24; i++)
+        {
+            float middle = (low + high) / 2;
+            if (SightRoom(AvatarPitch * middle, distance, ahead) >= 0f) low = middle; else high = middle;
+        }
+        float held = AvatarPitch * low;
+        PitchAvatar?.Invoke(held - AvatarPitch);
+        AvatarPitch = held;
+        return true;
+    }
+
+    /// <summary>The line of sight of the picked view with the agent pitched by <paramref name="pitch"/>, x forward before the turn about up
+    /// (which does not change how far it is from straight up); with <paramref name="orbit"/>, including the preset orbit's tilt.</summary>
+    private Vector3 SightAt(float pitch, float distance, bool orbit)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, pitch);
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, orbit ? OrbitPitch : 0f);
+        var eye = ThirdPersonHeadOffset + Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt) * distance;
+        // for the limits (not for which way the picked view looks), the camera held up by the ground, as it is drawn
+        if (orbit && LandHeight is { } land && _anchor is { } anchor)
+        {
+            var about = AvatarFrame(_heading) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, OrbitYaw);
+            var placed = anchor + ThirdPersonHeadOffset + Vector3.Transform(eye - ThirdPersonHeadOffset, about);
+            float under = land(placed.X, placed.Y) + CameraMinOffGround() - placed.Z;
+            if (under > 0f) eye.Z += under;
+        }
+        return Vector3.Transform(_viewFocus, turn) - eye;
+    }
+
+    /// <summary>The heading the avatar takes when the focus comes back to it with its axes reset: the camera's frame turned about the
+    /// camera's own up axis by 180 degrees less the picked view's offset angle, and its at axis then flattened, so the avatar faces
+    /// away from the camera in the rear view and toward it in the front view (llagentcamera.cpp setFocusOnAvatar, lines 2719-2730;
+    /// llcoordframe.cpp yaw, lines 352-355). Turning before flattening matters once the sight is tilted: in a view off to one side
+    /// the turn is then not the offset's angle.</summary>
+    private float HeadingFromCamera(Vector3 forward, Vector3 left)
+    {
+        float angle = MathF.PI - MathF.Atan2(_viewOffset.Y, _viewOffset.X);
+        var turned = MathF.Cos(angle) * forward + MathF.Sin(angle) * left;
+        return MathF.Atan2(turned.Y, turned.X);
     }
 
     /// <summary>The agent's pitch limits (LLAgent::pitch: look_down_limit 179 degrees, look_up_limit 5 degrees) and the time constant a reset
     /// of the view levels the pitch with (resetView: LLSmoothInterpolation::getInterpolant(0.3)).</summary>
     public const float AvatarLookDownLimit = 179f * MathF.PI / 180f, AvatarLookUpLimit = 5f * MathF.PI / 180f, PitchLevelTimeConstant = 0.3f;
-
     /// <summary>resetView leaving mouse steering: the at axis moves towards its flattened self by 1 - 2^(-dt / 0.3), and the frame is rebuilt from it.</summary>
     private void LevelAvatarPitch(double dt)
     {
@@ -422,7 +572,7 @@ public class AgentCamera
     {
         if (FocusOnAvatar && Mode == CameraViewMode.ThirdPerson)
         {
-            float offsetDistance = MathF.Max(0.001f, CameraOffset.Length());
+            float offsetDistance = MathF.Max(0.001f, _viewOffset.Length());
             float zoom = (_targetDistance - meters) / offsetDistance;
             bool enter = zoom < MinZoom && meters > 0f && MouselookAllowed;
             if (!ConstraintsOff) zoom = Math.Clamp(zoom, MinZoom, MaxZoom);
@@ -454,7 +604,7 @@ public class AgentCamera
         if (Mode == CameraViewMode.Mouselook) return false;
         if (FocusOnAvatar)
         {
-            float offsetMagnitude = CameraOffset.Length();
+            float offsetMagnitude = _viewOffset.Length();
             float fraction = _targetDistance / offsetMagnitude;
             fraction *= 1f - MathF.Pow(RootRootTwo, clicks);
             return OrbitIn(fraction * offsetMagnitude);
@@ -499,14 +649,13 @@ public class AgentCamera
         if (!LeftMouseDown && Mode == CameraViewMode.ThirdPerson) LevelAvatarPitch(_lastDt);
         if (!FocusOnAvatar)
         {
-            var (forward, _) = Axes();
+            var (forward, left) = Axes();
             FocusOnAvatar = true;
             _focusFollow = null;
             _focusIsAvatar = _focusIsObject = false;
             _smoothedOffset = null;
             _smoothedGlobal = null;
-            float heading = MathF.Atan2(forward.Y, forward.X);
-            if (turnAvatar && forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(heading);
+            if (turnAvatar && forward.X * forward.X + forward.Y * forward.Y > 1e-8f) FaceHeading?.Invoke(HeadingFromCamera(forward, left));
         }
         OrbitYaw = OrbitPitch = 0;
         _smoothStop = false;
@@ -589,7 +738,7 @@ public class AgentCamera
         return (eye, target);
     }
 
-    private (Vector3, Vector3) RearPose(Vector3 anchor, float heading, double dt, Vector3 velocity, float secondsInAir)
+    private (Vector3, Vector3) RearPose(Vector3 anchor, float heading, double dt, Vector3 velocity, float secondsInAir, int holds = 4)
     {
         var baseAt = anchor + ThirdPersonHeadOffset;
         var turn = AvatarFrame(heading) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, OrbitYaw);
@@ -598,7 +747,7 @@ public class AgentCamera
         if (SeatRotation is null && AvatarPitch != 0f) turn *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, AvatarPitch);
         // the preset pitch tilts about the avatar's own side axis (Y in its frame): positive raises the camera behind it
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, OrbitPitch);
-        var direction = Vector3.Transform(Vector3.Normalize(CameraOffset), turn * tilt);
+        var direction = Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt);
 
         // the distance asked for, shortened where the region's plane would put the camera behind a wall
         float target = TargetDistance;
@@ -607,7 +756,7 @@ public class AgentCamera
         {
             var normal = new Vector3(CollidePlane.X, CollidePlane.Y, CollidePlane.Z);
             float w = CollidePlane.W;
-            float full = MathF.Min(CameraOffset.Length() * Zoom, MaxDistance);
+            float full = MathF.Min(_viewOffset.Length() * Zoom, MaxDistance);
             float offsetDotNormal = Vector3.Dot(direction * full, normal);
             if (MathF.Abs(offsetDotNormal) < 0.001f) offsetDotNormal = 0.001f;
             float positionDotNormal = Vector3.Dot(baseAt, normal);
@@ -621,6 +770,8 @@ public class AgentCamera
         }
         target = MathF.Max(target, MinDistance);
         _targetDistance = target;
+        // posed again with the pitch brought back (a few times at most), since the pitch also decides where a wall is met
+        if (holds > 0 && HoldPitchInLimits(target)) return RearPose(anchor, heading, dt, velocity, secondsInAir, holds - 1);
         _distance = _distance < 0 ? target : target + (_distance - target) * (float)Math.Pow(0.5, Math.Max(0, dt) / ZoomHalfLife);
         var eye = baseAt + direction * _distance;
 
@@ -647,7 +798,7 @@ public class AgentCamera
         else _smoothedOffset = before + (offset - before) * Fraction(dt, PositionHalfLife);
         eye = anchor + _smoothedOffset.Value;
 
-        var focus = Vector3.Transform(FocusOffset, turn);
+        var focus = Vector3.Transform(_viewFocus, turn);
         return (eye, anchor + focus);
     }
 

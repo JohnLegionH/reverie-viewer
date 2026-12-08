@@ -9,6 +9,7 @@
 4	pref:login_start_location
 20	pref:enable_mouselook pref:show_crosshairs
 21	menu:build.tool.focus pref:disable_camera_constraints
+22	menu:me.camera
 29	menu:communicate.chat
 30	menu:communicate.conversations
 50	menu:communicate.people

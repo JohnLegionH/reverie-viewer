@@ -537,6 +537,7 @@ case "windows":   // {action: state|open|move|resize|close, name?, x?, y?, w?, h
                     frames = (long)global::Godot.Engine.GetFramesDrawn(),
                     process = System.Environment.ProcessId,
                     debug_build = global::Godot.OS.IsDebugBuild(),
+                    embedded_popups = GetViewport().GuiEmbedSubwindows,   // drop-down lists are drawn inside the window, not as windows of their own
                 });
             case "quit":
                 _quitIn = 10;   // a few frames, so this reply is written before the process exits
