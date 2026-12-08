@@ -319,6 +319,7 @@ public partial class TestRender
             frame = System.Numerics.Matrix4x4.CreateTranslation(pointAt);
             return wearer == 40 && point == 5;
         });
+        host.Simulator.BurstRate = 1f;   // every particle a burst makes is kept, whatever the random source says
         Color Background(Image i) => i.GetPixel(2, 2);
         var (px, py) = PixelOf(cam, primAt);
         probes.Add(new Probe("a prim's source is drawn", px, py, Background, 0.15, true));
