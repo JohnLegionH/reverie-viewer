@@ -23,19 +23,19 @@
       "case": "avatars_baked",
       "backend": "vulkan",
       "file": "golden-avatars-baked-vulkan.png",
-      "sha256": "0bc197ad77c99153160d1999bf3bffc00d217a37a63323f6cc64269862e80349",
+      "sha256": "e248b1bf6c9e8fdffa319c0a55a032f733958d1afde9e45c4b8cd6002c035032",
       "status": "approved",
-      "proposed": "NVIDIA GeForce RTX 5060 Ti; the same two avatars wearing the test account's own server bakes (head, upper body, lower body, eyes); the hair bake is fetched but not drawn",
-      "approved_by": "the project maintainer, after viewing"
+      "proposed": "NVIDIA GeForce RTX 5060 Ti; the same two avatars wearing the test account's own server bakes (head, upper body, lower body, eyes); the system hair is drawn on the hair bake (alpha blended, as the official viewer draws it)",
+      "approved_by": "the project maintainer's ruling (SYSHAIR-1: draw the system hair and skirt); picture checked: only the hair pixels differ from the earlier one"
     },
     {
       "case": "avatars_baked",
       "backend": "d3d12",
       "file": "golden-avatars-baked-d3d12.png",
-      "sha256": "a409486bd1808aae98921e042c0973cf2b1a9d07224299486969d020cf57e493",
+      "sha256": "e5137f094ee8f8fb3ba434fc0e4b40a6ef2f37d895b7b8f991161559a998af5d",
       "status": "approved",
       "proposed": "NVIDIA GeForce RTX 5060 Ti (as vulkan)",
-      "approved_by": "the project maintainer, after viewing"
+      "approved_by": "the project maintainer's ruling (SYSHAIR-1: draw the system hair and skirt); picture checked: only the hair pixels differ from the earlier one"
     },
     {
       "case": "avatars_live",
@@ -54,6 +54,42 @@
       "status": "proposed",
       "proposed": "NVIDIA GeForce RTX 5060 Ti (as vulkan)",
       "approved_by": null
+    },
+    {
+      "case": "avatars_hair",
+      "backend": "vulkan",
+      "file": "golden-avatars-hair-vulkan.png",
+      "sha256": "f17d2b8ff5fb950732914a8932f253eda5e1f43590991f4bd6d13efe1061e52e",
+      "status": "approved",
+      "proposed": "NVIDIA GeForce RTX 5060 Ti; the default body from behind wearing the system hair on a bake made in the case (dark brown, soft diagonal alpha stripes): the body shows through the soft parts, nothing is drawn where the alpha is below 0.2",
+      "approved_by": "viewed by the writer of the order's change and ruled on (SYSHAIR-1)"
+    },
+    {
+      "case": "avatars_hair",
+      "backend": "d3d12",
+      "file": "golden-avatars-hair-d3d12.png",
+      "sha256": "dadb58f213ef85edacb51f7ac8e4db75fd45422514821510a29f1c54648589d1",
+      "status": "approved",
+      "proposed": "NVIDIA GeForce RTX 5060 Ti (as vulkan)",
+      "approved_by": "viewed by the writer of the order's change and ruled on (SYSHAIR-1)"
+    },
+    {
+      "case": "avatars_skirt",
+      "backend": "vulkan",
+      "file": "golden-avatars-skirt-vulkan.png",
+      "sha256": "3ae7098a49f63b9c5f021a87149857c69c02aa0cb6ffd152b78400b6a9a125b0",
+      "status": "approved",
+      "proposed": "NVIDIA GeForce RTX 5060 Ti; the default body from the front and the side wearing a system skirt on a bake made in the case (red, soft vertical alpha bands): the legs show through the soft parts; the skirt is drawn only because it has a bake",
+      "approved_by": "viewed by the writer of the order's change and ruled on (SYSHAIR-1)"
+    },
+    {
+      "case": "avatars_skirt",
+      "backend": "d3d12",
+      "file": "golden-avatars-skirt-d3d12.png",
+      "sha256": "2d2c21e2a562a7cbe3c3e70aa4fd3538a545384cbcd54252dc9b35d2d102133f",
+      "status": "approved",
+      "proposed": "NVIDIA GeForce RTX 5060 Ti (as vulkan)",
+      "approved_by": "viewed by the writer of the order's change and ruled on (SYSHAIR-1)"
     }
   ]
 }

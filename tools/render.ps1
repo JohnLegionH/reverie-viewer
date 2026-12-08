@@ -67,6 +67,9 @@
 #   avatars_<backend>, avatars_baked_<backend>  LOCAL-ONLY: one avatar in its default pose and one mid-walk (bare, and
 #                           wearing the avatar's own bakes) vs fixtures-local\goldens\ (approved, fixtures\avatars\manifest.json); avatars_negative_vulkan:
 #                           the walk left out, the diff MUST fail
+#   avatars_hair_<backend>, avatars_skirt_<backend>  LOCAL-ONLY: the default body wearing the system hair (from behind) or a system skirt (from the front), each on a
+#                           bake made in the case (a colour with a soft alpha pattern): drawn alpha blended with a soft edge (pixels between the bare picture and the
+#                           opaque one), only with a bake of its own, vs a local golden; avatars_hair_negative_vulkan / avatars_skirt_negative_vulkan: no bake given, nothing drawn, MUST fail
 #   crowd_real_<N>_vulkan   (LOCAL-ONLY) a crowd of N avatars with looks (crowd:N,real): every avatar shaped, morphed and baked at the server sizes, about half in a
 #                           mesh body, the system body hidden exactly where the alpha bakes and the mesh body say; bakes sized by the avatar's pixel area, and the
 #                           farthest avatar's bakes follow the camera up to full size and back; crowd_real_negative_vulkan: no appearances sent, MUST fail;
@@ -2655,11 +2658,11 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
     foreach ($be in $Backends) {
         $r = Invoke-AvatarRender $be "avatarprep-$be" "--tr-avatars=prep"
         $a = $r.Json.avatarprep
-        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $a.parts -eq 6 -and $a.identical -eq 6
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $a.parts -eq 8 -and $a.identical -eq 8
         Add-Case "avatarprep_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) parts identical to the engine's packing $($a.identical)/$($a.parts); palette $($r.Json.avatar_body.palette), vertices $($r.Json.avatar_body.vertices)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
     }
     $n = Invoke-AvatarRender "vulkan" "avatarprep-negative-vulkan" "--tr-avatars=prep --tr-alter=skinbyte"
-    if ($n.Exit -eq 0 -and $n.Json.avatarprep.identical -eq 0 -and $n.Json.avatarprep.parts -eq 6) { Add-Case "avatarprep_negative_vulkan" "PASS" "one skin byte changed: caught in $($n.Json.avatarprep.parts) of 6 parts" $n.Seconds }
+    if ($n.Exit -eq 0 -and $n.Json.avatarprep.identical -eq 0 -and $n.Json.avatarprep.parts -eq 8) { Add-Case "avatarprep_negative_vulkan" "PASS" "one skin byte changed: caught in $($n.Json.avatarprep.parts) of 8 parts" $n.Seconds }
     else { Add-Case "avatarprep_negative_vulkan" "FAIL" "changed skin bytes NOT caught (exit $($n.Exit), identical $($n.Json.avatarprep.identical))" $n.Seconds }
     foreach ($case in @(@{ Name = "avatars"; File = "avatars"; Extra = "" }, @{ Name = "avatars_baked"; File = "avatars-baked"; Extra = "--tr-bakes" })) {
         foreach ($be in $Backends) {
@@ -2714,6 +2717,25 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
     $n = Invoke-AvatarRender "vulkan" "avatars-closeup-negative-vulkan" "--tr-avatars=closeup --tr-alter=overviewnear"
     if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq "vulkan" -and ($n.Json.failures -join ' ') -match 'near side of the avatar is not drawn') { Add-Case "avatars_closeup_negative_vulkan" "PASS" "the 1 m near plane left on the camera was caught: $($n.Json.avatar_closeup.differing_fraction) of the central pixels differ" $n.Seconds }
     else { Add-Case "avatars_closeup_negative_vulkan" "FAIL" "a camera with the overview's 1 m near plane was NOT caught (exit $($n.Exit))" $n.Seconds }
+    # the system hair and a worn system skirt on the default body, with a bake made in the case (a colour and a soft alpha pattern): drawn alpha blended,
+    # with a soft edge, and only with a bake of their own; the picture against a local golden when there is one (otherwise it is proposed).
+    # avatars_hair_negative / avatars_skirt_negative: the bake not given, nothing is drawn, the check MUST fail
+    foreach ($look in @("hair", "skirt")) {
+        foreach ($be in $Backends) {
+            $golden = Join-Path $localGoldens "golden-avatars-$look-$be.png"
+            if (Test-Path -LiteralPath $golden) {
+                $r = Invoke-AvatarRender $be "avatars-$look-$be" "--tr-avatars=${look}look `"--tr-golden=$golden`""
+                $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
+                Add-Case "avatars_${look}_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary); $($r.Json.avatar_system_look.pixels_drawn) pixels drawn, $($r.Json.avatar_system_look.pixels_blended) blended$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+            } else {
+                $r = Invoke-AvatarRender $be "proposal-avatars-$look-$be" "--tr-avatars=${look}look"
+                Add-Case "avatars_${look}_$be" (Get-NoGoldenStatus $r $be) "no golden ${golden}: picture proposed as $(Join-Path $out "proposal-avatars-$look-$be.png")" $r.Seconds
+            }
+        }
+        $n = Invoke-AvatarRender "vulkan" "avatars-$look-negative-vulkan" "--tr-avatars=${look}look --tr-alter=bare"
+        if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq "vulkan" -and ($n.Json.failures -join ' ') -match 'is not (drawn|alpha blended)') { Add-Case "avatars_${look}_negative_vulkan" "PASS" "no $look bake given, nothing drawn: caught ($($n.Json.avatar_system_look.pixels_drawn) pixels)" $n.Seconds }
+        else { Add-Case "avatars_${look}_negative_vulkan" "FAIL" "a $look that is not drawn was NOT caught (exit $($n.Exit))" $n.Seconds }
+    }
     # the same face under the stock Midday (Legacy) sky, so the official classic lighting is held by a picture of an avatar (a local golden; absent, the picture is proposed and the case fails as PROPOSED)
     foreach ($be in $Backends) {
         $golden = Join-Path $localGoldens "golden-avatars-face-legacy-$be.png"

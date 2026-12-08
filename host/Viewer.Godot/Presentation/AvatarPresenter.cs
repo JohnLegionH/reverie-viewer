@@ -1226,6 +1226,8 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         List<Texture2D>? retired = null;
         List<string>? lastGoodDone = null;
         double claim = double.NaN;
+        if (BakeView is not null && _layer is not null && d.Id >= 0 && (d.Bakes.ContainsKey("hair") || d.Bakes.ContainsKey("skirt")))
+            _layer.SetTransparentPasses(d.Id, claim = BakeClaim(e));   // the avatar's size picks the two- or three-pass draw of its hair and skirt
         foreach (var slot in d.Bakes.Keys.ToList())
         {
             var (id, tex, done) = d.Bakes[slot];
@@ -1424,9 +1426,10 @@ public sealed partial class AvatarPresenter : IDisposable, IAttachmentFrames
         {
             var bake = d.Bakes.TryGetValue(slot, out var b) ? b : default;
             Guid? named = e.Bakes.TryGetValue(slot, out var id) ? id : null;
+            bool needsBake = TransparentMeshDraw.SlotNeedsBake(slot);   // hair and skirt: never drawn in the default skin
             var draw = OfficialBodyRules
-                ? BaseBodyRule.Decide(new BodyPartState(e.IsSelf, named, d.Worn.Contains(slot), d.Transparent.Contains(slot), bake.Texture is not null, d.LastGood.ContainsKey(slot), d.Gate?.Fallback == true))
-                : d.Worn.Contains(slot) || d.Transparent.Contains(slot) ? BodyPartDraw.Hidden : bake.Texture is not null ? BodyPartDraw.Bake : BodyPartDraw.DefaultSkin;
+                ? BaseBodyRule.Decide(new BodyPartState(e.IsSelf, named, d.Worn.Contains(slot), d.Transparent.Contains(slot), bake.Texture is not null, d.LastGood.ContainsKey(slot), d.Gate?.Fallback == true, needsBake))
+                : d.Worn.Contains(slot) || d.Transparent.Contains(slot) ? BodyPartDraw.Hidden : bake.Texture is not null ? BodyPartDraw.Bake : needsBake ? BodyPartDraw.Hidden : BodyPartDraw.DefaultSkin;
             if (draw == BodyPartDraw.Hidden) hidden.Add(slot);
             else if (draw == BodyPartDraw.Grey) grey.Add(slot);
             else if (draw == BodyPartDraw.Bake) textures[slot] = bake.Texture!;

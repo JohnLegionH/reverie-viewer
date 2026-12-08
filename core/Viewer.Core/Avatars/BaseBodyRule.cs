@@ -26,7 +26,8 @@ public enum BodyPartDraw
 /// <param name="TextureReady">The named bake is on the GPU.</param>
 /// <param name="HasLastGood">An earlier bake of the slot is still on the GPU.</param>
 /// <param name="Fallback">The avatar look has been incomplete too long (<see cref="AvatarArrivalGate.Fallback"/>).</param>
-public readonly record struct BodyPartState(bool IsSelf, Guid? Bake, bool HiddenByWornMesh, bool AlphaHides, bool TextureReady, bool HasLastGood, bool Fallback = false);
+/// <param name="BakeRequired">The part is drawn only with a bake of its own (hair and skirt, <see cref="TransparentMeshDraw.SlotNeedsBake"/>): with no bake named, or one not yet loaded, it is not drawn, not even in the default skin.</param>
+public readonly record struct BodyPartState(bool IsSelf, Guid? Bake, bool HiddenByWornMesh, bool AlphaHides, bool TextureReady, bool HasLastGood, bool Fallback = false, bool BakeRequired = false);
 
 /// <summary>
 /// Whether a part of the system body is drawn, and with what. Follows the official viewer:
@@ -52,6 +53,8 @@ public static class BaseBodyRule
     public static BodyPartDraw Decide(BodyPartState s)
     {
         if (s.HiddenByWornMesh || s.Bake == Invisible || s.AlphaHides) return BodyPartDraw.Hidden;
+        if (s.BakeRequired)
+            return s.Bake is null ? BodyPartDraw.Hidden : s.TextureReady ? BodyPartDraw.Bake : s.HasLastGood ? BodyPartDraw.LastGood : s.Fallback && !s.IsSelf ? BodyPartDraw.Grey : BodyPartDraw.Hidden;
         if (s.Bake is null) return s.IsSelf ? BodyPartDraw.DefaultSkin : s.Fallback ? BodyPartDraw.Grey : BodyPartDraw.Hidden;
         if (s.TextureReady) return BodyPartDraw.Bake;
         if (s.HasLastGood) return BodyPartDraw.LastGood;

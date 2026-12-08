@@ -60,8 +60,21 @@ public static class KeptShaders
     }
 
     private static readonly Dictionary<bool, Shader> s_body = new();
+    private static readonly Dictionary<Viewer.Core.Avatars.DrawPass, Shader> s_bodyPass = new();
 
-    /// <summary>The system body's shader (<see cref="FaceShader.CreateBody"/>): the lit face shader with the alpha cut, opaque or (eyelashes) blended.</summary>
+    /// <summary>The system body's blended shader for one pass (<see cref="FaceShader.CreateBodyPass"/>): the eyelash's plain pass, or one of the passes of the hair and skirt.</summary>
+    public static Shader BodyPass(Viewer.Core.Avatars.DrawPass pass)
+    {
+        if (!s_bodyPass.TryGetValue(pass, out var s)) s_bodyPass[pass] = s = FaceShader.CreateBodyPass(pass);
+        return s;
+    }
+
+    /// <summary>Every pass the official draw uses for the body's blended meshes, for the warm-up.</summary>
+    internal static IEnumerable<Viewer.Core.Avatars.DrawPass> BodyPasses() =>
+        new[] { 0.0, Viewer.Core.Avatars.TransparentMeshDraw.ThreePassMinPixelArea + 1.0 }
+            .SelectMany(area => Viewer.Core.Avatars.TransparentMeshDraw.AlphaPassOrder.SelectMany(t => Viewer.Core.Avatars.TransparentMeshDraw.Passes(t, area))).Distinct();
+
+    /// <summary>The system body's opaque shader (<see cref="FaceShader.CreateBody"/>): the lit face shader with the alpha cut. The blended meshes use <see cref="BodyPass"/>.</summary>
     public static Shader Body(bool blend)
     {
         if (!s_body.TryGetValue(blend, out var s)) s_body[blend] = s = FaceShader.CreateBody(blend);
@@ -130,7 +143,7 @@ public static class KeptShaders
     public static ShaderMaterial SkipMaterial => s_skipMaterial ??= new ShaderMaterial { Shader = Skip };
 
     /// <summary>Every shader object kept (the face variants, the PBR variants, terrain, water, skip) and the materials holding theirs.</summary>
-    public static int Count => s_body.Count + s_face.Count + s_faceMasked.Count + s_faceTinted.Count + s_pbr.Count + s_legacy.Count + s_faceSkinned.Count + s_legacySkinned.Count + (s_terrain is null ? 0 : 1) + (s_water is null ? 0 : 1) + (s_waterHaze is null ? 0 : 1) + (s_sky is null ? 0 : 1) + (s_skip is null ? 0 : 1)
+    public static int Count => s_body.Count + s_bodyPass.Count + s_face.Count + s_faceMasked.Count + s_faceTinted.Count + s_pbr.Count + s_legacy.Count + s_faceSkinned.Count + s_legacySkinned.Count + (s_terrain is null ? 0 : 1) + (s_water is null ? 0 : 1) + (s_waterHaze is null ? 0 : 1) + (s_sky is null ? 0 : 1) + (s_skip is null ? 0 : 1)
         + s_standard.Count + (s_skipMaterial is null ? 0 : 1);
 
     /// <summary>Makes every kept shader, and one standard material for each feature set the viewer's standard materials use
@@ -143,7 +156,7 @@ public static class KeptShaders
         FaceMasked(false);
         FaceMasked(true);
         Body(false);
-        Body(true);
+        foreach (var pass in BodyPasses()) BodyPass(pass);
         FaceTinted(false);
         FaceTinted(true);
         foreach (bool doubleSided in new[] { false, true })
@@ -329,9 +342,11 @@ public static class PipelineWarmup
         RenderingServer.SkeletonBoneSetTransform(skeleton, 0, Transform3D.Identity);
         RenderingServer.SkeletonBoneSetTransform(skeleton, 1, Transform3D.Identity);
         var skinned = AvatarSurfaceData.Encode(new MeshFace(pos, nrm, [0, 0, 1, 0, 1, 1, 0, 1], idx), [0, 0, 1, 1], [1, 1, 1, 1], [0f, 0.5f, 0f, 0f], 2);
-        foreach (bool blend in new[] { false, true })
+        var shaders = new List<Shader> { KeptShaders.Body(false) };
+        shaders.AddRange(KeptShaders.BodyPasses().Select(KeptShaders.BodyPass));
+        foreach (var shader in shaders)
         {
-            var m = new ShaderMaterial { Shader = KeptShaders.Body(blend) };
+            var m = new ShaderMaterial { Shader = shader };
             materials.Add(m);
             var mesh = Rids.MeshCreate("pipeline warm-up mesh");
             AvatarLayer.HandOver(mesh, skinned);
