@@ -45,7 +45,7 @@ public partial class TestRender
         {
             [white] = LmvTexture.EncodeLossless(8, 8, SolidPixels(8, 8, 255, 255, 255, 255)),
             [quarters] = LmvTexture.EncodeLossless(16, 16, QuarterPixels(16)),
-            [faint] = LmvTexture.EncodeLossless(8, 8, SolidPixels(8, 8, 255, 255, 255, FaintAlpha)),
+            [faint] = LmvTexture.EncodeUpload(8, 8, SolidPixels(8, 8, 255, 255, 255, FaintAlpha), true)   /* with the alpha plane; at this size stored losslessly */,
         });
         var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
         var frame = new ParticleDrawFrame();
