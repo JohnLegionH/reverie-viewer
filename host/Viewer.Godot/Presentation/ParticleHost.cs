@@ -11,8 +11,8 @@ namespace Viewer.Godot.Presentation;
 
 /// <summary>
 /// The frame loop of the particles of one world: the world's particle sources go to the simulator, the simulator is stepped by the frame time with the
-/// camera, and what it holds is drawn by the <see cref="ParticleLayer"/>. Sources of the region the world holds only; a source on an attachment waits for
-/// a place (<see cref="WorldParticleScene"/>) and draws nothing yet.
+/// camera, and what it holds is drawn by the <see cref="ParticleLayer"/>. Sources of the region the world holds only; a source on a worn object waits for
+/// a place (<see cref="WorldParticleScene"/>) until the avatar that wears it is drawn.
 /// </summary>
 public sealed class ParticleHost : IDisposable
 {
@@ -24,7 +24,7 @@ public sealed class ParticleHost : IDisposable
     {
         _world = world;
         Simulator = new ParticleSimulator(random ?? new SeededParticleRandom((uint)System.Environment.TickCount | 1u));
-        Scene = new WorldParticleScene(world) { GroupVisible = (c, r) => _view.Sees(new Bounds(c, r)) };
+        Scene = new WorldParticleScene(world) { GroupVisible = (c, r) => _view.Sees(new Bounds(c, r)), AttachmentPoints = attachmentPoints };
         Layer = new ParticleLayer(scenario, textures);
     }
 
