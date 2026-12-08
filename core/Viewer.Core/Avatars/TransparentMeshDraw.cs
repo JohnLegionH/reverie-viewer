@@ -25,7 +25,8 @@
  * $/LicenseInfo$
  */
 
-/* Adapted 2026 by Legion Builds: the passes a transparent avatar mesh is drawn in are translated to C# data from LLViewerJoint::render
+/* Adapted 2026 by Legion Builds
+ * What changed: the passes a transparent avatar mesh is drawn in are translated to C# data from LLViewerJoint::render
  * (llviewerjoint.cpp:93-138, the pixel limit at :41); which meshes are transparent from LLAvatarAppearance::buildCharacter
  * (llavatarappearance.cpp:222-230); the order of the alpha pass from LLVOAvatar::renderTransparent (llvoavatar.cpp:5383-5430); the
  * cutoff from LLDrawPoolAvatar::sMinimumAlpha (lldrawpoolavatar.cpp:63). */
