@@ -74,8 +74,8 @@ public partial class Main
             catch (System.Exception ex) when (ex is not System.OutOfMemoryException) { decoded = null; }
             EngineCalls.Post(() =>
             {
-                if (_previewing != shown || _texturePreview is null)
-                    return;   // another texture was opened meanwhile
+                if (_previewing != shown || !GodotObject.IsInstanceValid(_texturePreview))
+                    return;   // another texture was opened meanwhile, or the panel was freed at quit
                 if (decoded is null)
                     _texturePreview.Failed();
                 else
