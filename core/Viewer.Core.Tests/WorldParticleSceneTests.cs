@@ -103,4 +103,69 @@ public class WorldParticleSceneTests
         Assert.False(scene.IsGroupVisible(Vector3.Zero, 5f));
         Assert.True(scene.IsGroupVisible(new Vector3(200, 0, 0), 5f));
     }
+
+    // ---- worn objects ----------------------------------------------------------------------------------------------------------
+
+    /// <summary>A world with a wearer (local 40) and an object (local 9) worn on point 5 at the given offset in the point's frame.</summary>
+    private static WorldState WithWornObject(Vector3 offset)
+    {
+        var w = NewWorld();
+        w.ApplyAvatar(Sim, new AvatarData(40, G(9040), "Test User", new Vector3(5, 6, 7), Quaternion.Identity, new Vector3(0.45f, 0.6f, 1.9f)));
+        w.ApplyObject(Sim, Prim(9, 40, offset, Quaternion.Identity, point: 5), eventIsAttachment: true);
+        return w;
+    }
+
+    /// <summary>The point's frame: a quarter turn about z, at (100, 100, 50) (row vectors, so the translation is in the last row).</summary>
+    private static Matrix4x4 QuarterTurnAt100()
+    {
+        var m = Matrix4x4.CreateFromQuaternion(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+        m.Translation = new Vector3(100, 100, 50);
+        return m;
+    }
+
+    [Fact]
+    public void A_worn_object_is_where_its_attachment_point_puts_it()
+    {
+        // 0.5 m along the point's x, and the point is turned a quarter turn about z: half a metre north of the point
+        var w = WithWornObject(new Vector3(0.5f, 0, 0));
+        uint askedWearer = 0; int askedPoint = -1;
+        var scene = new WorldParticleScene(w)
+        {
+            AttachmentPoints = (uint wearer, int point, out Matrix4x4 world) => { askedWearer = wearer; askedPoint = point; world = QuarterTurnAt100(); return true; },
+        };
+        Assert.True(scene.TryGetSourceFrame(9, out var f));
+        Assert.Equal((40u, 5), (askedWearer, askedPoint));
+        Near(new Vector3(100, 100.5f, 50), f.Position);
+        Assert.True(Quaternion.Dot(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2), f.Rotation) > 0.9999f);
+        Assert.False(f.IsHud);
+    }
+
+    [Fact]
+    public void A_child_of_a_worn_object_is_placed_from_the_worn_root_in_the_points_frame()
+    {
+        // the root is 1 m along the point's x; the child is 2 m along the root's y: (1, 2, 0) in the point's frame, which the quarter turn makes (-2, 1, 0) from the point
+        var w = WithWornObject(new Vector3(1, 0, 0));
+        w.ApplyObject(Sim, Prim(10, 9, new Vector3(0, 2, 0), Quaternion.Identity, point: 5), eventIsAttachment: true);
+        var scene = new WorldParticleScene(w) { AttachmentPoints = (uint _, int _, out Matrix4x4 world) => { world = QuarterTurnAt100(); return true; } };
+        Assert.True(scene.TryGetSourceFrame(10, out var f));
+        Near(new Vector3(98, 101, 50), f.Position);
+    }
+
+    [Fact]
+    public void A_worn_object_waits_while_its_wearer_is_not_drawn_or_the_host_has_no_points()
+    {
+        var w = WithWornObject(new Vector3(0.5f, 0, 0));
+        Assert.False(new WorldParticleScene(w).TryGetSourceFrame(9, out _));
+        var notDrawn = new WorldParticleScene(w) { AttachmentPoints = (uint _, int _, out Matrix4x4 world) => { world = default; return false; } };
+        Assert.False(notDrawn.TryGetSourceFrame(9, out _));
+    }
+
+    [Fact]
+    public void A_target_worn_on_an_avatar_is_found_where_its_point_puts_it()
+    {
+        var w = WithWornObject(new Vector3(0.5f, 0, 0));
+        var scene = new WorldParticleScene(w) { AttachmentPoints = (uint _, int _, out Matrix4x4 world) => { world = QuarterTurnAt100(); return true; } };
+        Assert.True(scene.TryGetObjectPosition(G(9), out var p));
+        Near(new Vector3(100, 100.5f, 50), p);
+    }
 }

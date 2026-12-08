@@ -19,7 +19,8 @@ public sealed class ParticleHost : IDisposable
     private readonly WorldState _world;
     private ResidencyCamera _view;
 
-    public ParticleHost(WorldState world, Rid scenario, TextureSource? textures, IParticleRandom? random = null)
+    /// <param name="attachmentPoints">Where the drawn avatars' attachment points are; with it a source on a worn object has a place (null: worn objects' sources wait).</param>
+    public ParticleHost(WorldState world, Rid scenario, TextureSource? textures, IParticleRandom? random = null, WorldParticleScene.AttachmentPointFrame? attachmentPoints = null)
     {
         _world = world;
         Simulator = new ParticleSimulator(random ?? new SeededParticleRandom((uint)System.Environment.TickCount | 1u));
@@ -33,6 +34,16 @@ public sealed class ParticleHost : IDisposable
 
     /// <summary>The last frame's drawing: what was drawn and what was left out.</summary>
     public ParticleDrawFrame? Last { get; private set; }
+
+    /// <summary>
+    /// The frame hook the viewer's main loop calls once a frame, after the own avatar is followed: the particles' texture size follows the user's texture
+    /// resolution cap (<paramref name="textureCap"/>, 0: none), then one <see cref="Step"/> by the frame's time with the viewport's size.
+    /// </summary>
+    public void OnFrame(double delta, Camera3D camera, Vector2 viewportSize, int textureCap)
+    {
+        if (textureCap > 0) Layer.MaxTextureSize = textureCap;
+        Step(delta, camera, (int)viewportSize.X, (int)viewportSize.Y);
+    }
 
     /// <summary>One frame: sources in step with the world, the simulation by <paramref name="delta"/> seconds, the drawing.</summary>
     public void Step(double delta, Camera3D camera, int viewportWidth, int viewportHeight)

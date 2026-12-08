@@ -25,6 +25,8 @@ public partial class TestRender
     ///   fade:    faint particles, as at the rim of a fading picture: a stack of 100 squares whose picture alpha times colour alpha is under the official cut-off (0.004,
     ///            lldrawpoolalpha.cpp:63) must leave the background as it was, while the same stack just over the cut-off, and a stack drawn with a blend pair that
     ///            has no source-alpha factor (the official viewer lifts the cut-off for it, lldrawpoolalpha.cpp:776-783), must show.
+    ///   world:   sources in a world (a prim and an object worn on an avatar) drawn through <see cref="ParticleHost.OnFrame"/>, the call the viewer's main loop makes each frame: the
+    ///            host takes the sources from the world, finds the worn one's place from the attachment point the test gives, steps the simulation and draws.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
     /// </summary>
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
@@ -48,6 +50,8 @@ public partial class TestRender
             [faint] = LmvTexture.EncodeUpload(8, 8, SolidPixels(8, 8, 255, 255, 255, FaintAlpha), true)   /* with the alpha plane; at this size stored losslessly */,
         });
         var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
+        ParticleHost? host = null;
+        int hostFrames = 0;
         var frame = new ParticleDrawFrame();
         List<Probe> probes = new();
         object? extra = null;
@@ -58,20 +62,39 @@ public partial class TestRender
             case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
             case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
             case "fade": extra = BuildFadeScene(frame, faint, rig.Camera, probes); break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture, sim or fade");
+            case "world":
+                host = BuildWorldScene(rig.Scenario, rig.Camera, probes, out extra);
+                host.Layer.DrawNothing = alter == "noparticles";
+                layer.Dispose();
+                layer = host.Layer;
+                break;
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade or world");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
         int waited = 0;
-        for (; waited < 400; waited++)
+        if (host is not null)
         {
-            layer.Present(frame);
-            await Frames(1);
-            if (layer.BatchesWaiting == 0 && waited > 2) break;
+            // the viewer's frame hook, as the main loop calls it, a fixed 60 times a second
+            for (; hostFrames < 12; hostFrames++)
+            {
+                host.OnFrame(1.0 / 60.0, rig.Camera, new Vector2(Width, Height), 0);
+                await Frames(1);
+            }
+            await Frames(3);
         }
-        await Frames(3);
-        layer.Present(frame);
-        await Frames(4);
+        else
+        {
+            for (; waited < 400; waited++)
+            {
+                layer.Present(frame);
+                await Frames(1);
+                if (layer.BatchesWaiting == 0 && waited > 2) break;
+            }
+            await Frames(3);
+            layer.Present(frame);
+            await Frames(4);
+        }
         var img = rig.Texture.GetImage();
         img.Convert(Image.Format.Rgba8);
         Directory.CreateDirectory(_out);
@@ -92,7 +115,7 @@ public partial class TestRender
         {
             kind, probes = probes.Count, failed, batches_drawn = layer.BatchesDrawn, quads_drawn = layer.QuadsDrawn, batches_waiting = layer.BatchesWaiting,
             frames_waited = waited, rows = failed > 0 || kind != "blend" ? rows : rows.Take(0).ToList(), extra,
-            draw_nothing = alter == "noparticles",
+            draw_nothing = alter == "noparticles", host_frames = hostFrames,
         };
         if (failed > 0)
             _failures.Add($"particles {kind}: {failed} of {probes.Count} probes off (first: {probes.Zip(rows, (p, r) => (p, r)).First(t => !(bool)t.r.GetType().GetProperty("ok")!.GetValue(t.r)!).p.Name})");
@@ -119,7 +142,7 @@ public partial class TestRender
                     _failures.Add("diff " + diff);
             }
         }
-        layer.Dispose();
+        if (host is not null) host.Dispose(); else layer.Dispose();
         textures.Dispose();
         RemoveChild(rig.Viewport);
         rig.Viewport.Free();
@@ -267,6 +290,44 @@ public partial class TestRender
         var (ax, ay) = PixelOf(cam, Place(3f));
         probes.Add(new Probe("add pair has no cut-off", ax, ay, i => Enc(ParticleBlend.Reference(FactorOne, FactorOne, white, under, Lin(Background(i)))), 0.02));
         return new { stack = FadeStack, under_cutoff = under, over_cutoff = over, shown_over = shown };
+    }
+
+    // ---- world: sources in a world, drawn through the host's frame hook ---------------------------------------------------------------
+
+    private ParticleHost BuildWorldScene(Rid scenario, Camera3D cam, List<Probe> probes, out object extra)
+    {
+        var world = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "test-render"));
+        world.BeginRegion(FixtureSim, new Viewer.Core.Session.RegionInfo("particles", 1000, 1000, 256, 256, true));
+        world.ApplyAvatar(FixtureSim, new(40, Guid.NewGuid(), "Wearer", new System.Numerics.Vector3(5, 6, 7), System.Numerics.Quaternion.Identity, new System.Numerics.Vector3(0.45f, 0.6f, 1.9f)));
+        void Source(uint local, uint parent, int point, System.Numerics.Vector3 at, System.Numerics.Vector4 colour)
+        {
+            world.ApplyObject(FixtureSim, new PrimData(local, Guid.NewGuid(), parent, point, at, System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One), eventIsAttachment: point != 0);
+            var part = new ParticleData(ParticleFlags.Emissive, 100f, colour, colour, new System.Numerics.Vector2(2f), new System.Numerics.Vector2(2f), 0f, 0f,
+                ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha);
+            var sys = new ParticleSystemData(1, 0, ParticleFlags.PatternDrop, 0f, 0f, 0f, 0f, 1000f, 0f, 0f, 0f, 1,
+                System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, Guid.Empty, Guid.Empty, part);
+            world.ApplyParticleSource(FixtureSim, local, Guid.NewGuid(), Guid.NewGuid(), sys);
+        }
+        var primAt = new System.Numerics.Vector3(-3f, 12f, 0f);
+        Source(1, 0, 0, primAt, new System.Numerics.Vector4(1f, 0.8f, 0.3f, 1f));
+        // worn on point 5 half a metre along the point's x; the test says the point is at (3, 12, 0) in the region
+        Source(2, 40, 5, new System.Numerics.Vector3(0.5f, 0f, 0f), new System.Numerics.Vector4(0.3f, 0.6f, 1f, 1f));
+        var pointAt = new System.Numerics.Vector3(3f, 12f, 0f);
+        var wornAt = pointAt + new System.Numerics.Vector3(0.5f, 0f, 0f);
+        var host = new ParticleHost(world, scenario, textures: null, random: new ZeroRandom(), attachmentPoints: (uint wearer, int point, out System.Numerics.Matrix4x4 frame) =>
+        {
+            frame = System.Numerics.Matrix4x4.CreateTranslation(pointAt);
+            return wearer == 40 && point == 5;
+        });
+        Color Background(Image i) => i.GetPixel(2, 2);
+        var (px, py) = PixelOf(cam, primAt);
+        probes.Add(new Probe("a prim's source is drawn", px, py, Background, 0.15, true));
+        var (wx, wy) = PixelOf(cam, wornAt);
+        probes.Add(new Probe("a worn object's source is drawn at its attachment point", wx, wy, Background, 0.15, true));
+        var (ex, ey) = PixelOf(cam, new System.Numerics.Vector3(0f, 12f, 0f));
+        probes.Add(new Probe("between them the background shows", ex, ey, Background, 0.01));
+        extra = new { sources = world.ParticleSources().Count };
+        return host;
     }
 
     // ---- sim: particles made by the simulator ---------------------------------------------------------------------------------------

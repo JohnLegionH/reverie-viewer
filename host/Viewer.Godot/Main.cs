@@ -510,9 +510,7 @@ public partial class Main : Node
             FrameCost("follow", costAt); costAt = FrameStamp();
             if (_particles is not null && _camera is not null)
             {
-                var particleSize = GetViewport().GetVisibleRect().Size;
-                if (_presenter.Prims?.Residency is { } cap && cap.MaxTextureResolution > 0) _particles.Layer.MaxTextureSize = cap.MaxTextureResolution;   // the same texture cap as the prims
-                _particles.Step(delta, _camera, (int)particleSize.X, (int)particleSize.Y);
+                _particles.OnFrame(delta, _camera, GetViewport().GetVisibleRect().Size, _presenter.Prims?.Residency?.MaxTextureResolution ?? 0);   // the same texture cap as the prims
             }
             FrameCost("particles", costAt); costAt = FrameStamp();
             UpdateNameTags();
@@ -1230,7 +1228,7 @@ public partial class Main : Node
         { Sky = _skyChoice, FixedSkies = _fixedSkies, CloudsPaused = EnvChoice.CloudsPaused, Personal = _personalLighting, OutsideHeight = session.NeighboursEnabled ? OutsideHeightFor(session, session.World) : null };   // water and the region's sky
         _glow = new GlowPass(prims, World(), envNode);   // the glow of faces that glow; draws nothing while none is loaded
         AddChild(_glow);
-        _particles = new ParticleHost(session.World, scenario, _textures);
+        _particles = new ParticleHost(session.World, scenario, _textures, attachmentPoints: (uint wearer, int point, out System.Numerics.Matrix4x4 frame) => avatars.TryPoint(wearer, point, out frame));
         _presented = session;
         if (session.NeighboursEnabled) AttachNeighbours(session);
         _cameraFor = (0, 0);
