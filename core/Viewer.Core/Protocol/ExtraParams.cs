@@ -103,6 +103,58 @@ public static class ExtraParams
         return true;
     }
 
+    /// <summary>Where the parts of a compressed update's data sit; an offset is -1 when the update has no such part or the data is too short to find it.</summary>
+    /// <param name="LegacyParticlesAt">The 86-byte legacy particle block (flag 0x08).</param>
+    /// <param name="ExtraParamsAt">The extra parameter block.</param>
+    /// <param name="NewParticlesAt">Where the new particle block of a prim starts if it has one (flag 0x400): the end of the texture animation, which is the end of the data when the update carries no such block.</param>
+    public readonly record struct CompressedParts(uint LocalId, byte PCode, Guid FullId, Guid OwnerId, uint Flags, int LegacyParticlesAt, int ExtraParamsAt, int NewParticlesAt);
+
+    /// <summary>
+    /// <see cref="CompressedLayout(ReadOnlySpan{byte}, out uint, out byte, out int)"/> with the rest of what is needed to read an update's particle systems: the ids,
+    /// the flags, the legacy block's offset and, for a prim, the offset after everything that precedes the new block. After the extra parameters the official
+    /// order is (llviewerobject.cpp:1905-1940, llvovolume.cpp:446-523): sound (flag 0x10: id 16, gain 4, flags 1, radius 4), name values (0x100, NUL-terminated),
+    /// path and profile (23 bytes), the texture entry (a 32-bit size and that many bytes), the texture animation (flag 0x40, the same), the new particle block (0x400).
+    /// </summary>
+    public static bool CompressedLayout(ReadOnlySpan<byte> d, out CompressedParts parts)
+    {
+        parts = default;
+        if (!CompressedLayout(d, out uint localId, out byte pcode, out int extraAt))
+            return false;
+        uint flags = BinaryPrimitives.ReadUInt32LittleEndian(d[64..]);
+        int newAt = pcode == 9 ? WalkToNewParticles(d, extraAt, flags) : -1;
+        parts = new CompressedParts(localId, pcode, UuidFromBytes(d), UuidFromBytes(d[68..]), flags,
+            (flags & 0x08) != 0 ? extraAt - 86 : -1, extraAt, newAt);
+        return true;
+    }
+
+    private static int WalkToNewParticles(ReadOnlySpan<byte> d, int i, uint flags)
+    {
+        int count = d[i++];
+        for (int k = 0; k < count; k++)
+        {
+            if (i + 6 > d.Length) return -1;
+            uint length = BinaryPrimitives.ReadUInt32LittleEndian(d[(i + 2)..]);
+            i += 6;
+            if (length > (uint)(d.Length - i)) return -1;
+            i += (int)length;
+        }
+        if ((flags & 0x10) != 0) i += 16 + 4 + 1 + 4;
+        if ((flags & 0x100) != 0 && !SkipNul(d, ref i)) return -1;
+        i += 23;
+        if (!SkipSized(d, ref i)) return -1;
+        if ((flags & 0x40) != 0 && !SkipSized(d, ref i)) return -1;
+        return i <= d.Length ? i : -1;
+    }
+
+    private static bool SkipSized(ReadOnlySpan<byte> d, ref int i)
+    {
+        if (i < 0 || i + 4 > d.Length) return false;
+        int size = BinaryPrimitives.ReadInt32LittleEndian(d[i..]);
+        if (size < 0 || size > d.Length - i - 4) return false;
+        i += 4 + size;
+        return true;
+    }
+
     private static bool SkipNul(ReadOnlySpan<byte> d, ref int i)
     {
         if (i >= d.Length) return false;

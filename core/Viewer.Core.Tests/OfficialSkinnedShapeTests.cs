@@ -82,7 +82,9 @@ public class OfficialSkinnedShapeTests
         {
             var given = vec.GetProperty("bytes").EnumerateArray().ToDictionary(p => p[0].GetInt32(), p => (byte)p[1].GetInt32());
             var shape = AvatarShape.From(rig, def, new VisualParamSet(order.Select(i => given[i]).ToArray(), order));
-            var morphed = BodyMorph.Compute(body, def, shape);
+            // The reference script applies every morph at its whole weight and has no morph masks. In the official viewer a masked morph is off until its mask has
+            // loaded (llpolymorph.cpp:546) and scaled by the mask afterwards, so a mask of 255 everywhere is the state the reference was made with.
+            var morphed = BodyMorph.Compute(body, def, shape, BodyMorphTests.FullMasks);
             var pose = new AvatarPose(body, null);
             var skin = new Matrix4x4[pose.PaletteSize];
             pose.Evaluate(0, skin, shape, null);

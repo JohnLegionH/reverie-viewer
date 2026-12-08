@@ -157,19 +157,25 @@ public sealed class LoginDialogHost(Control screen) : ILoginPrompts
     public Task<LoginDialogResult> AskAsync(LoginDialog dialog, CancellationToken ct)
     {
         var tcs = new TaskCompletionSource<LoginDialogResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Callable.From(() =>
+        // a refused post (the viewer is quitting) ends the dialog as cancelled, so the login waiting for it ends too
+        if (!EngineCalls.Post(() =>
         {
             Close();
             var view = new LoginDialogView(dialog, r => { _open = null; tcs.TrySetResult(r); });
             _open = view;
             screen.AddChild(view);
             Shown?.Invoke(dialog);
-        }).CallDeferred();
-        ct.Register(() => Callable.From(() =>
-        {
-            if (_open is { } v && GodotObject.IsInstanceValid(v)) v.Answer(LoginDialogResult.Cancelled);
+        }))
             tcs.TrySetCanceled();
-        }).CallDeferred());
+        ct.Register(() =>
+        {
+            if (!EngineCalls.Post(() =>
+            {
+                if (_open is { } v && GodotObject.IsInstanceValid(v)) v.Answer(LoginDialogResult.Cancelled);
+                tcs.TrySetCanceled();
+            }))
+                tcs.TrySetCanceled();
+        });
         return tcs.Task;
     }
 

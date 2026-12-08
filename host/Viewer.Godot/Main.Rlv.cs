@@ -56,14 +56,15 @@ public partial class Main
         if (_rlvGate is not null)
             return;
         var gate = new RlvGate(new RlvWorld(this), (channel, text) => SayOnChannel(channel, text));
-        gate.Refused += code =>
+        // the veto runs on the thread that submits the action, which can be a pool thread: the notice waits for the main thread's frame
+        gate.Refused += code => _vetoNotices.Post(() =>
         {
             _rlvRefusals.Add(code);
             if (_rlvRefusals.Count > 32)
                 _rlvRefusals.RemoveAt(0);
             Log.Info("rlv.refused", CoreLog.F("code", code));
             _notes?.Model.Post(new Notification { Kind = NotificationKind.Tip, Title = NoticeText.Raw("RLV"), Body = NoticeText.Raw(RlvGate.NoticeFor(code)) });
-        };
+        });
         gate.Changed += () => Log.Info("rlv.restrictions", CoreLog.F("held", gate.Holds.Count), CoreLog.F("enforced", gate.Holds.Count(h => h.Enforced)));
         host.Restraints = gate;
         _rlvGate = gate;

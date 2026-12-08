@@ -38,7 +38,7 @@ public partial class Main
         _shell.Shell.Commands.Register(WindowMenu.FullscreenCommand, ToggleFullscreen);
         _shell.Shell.Commands.Register(WindowMenu.MinimizeCommand, MinimizeWindow);
         _shell.RebuildMenus();
-        model.BrandingChanged += branding => Callable.From(() => ApplyBranding(branding)).CallDeferred();
+        model.BrandingChanged += branding => EngineCalls.Post(() => ApplyBranding(branding));
         ApplyBranding(model.Branding);   // a grid that answered before the bars were built
     }
 
