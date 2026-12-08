@@ -137,4 +137,14 @@ public class ParticleBlendTests
         foreach (var g in nearest.GroupBy(m => m.Difference))
             Console.WriteLine($"KIND {g.Count()} :: {g.Key.Substring(0, 40)} :: " + string.Join(" ", g.Select(m => $"({m.Source},{m.Dest})")));
     }
+
+    /// <summary>Lists the whole table (pair, engine mode, exact or nearest) in the test output, for the record of what each pair is drawn with.</summary>
+    [Fact]
+    public void The_whole_table_is_listed()
+    {
+        var all = ParticleBlend.All;
+        Assert.Equal(64, all.Count);
+        foreach (var m in all)
+            Console.WriteLine($"ROW {m.Source},{m.Dest},{m.Mode},{(m.Exact ? "exact" : "nearest")},{m.Colour},{m.Alpha}");
+    }
 }

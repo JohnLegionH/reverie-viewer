@@ -511,6 +511,7 @@ public partial class Main : Node
             if (_particles is not null && _camera is not null)
             {
                 var particleSize = GetViewport().GetVisibleRect().Size;
+                if (_presenter.Prims?.Residency is { } cap && cap.MaxTextureResolution > 0) _particles.Layer.MaxTextureSize = cap.MaxTextureResolution;   // the same texture cap as the prims
                 _particles.Step(delta, _camera, (int)particleSize.X, (int)particleSize.Y);
             }
             FrameCost("particles", costAt); costAt = FrameStamp();

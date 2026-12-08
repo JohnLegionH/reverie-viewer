@@ -274,7 +274,6 @@ public partial class TestRender
         }, 0.012));
         var onlyRed = PixelOf(cam, redAt + new System.Numerics.Vector3(-1.2f, 0, 0));
         probes.Add(new Probe("far alone", onlyRed.X, onlyRed.Y, i => Enc(Over(Lin(i.GetPixel(2, 2)), new System.Numerics.Vector3(1, 0, 0), 0.5f)), 0.012));
-        var onlyGreen = PixelOf(cam, greenAt + new System.Numerics.Vector3(0.9f, -6f * 0f, 0f));
         // a point of the near particle beyond the far one's right edge at its own distance: green over background only
         var edge = PixelOf(cam, new System.Numerics.Vector3(1.25f, 6f, 0f));
         probes.Add(new Probe("near alone", edge.X, edge.Y, i => Enc(Over(Lin(i.GetPixel(2, 2)), new System.Numerics.Vector3(0, 1, 0), 0.5f)), 0.012));

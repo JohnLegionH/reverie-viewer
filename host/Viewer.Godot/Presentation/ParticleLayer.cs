@@ -62,6 +62,13 @@ public sealed class ParticleLayer : IDisposable
     /// <summary>Test only (--tr-alter=noparticles): the layer draws nothing, the negative control of the render cases.</summary>
     public bool DrawNothing { get; set; }
 
+    /// <summary>The largest side, in pixels, a particle picture is uploaded at (the user's texture resolution cap); a larger picture is scaled down first. 0: no cap.</summary>
+    public int MaxTextureSize { get; set; } = 1024;
+
+    /// <summary>New pictures uploaded in one frame at most; a picture over the limit waits for the next frame (its batch draws nothing until then).</summary>
+    public int UploadsPerFrame { get; set; } = 2;
+    private int _uploadsThisFrame;
+
     /// <summary>Batches that drew this frame, and the squares in them.</summary>
     public int BatchesDrawn { get; private set; }
     public int QuadsDrawn { get; private set; }
@@ -77,6 +84,7 @@ public sealed class ParticleLayer : IDisposable
     public void Present(ParticleDrawFrame frame)
     {
         _frame++;
+        _uploadsThisFrame = 0;
         BatchesDrawn = QuadsDrawn = BatchesWaiting = 0;
         foreach (var b in _batches.Values) b.Count = 0;
         if (!DrawNothing)
@@ -221,6 +229,7 @@ void fragment() {
         if (e.Texture is not null) return e.Texture;
         if (e.Failed) return DefaultTexture();
         if (_textures is null) { e.Failed = true; return DefaultTexture(); }
+        if (_uploadsThisFrame >= UploadsPerFrame) return null;
         var availability = _textures.TryGetLevel(id, 0, out var d);
         if (availability == MeshAvailability.Pending) return null;
         if (availability == MeshAvailability.Unavailable || d is null)
@@ -228,14 +237,20 @@ void fragment() {
             e.Failed = true;
             return DefaultTexture();
         }
-        e.Texture = Upload(d);
-        _textures.Release(id);
+        e.Texture = Upload(d, MaxTextureSize);
+        _uploadsThisFrame++;
+        _textures.ReleaseLevel(id, 0);   // the CPU keeps no copy of what is on the GPU (as the prim layer does)
         return e.Texture;
     }
 
-    private static ImageTexture Upload(Viewer.Core.Imaging.DecodedTexture d)
+    private static ImageTexture Upload(Viewer.Core.Imaging.DecodedTexture d, int maxSide = 0)
     {
         var img = Image.CreateFromData(d.Width, d.Height, false, Image.Format.Rgba8, d.Rgba);
+        if (maxSide > 0 && Math.Max(d.Width, d.Height) > maxSide)
+        {
+            float k = (float)maxSide / Math.Max(d.Width, d.Height);
+            img.Resize(Math.Max(1, (int)(d.Width * k)), Math.Max(1, (int)(d.Height * k)), Image.Interpolation.Lanczos);
+        }
         img.GenerateMipmaps();
         var tex = ImageTexture.CreateFromImage(img);
         img.Dispose();
@@ -245,7 +260,9 @@ void fragment() {
     private Texture2D DefaultTexture()
     {
         if (_default is not null) return _default;
-        var d = ParticleDefaultTexture.Decoded();
+        Viewer.Core.Imaging.DecodedTexture? d = null;
+        try { d = ParticleDefaultTexture.Decoded(); }
+        catch (Exception) { /* a damaged build: the stand-in below is drawn instead */ }
         if (d is not null) return _default = Upload(d);
         // the bundled picture will not decode (a damaged build): a soft white dot stands in, so particles still show. Temporary, and not the official look.
         var img = Image.CreateEmpty(32, 32, true, Image.Format.Rgba8);
@@ -282,7 +299,6 @@ void fragment() {
             foreach (var id in old)
             {
                 _entries[id].Texture?.Dispose();
-                _textures?.Release(id);
                 _entries.Remove(id);
             }
     }
@@ -310,7 +326,6 @@ void fragment() {
         foreach (var (id, e) in _entries)
         {
             e.Texture?.Dispose();
-            _textures?.Release(id);
         }
         _entries.Clear();
         _default?.Dispose();
