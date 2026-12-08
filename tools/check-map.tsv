@@ -100,7 +100,7 @@
 ^fixtures/build/	build
 # The sky, the water and the light.
 # Particles: the drawing builder, the blend table, the default picture and the scene adapter (core), the layer and its host, and the particle render cases.
-^(core/Viewer\.Core/World/(ParticleBlend|ParticleDraw|ParticleDefaultTexture|WorldParticleScene)\.cs|core/Viewer\.Core/World/Data/pixiesmall\.j2c|host/Viewer\.Godot/(TestRender\.Particles|Presentation/(ParticleLayer|ParticleHost))\.cs)$	particles
+^(core/Viewer\.Core/World/(ParticleBlend|ParticleDraw|ParticleDefaultTexture|WorldParticleScene)\.cs|core/Viewer\.Core/World/Data/pixiesmall\.j2c|host/Viewer\.Godot/(TestRender\.Particles|Presentation/(ParticleLayer|ParticleHost))\.cs|fixtures/particles/golden-particles-sim-(vulkan|d3d12)\.png)$	particles
 ^host/Viewer\.Godot/(Main\.Environment|TestRender\.(Clouds|Haze|SunDisc|SkyCycle|WorldLight|SkinLight|Underwater)|Presentation/(EnvironmentLayer|HdrTonemap|ProbeCapture))\.cs$	environment
 ^fixtures/environment/	environment
 # Avatars.
