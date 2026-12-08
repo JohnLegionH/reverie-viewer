@@ -22,6 +22,9 @@ public partial class TestRender
     ///   texture: one picture with four differently coloured quarters on a wider-than-high particle: the quarters are where the picture says and the shape is as wide as asked.
     ///   sim:     particles made by the simulator from two sources, a near one made first and a far one made second, both half transparent over each other: the nearer
     ///            must lie on top (far to near), plus a lit particle, a default-picture particle and a bigger particle at the edge; a picture compared with a golden.
+    ///   fade:    faint particles, as at the rim of a fading picture: a stack of 100 squares whose picture alpha times colour alpha is under the official cut-off (0.004,
+    ///            lldrawpoolalpha.cpp:63) must leave the background as it was, while the same stack just over the cut-off, and a stack drawn with a blend pair that
+    ///            has no source-alpha factor (the official viewer lifts the cut-off for it, lldrawpoolalpha.cpp:776-783), must show.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
     /// </summary>
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
@@ -37,10 +40,12 @@ public partial class TestRender
         rig.Camera.LookAtFromPosition(Vector3.Zero, new Vector3(0, 0, -10), Vector3.Up);
         var white = Guid.Parse("11111111-2222-4333-8444-555555555555");
         var quarters = Guid.Parse("66666666-7777-4888-8999-aaaaaaaaaaaa");
+        var faint = Guid.Parse("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff");
         var textures = TextureSourceFromBytes(new Dictionary<Guid, byte[]>
         {
             [white] = LmvTexture.EncodeLossless(8, 8, SolidPixels(8, 8, 255, 255, 255, 255)),
             [quarters] = LmvTexture.EncodeLossless(16, 16, QuarterPixels(16)),
+            [faint] = LmvTexture.EncodeLossless(8, 8, SolidPixels(8, 8, 255, 255, 255, FaintAlpha)),
         });
         var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
         var frame = new ParticleDrawFrame();
@@ -52,7 +57,8 @@ public partial class TestRender
             case "blend": extra = BuildBlendScene(frame, white, rig.Camera, probes); break;
             case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
             case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture or sim");
+            case "fade": extra = BuildFadeScene(frame, faint, rig.Camera, probes); break;
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim or fade");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
@@ -221,6 +227,46 @@ public partial class TestRender
             probes.Add(new Probe("outside " + name, px, py, i => i.GetPixel(2, 2), 0.01));
         }
         return new { square = "6 m wide, 3 m high, 10 m away" };
+    }
+
+    // ---- fade: the alpha cut-off -------------------------------------------------------------------------------------------------------
+
+    /// <summary>The faint picture's alpha, 2 of 255: the rim of the official default particle picture is 2 to 7.</summary>
+    private const byte FaintAlpha = 2;
+    private const int FadeStack = 100;
+    /// <summary>Blend factor 0, ONE (llpartdata.h).</summary>
+    private const byte FactorOne = 0;
+    /// <summary>The official minimum alpha (lldrawpoolalpha.cpp:63): a fragment whose picture alpha times colour alpha is under it is not drawn.</summary>
+    private const float OfficialMinimumAlpha = 0.004f;
+
+    private object BuildFadeScene(ParticleDrawFrame frame, Guid faint, Camera3D cam, List<Probe> probes)
+    {
+        float texAlpha = FaintAlpha / 255f;
+        // under the cut-off: 2/255 times 0.4 is 0.0031; over it: 2/255 times 1 is 0.0078
+        float under = texAlpha * 0.4f, over = texAlpha;
+        System.Diagnostics.Debug.Assert(under < OfficialMinimumAlpha && over > OfficialMinimumAlpha);
+        var mixKey = new ParticleBatchKey(faint, ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha, true, false);
+        var addKey = new ParticleBatchKey(faint, FactorOne, FactorOne, true, false);
+        var size = new System.Numerics.Vector2(2f, 2f);
+        var mix = Single(frame, mixKey);
+        var add = Single(frame, addKey);
+        System.Numerics.Vector3 Place(float x) => new(x, 12f, 0f);
+        for (int i = 0; i < FadeStack; i++)
+        {
+            mix.Add(QuadFacing(Place(-3f), size, new System.Numerics.Vector4(1, 1, 1, 0.4f)));
+            mix.Add(QuadFacing(Place(0f), size, new System.Numerics.Vector4(1, 1, 1, 1f)));
+            add.Add(QuadFacing(Place(3f), size, new System.Numerics.Vector4(1, 1, 1, 0.4f)));
+        }
+        Color Background(Image i) => i.GetPixel(2, 2);
+        var white = new System.Numerics.Vector3(1, 1, 1);
+        var (ux, uy) = PixelOf(cam, Place(-3f));
+        probes.Add(new Probe("under the cut-off leaves the background", ux, uy, Background, 0.006));
+        var (ox, oy) = PixelOf(cam, Place(0f));
+        float shown = 1f - MathF.Pow(1f - over, FadeStack);
+        probes.Add(new Probe("over the cut-off is drawn", ox, oy, i => Enc(white * shown + Lin(Background(i)) * (1f - shown)), 0.02));
+        var (ax, ay) = PixelOf(cam, Place(3f));
+        probes.Add(new Probe("add pair has no cut-off", ax, ay, i => Enc(ParticleBlend.Reference(FactorOne, FactorOne, white, under, Lin(Background(i)))), 0.02));
+        return new { stack = FadeStack, under_cutoff = under, over_cutoff = over, shown_over = shown };
     }
 
     // ---- sim: particles made by the simulator ---------------------------------------------------------------------------------------
