@@ -198,3 +198,6 @@ host/Viewer.Godot/Presentation/TerrainView.cs	LGPL-2.1-only	Copyright (C) 2007, 
 core/Viewer.Core/Avatars/BuiltInAnimations.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.
 core/Viewer.Core/Avatars/TransparentMeshDraw.cs	LGPL-2.1-only	@file llviewerjoint.cpp
 core/Viewer.Core/Avatars/TransparentMeshDraw.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.
+core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	@file llviewerpartsource.cpp
+core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	@file llviewerpartsim.cpp
+core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.

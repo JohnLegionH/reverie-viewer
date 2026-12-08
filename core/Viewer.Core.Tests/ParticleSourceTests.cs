@@ -19,7 +19,7 @@ namespace Viewer.Core.Tests;
 
 /// <summary>
 /// An object's particle system as a record the session keeps: set from a full or compressed update, replaced when it changes, cleared when
-/// an update names none (or an invalid one), and gone with the object; raised as an event only when it changes. Nothing reads it yet.
+/// an update names none (or an invalid one), and gone with the object; raised as an event on every update that carries a block. Nothing reads it yet.
 /// </summary>
 public class ParticleSourceTests
 {
@@ -49,7 +49,7 @@ public class ParticleSourceTests
         new(new ObjectUpdateCompressedPacket { ObjectData = [new ObjectUpdateCompressedPacket.ObjectDataBlock { Data = data }] }, sim);
 
     [Fact]
-    public void A_full_update_with_a_system_raises_it_with_the_owner_and_only_again_when_it_changes()
+    public void A_full_update_with_a_system_raises_it_with_the_owner_on_every_update_that_carries_one()
     {
         var (t, sim, raised) = Adapter();
         using (t)
@@ -57,7 +57,6 @@ public class ParticleSourceTests
             t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, []));                          // none, never had one: nothing
             Assert.Empty(raised);
             t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full, FullPart)));
-            t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full, FullPart)));    // unchanged: nothing
             var first = Assert.Single(raised);
             Assert.Equal(9u, first.LocalId);
             Assert.Equal(FullA, first.FullId);
@@ -65,9 +64,59 @@ public class ParticleSourceTests
             Assert.Equal(0x08, first.System!.Pattern);
             Assert.Equal(12.5f, first.System.MaxAge);
 
-            t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full with { Count = 40 }, FullPart)));   // changed
+            // An identical update is raised again: the official viewer unpacks the block of every update, and a source that died of age is made again
+            // by it (llviewerobject.cpp:6414-6417, 6427-6441), so the simulation has to hear of it.
+            t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full, FullPart)));
             Assert.Equal(2, raised.Count);
-            Assert.Equal((byte)40, raised[1].System!.BurstPartCount);
+            Assert.Equal(first.System, raised[1].System);
+
+            t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full with { Count = 40 }, FullPart)));   // changed
+            Assert.Equal(3, raised.Count);
+            Assert.Equal((byte)40, raised[2].System!.BurstPartCount);
+        }
+    }
+
+    private sealed class OneObjectScene : IParticleScene
+    {
+        public bool TryGetSourceFrame(uint localId, out ParticleSourceFrame frame)
+        {
+            frame = new ParticleSourceFrame(Vector3.Zero, Quaternion.Identity, false);
+            return true;
+        }
+
+        public bool TryGetObjectPosition(Guid id, out Vector3 position) { position = default; return false; }
+    }
+
+    [Fact]
+    public void An_identical_update_makes_a_source_again_that_died_of_age()
+    {
+        // The whole path: the transport raises each update, the world keeps a new record for it, and the simulator, given the world's records, makes the
+        // source again (the official unpack drops a dead source from its object and builds a new one from the same block).
+        var (t, sim, raised) = Adapter();
+        using (t)
+        {
+            var world = NewWorld();
+            var sources = new Viewer.Core.World.ParticleSimulator(new SeededParticleRandom(7));
+            var scene = new OneObjectScene();
+            var camera = new ParticleCamera(new Vector3(0, 0, 3), 1000f);
+
+            t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full, FullPart)));
+            var r = Assert.Single(raised);
+            world.ApplyParticleSource(Here, r.LocalId, r.FullId, r.OwnerId, r.System);
+            sources.SyncSources(world.ParticleSources());
+            sources.StepSources(0.25f, camera, scene);
+            Assert.Equal(1, sources.SourceCount);
+            sources.StepSources(13f, camera, scene);   // past the system's max age of 12.5 s: the source is dead and taken out of the list
+            Assert.Equal(0, sources.SourceCount);
+            sources.SyncSources(world.ParticleSources());   // nothing new has arrived: it stays dead
+            Assert.Equal(0, sources.SourceCount);
+
+            t.OnObjectUpdatePacket(null, FullUpdate(sim, 9, FullA, OwnerOfObject, Legacy86(Full, FullPart)));   // the same block again
+            Assert.Equal(2, raised.Count);
+            world.ApplyParticleSource(Here, raised[1].LocalId, raised[1].FullId, raised[1].OwnerId, raised[1].System);
+            sources.SyncSources(world.ParticleSources());
+            Assert.Equal(1, sources.SourceCount);
+            Assert.Equal(0f, Assert.Single(sources.Sources).LastUpdateTime);   // a new clock
         }
     }
 
@@ -147,15 +196,17 @@ public class ParticleSourceTests
             t.OnObjectUpdateCompressedPacket(null, CompressedUpdate(sim, without));   // never had one: nothing
             Assert.Empty(raised);
             t.OnObjectUpdateCompressedPacket(null, CompressedUpdate(sim, with));
-            t.OnObjectUpdateCompressedPacket(null, CompressedUpdate(sim, with));      // unchanged
-            var r = Assert.Single(raised);
+            t.OnObjectUpdateCompressedPacket(null, CompressedUpdate(sim, with));      // unchanged, but raised again (the official viewer unpacks it again)
+            Assert.Equal(2, raised.Count);
+            var r = raised[0];
             Assert.Equal(31u, r.LocalId);
             Assert.Equal(FullIdOfObject, r.FullId);
             Assert.Equal(OwnerOfObject, r.OwnerId);
             Assert.Equal((byte)17, r.System!.BurstPartCount);
+            Assert.Equal(r.System, raised[1].System);
             t.OnObjectUpdateCompressedPacket(null, CompressedUpdate(sim, without));
-            Assert.Equal(2, raised.Count);
-            Assert.Null(raised[1].System);
+            Assert.Equal(3, raised.Count);
+            Assert.Null(raised[2].System);
         }
     }
 

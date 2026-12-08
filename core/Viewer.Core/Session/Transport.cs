@@ -201,7 +201,8 @@ public sealed record MaterialOverridesReceived(SimRef? Sim, uint LocalId, IReadO
 
 /// <summary>
 /// An object's particle system changed: <paramref name="System"/> is its new system, or null when it has none any more (its update carried none, or it was
-/// killed). Raised only when the system or its owner differs from the last one raised for the object. Data only: nothing is emitted from it yet.
+/// killed). Raised for every update that carries a particle block, even an identical one (a source that died of age is made again by the next update of its
+/// object, llviewerobject.cpp:6414-6441); the removal of a system is raised once. Data only: the simulator reads it from the world.
 /// </summary>
 public sealed record ParticleSourceChanged(SimRef? Sim, uint LocalId, Guid FullId, Guid OwnerId, Viewer.Core.World.ParticleSystemData? System) : TransportEvent;
 

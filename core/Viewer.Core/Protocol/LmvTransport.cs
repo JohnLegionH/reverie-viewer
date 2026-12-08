@@ -2137,7 +2137,8 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
     }
 
     /// <summary>
-    /// Raises an object's particle system (null: it has none) when it, or the owner the update named, differs from the last one raised for it. An update that
+    /// Raises an object's particle system (null: it has none) on every update that carries a block, changed or not: the official viewer unpacks the block of each
+    /// update, and a source that died of age is made again from the same block (llviewerobject.cpp:6414-6417, 6427-6441), so the simulation must hear of it. An update that
     /// names none removes the system the object had, as the official viewer's unpack does (llviewerobject.cpp:6411-6506); the owner of a removal is the old one,
     /// because an update only names its owner when it carries a system (llviewerobject.cpp:1344).
     /// </summary>
@@ -2159,8 +2160,6 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
             else
             {
                 var next = new Viewer.Core.World.ParticleSource(localId, fullId, ownerId, system);
-                if (had && last == next)
-                    return;
                 bySim[localId] = next;
                 raisedOwner = ownerId;
             }
