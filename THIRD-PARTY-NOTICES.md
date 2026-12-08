@@ -151,6 +151,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     (file header `llenvmanager.cpp`, copyright 2011) and `indra/newview/llsettingsvo.cpp` (copyright 2017).
   - `core/Viewer.Core/World/Data/cloud-noise.tga`: a byte-identical copy of `indra/newview/app_settings/windlight/clouds2.tga`, the viewer's default cloud noise picture. It is a
     texture of the viewer repository, which is under the licence above; no separate licence for it was found in that repository.
+  - `core/Viewer.Core/World/ParticleSimulator.cs` (how a particle source emits, how a particle moves, and how particles are grouped and limited): `indra/newview/llviewerpartsource.cpp`
+    (`LLViewerPartSourceScript::update`, `getNextPart` and the burst rules; copyright 2010) and `indra/newview/llviewerpartsim.cpp` (`LLViewerPartGroup::updateParticles`,
+    `LLViewerPartSim::put`, the adaptive rates, `shouldAddPart`, shift and region cleanup). The file carries the headers of both, word for word.
   - `core/Viewer.Core/World/ParticleDraw.cs` (which particles are drawn and the square each one is): `indra/newview/llvopartgroup.cpp` (`LLVOPartGroup::updateGeometry`'s area budget and small-particle drop,
     `getGeometry`'s orientation of a particle's square, `LLParticlePartition::getGeometry`'s rule for which particles share a draw; copyright 2010). The file carries the header of `llvopartgroup.cpp`.
   - `core/Viewer.Core/World/Data/pixiesmall.j2c`: a byte-identical copy of `indra/newview/skins/default/textures/pixiesmall.j2c`, the viewer's default particle picture (drawn when a

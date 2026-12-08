@@ -496,7 +496,7 @@ public partial class Main : Node
             FrameMeter.End(presenterAt, FrameMeter.Presenter);
 #endif
             FrameCost("presenter", costAt); costAt = FrameStamp();
-            UpdateNeighbours();
+            UpdateNeighbours(delta);
             FrameCost("neighbours", costAt);
             if (_presented?.World.Region is { } r && _cameraFor != (r.SizeX, r.SizeY))
             {

@@ -62,6 +62,7 @@ public sealed class WorldState : IDisposable
     private readonly Dictionary<uint, MaterialOverrides?> _pendingOverrides = new();   // overrides that beat their object
     private readonly Dictionary<uint, IReadOnlyList<RenderMaterialEntry>> _renderMaterials = new();   // objects' PBR ids, by local id
     private readonly Dictionary<uint, ParticleSource> _particles = new();   // objects' particle systems, by local id
+    private IReadOnlyList<ParticleSource>? _particleList;   // the same, by local id, as ParticleSources hands it out: made once after a change, so a frame that changed nothing gets the same list
     private readonly Dictionary<Guid, LegacyMaterial> _legacyMaterials = new();        // the region's, by material id
     private readonly PositionGate _selfGate = new();
     private SelfMotionSample? _lastSelf;
@@ -478,6 +479,7 @@ public sealed class WorldState : IDisposable
                 _pendingOverrides.Remove(localId);
                 _renderMaterials.Remove(localId);
                 _particles.Remove(localId);
+                _particleList = null;
                 foreach (var roots in _pendingAttachRoots.Values)
                     roots.Remove(localId);
                 change = new(WorldChangeKind.ObjectRemoved, o.Id, Handoff: true, FullId: o.FullId);
@@ -550,6 +552,7 @@ public sealed class WorldState : IDisposable
         _pendingOverrides.Clear();
         _renderMaterials.Clear();
         _particles.Clear();
+        _particleList = null;
         _legacyMaterials.Clear();
         _selfGate.Reset();
         _lastSelf = null;
@@ -765,6 +768,7 @@ public sealed class WorldState : IDisposable
                 _pendingOverrides.Remove(id);
                 _renderMaterials.Remove(id);
                 _particles.Remove(id);
+                _particleList = null;
                 foreach (var roots in _pendingAttachRoots.Values)
                     roots.Remove(id);
                 if (_treeParts.Remove(id, out var treeParts))
@@ -824,6 +828,7 @@ public sealed class WorldState : IDisposable
             _pendingOverrides.Remove(local);
             _renderMaterials.Remove(local);
             _particles.Remove(local);
+            _particleList = null;
             foreach (var roots in _pendingAttachRoots.Values)
                 roots.Remove(local);
             changes.Add(new(WorldChangeKind.ObjectRemoved, gone.Id));
@@ -899,6 +904,7 @@ public sealed class WorldState : IDisposable
                 _particles.Remove(localId);
             else
                 _particles[localId] = new ParticleSource(localId, fullId, ownerId, system);
+            _particleList = null;
         }
     }
 
@@ -909,11 +915,14 @@ public sealed class WorldState : IDisposable
             return _particles.GetValueOrDefault(localId);
     }
 
-    /// <summary>Every particle system the world holds, by local id.</summary>
+    /// <summary>
+    /// Every particle system the world holds, by local id. The list is made once after the systems change and handed out as it is until they change again (it is
+    /// never changed once handed out), so asking every frame allocates nothing, and a caller can tell that nothing changed by the list being the same object.
+    /// </summary>
     public IReadOnlyList<ParticleSource> ParticleSources()
     {
         lock (_lock)
-            return _particles.Values.OrderBy(p => p.LocalId).ToList();
+            return _particleList ??= _particles.Values.OrderBy(p => p.LocalId).ToList();
     }
 
     /// <summary>One line per particle system, by local id, with every field the update carried (for a debug window or a log; the lines hold object and owner ids, so it is for the person at the keyboard only).</summary>

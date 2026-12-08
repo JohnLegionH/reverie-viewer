@@ -145,7 +145,7 @@ public partial class Main
     }
 
     /// <summary>Main thread, each frame after the anchor's own frame: applies the session's region changes, then works each neighbour.</summary>
-    private void UpdateNeighbours()
+    private void UpdateNeighbours(double delta)
     {
         RetireNeighbours();
         if (_neighboursFor is not { } session || _presenter is null || _camera is null)
@@ -205,7 +205,7 @@ public partial class Main
         {
             var region = stack.World.Region;
             bool inReach = region is not null;   // the regions the server enables are drawn; the camera's far plane and the draw distance decide what shows
-            stack.Frame(_camera, view, inReach);
+            stack.Frame(_camera, view, inReach, delta, GetViewport().GetVisibleRect().Size, _presenter.Prims?.Residency?.MaxTextureResolution ?? 0);
         }
         WornFrameTick();
     }

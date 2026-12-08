@@ -31,6 +31,8 @@ public partial class TestRender
     ///            brighter than the background (its halo), and the same place by the other is not.
     ///   neighbour: a source in a neighbouring region's world (placed in the home region's frame by the world's origin offset) drawn through <see cref="NeighbourStack.Frame"/>, the call the
     ///            viewer's main loop makes for each neighbour each frame; where the offset would not have put it the background shows.
+    ///   lit:     particles that are not fullbright in the add, premultiplied-alpha and multiply modes: a lit square drawn with alpha 1 gives the lit colour of the picture's colour
+    ///            (the same lighting for every square, which all face the camera), and each mode's square must be what that colour gives under the mode's arithmetic.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
     /// </summary>
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
@@ -67,6 +69,7 @@ public partial class TestRender
             case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
             case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
             case "fade": extra = BuildFadeScene(frame, faint, rig.Camera, probes); break;
+            case "lit": extra = BuildLitScene(frame, white, rig.Camera, probes); break;
             case "glow":
                 extra = BuildGlowScene(frame, white, rig.Camera, probes);
                 rig.Root.AddChild(new GlowPass(null, rig.World, rig.Environment) { Particles = layer });
@@ -84,7 +87,7 @@ public partial class TestRender
                 layer.Dispose();
                 layer = host.Layer;
                 break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, world or neighbour");
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, lit, world or neighbour");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
@@ -309,6 +312,40 @@ public partial class TestRender
         var (ax, ay) = PixelOf(cam, Place(3f));
         probes.Add(new Probe("add pair has no cut-off", ax, ay, i => Enc(ParticleBlend.Reference(FactorOne, FactorOne, white, under, Lin(Background(i)))), 0.02));
         return new { stack = FadeStack, under_cutoff = under, over_cutoff = over, shown_over = shown };
+    }
+
+    // ---- lit: not fullbright, in the modes that are not a plain mix -------------------------------------------------------------------------
+
+    private object BuildLitScene(ParticleDrawFrame frame, Guid texture, Camera3D cam, List<Probe> probes)
+    {
+        var colour = new System.Numerics.Vector4(0.55f, 0.30f, 0.15f, 0.6f);
+        var size = new System.Numerics.Vector2(2f, 2f);
+        System.Numerics.Vector3 Place(int slot) => new((slot - 2) * 3f, 12f, 0f);
+        Color Background(Image i) => i.GetPixel(2, 2);
+        // slot 0: the reference, the mix pair with alpha 1, so its centre is the lit colour of the picture's colour
+        var mixKey = new ParticleBatchKey(texture, ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha, false, false);
+        Single(frame, mixKey).Add(QuadFacing(Place(0), size, new System.Numerics.Vector4(colour.X, colour.Y, colour.Z, 1f)));
+        var (refX, refY) = PixelOf(cam, Place(0));
+        var pairs = new (string Name, byte Source, byte Dest)[]
+        {
+            ("add (source alpha, one)", ParticleFlags.BlendSourceAlpha, FactorOne),
+            ("premultiplied (one, one minus source alpha)", FactorOne, ParticleFlags.BlendOneMinusSourceAlpha),
+            ("multiply (destination colour, zero)", 2, 1),
+            ("add (one, one)", FactorOne, FactorOne),
+        };
+        int slot = 1;
+        foreach (var (name, sf, df) in pairs)
+        {
+            var map = ParticleBlend.Map(sf, df);
+            Single(frame, new ParticleBatchKey(texture, sf, df, false, false)).Add(QuadFacing(Place(slot), size, colour));
+            var (px, py) = PixelOf(cam, Place(slot));
+            float a = colour.W;
+            probes.Add(new Probe($"lit, {name}", px, py, img => Enc(ParticleBlend.Drawn(map, Lin(img.GetPixel(refX, refY)), a, Lin(Background(img)))), 0.02));
+            slot++;
+        }
+        // the reference is a lit colour, not the background and not the unlit colour
+        probes.Add(new Probe("the lit reference is not the background", refX, refY, Background, 0.05, true));
+        return new { modes = pairs.Length };
     }
 
     // ---- glow: a particle's glow weight -----------------------------------------------------------------------------------------------

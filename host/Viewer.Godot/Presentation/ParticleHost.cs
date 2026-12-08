@@ -17,6 +17,8 @@ namespace Viewer.Godot.Presentation;
 public sealed class ParticleHost : IDisposable
 {
     private readonly WorldState _world;
+    private readonly ParticleDrawer _drawer = new();
+    private readonly ParticleDrawFrame _frame = new();
     private ResidencyCamera _view;
 
     /// <param name="attachmentPoints">Where the drawn avatars' attachment points are; with it a source on a worn object has a place (null: worn objects' sources wait).</param>
@@ -32,7 +34,7 @@ public sealed class ParticleHost : IDisposable
     public WorldParticleScene Scene { get; }
     public ParticleLayer Layer { get; }
 
-    /// <summary>The last frame's drawing: what was drawn and what was left out.</summary>
+    /// <summary>The last frame's drawing: what was drawn and what was left out. The same object every frame, emptied and filled again by the next one.</summary>
     public ParticleDrawFrame? Last { get; private set; }
 
     /// <summary>
@@ -43,6 +45,13 @@ public sealed class ParticleHost : IDisposable
     {
         if (textureCap > 0) Layer.MaxTextureSize = textureCap;
         Step(delta, camera, (int)viewportSize.X, (int)viewportSize.Y);
+    }
+
+    /// <summary>Draws nothing from now on until the next <see cref="Step"/> (a region out of reach, or being let go).</summary>
+    public void Hide()
+    {
+        if (Layer.QuadsDrawn > 0 || Layer.BatchesHeld > 0) Layer.Present(new ParticleDrawFrame());
+        Last = null;
     }
 
     /// <summary>One frame: sources in step with the world, the simulation by <paramref name="delta"/> seconds, the drawing.</summary>
@@ -59,8 +68,9 @@ public sealed class ParticleHost : IDisposable
         float pixelsPerMetre = _view.ViewportHeight / (2f * MathF.Tan(_view.FovY / 2f));   // the official getPixelMeterRatio
         var eye = _view.Position;
         Simulator.Update((float)delta, new ParticleCamera(eye, pixelsPerMetre), Scene);
-        Last = ParticleDraw.Build(Simulator, eye);
-        Layer.Present(Last);
+        _drawer.Build(Simulator, eye, _frame);   // the same frame and batches every frame: a steady scene allocates nothing here
+        Last = _frame;
+        Layer.Present(_frame);
     }
 
     public void Dispose() => Layer.Dispose();

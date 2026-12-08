@@ -63,13 +63,14 @@ public sealed class NeighbourStack : System.IDisposable
     {
         Drawn = inReach;
         View.SetVisible(inReach);
-        if (!inReach) return;
+        if (!inReach) { Particles.Hide(); return; }
         Prims.SetCamera(camera);
         Prims.UpdateLods();
         Prims.ResidencyView = view;
         Avatars.BakeView = view;
         Presenter.Frame();
         Prims.UpdateBlendOrder();
+        if (viewportSize.X > 0f) Particles.OnFrame(delta, camera, viewportSize, textureCap);
     }
 
     private Viewer.Core.Scheduling.SlicedRelease<Rid>? _retiring;
@@ -88,6 +89,7 @@ public sealed class NeighbourStack : System.IDisposable
         Presenter.StopListening();
         Drawn = false;
         View.SetVisible(false);
+        Particles.Hide();
         _retiring = new Viewer.Core.Scheduling.SlicedRelease<Rid>(Prims.TakeInstances(), Rids.Free);
     }
 
