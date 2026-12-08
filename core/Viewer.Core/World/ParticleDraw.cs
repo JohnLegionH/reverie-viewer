@@ -50,8 +50,17 @@ public sealed class ParticleBatch
     public ParticleBatch(ParticleBatchKey key) => Key = key;
     public ParticleBatchKey Key { get; }
     public List<ParticleQuad> Quads { get; } = new();
-    public Vector3 Min { get; internal set; } = new(float.MaxValue);
-    public Vector3 Max { get; internal set; } = new(float.MinValue);
+    public Vector3 Min { get; private set; } = new(float.MaxValue);
+    public Vector3 Max { get; private set; } = new(float.MinValue);
+
+    /// <summary>Adds a square and grows the box that holds them all.</summary>
+    public void Add(ParticleQuad quad)
+    {
+        Quads.Add(quad);
+        float reach = quad.Right.Length() + quad.Up.Length();
+        Min = Vector3.Min(Min, quad.Position - new Vector3(reach));
+        Max = Vector3.Max(Max, quad.Position + new Vector3(reach));
+    }
 }
 
 /// <summary>What one frame of particles draws, and what it left out and why.</summary>
@@ -125,10 +134,7 @@ public static class ParticleDraw
                     batches[key] = batch;
                     frame.Batches.Add(batch);
                 }
-                batch.Quads.Add(new ParticleQuad(p.Position, right, up, p.Color, p.Glow / 255f, distSq));
-                float reach = right.Length() + up.Length();
-                batch.Min = Vector3.Min(batch.Min, p.Position - new Vector3(reach));
-                batch.Max = Vector3.Max(batch.Max, p.Position + new Vector3(reach));
+                batch.Add(new ParticleQuad(p.Position, right, up, p.Color, p.Glow / 255f, distSq));
                 frame.Drawn++;
             }
         }

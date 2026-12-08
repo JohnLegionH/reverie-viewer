@@ -1,0 +1,322 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System;
+using System.Collections.Generic;
+using Godot;
+using Viewer.Core.World;
+using Viewer.Shell;
+
+namespace Viewer.Godot.Presentation;
+
+/// <summary>
+/// Draws the frame's particles (<see cref="ParticleDraw"/>): one engine multi-mesh per batch (texture, blend pair, fullbright, glow), each particle one square
+/// instance already turned to face the camera, with its colour as the instance colour and its glow in the instance's custom data. The squares of a batch are
+/// uploaded far to near each frame, because the engine sorts transparent things as whole objects only. The blend pair is drawn by <see cref="ParticleBlend"/>'s
+/// mapping: the engine's blend mode, and what the shader writes for it.
+/// <para>
+/// Textures come through the viewer's texture source, one engine texture per asset, kept while a batch uses it and a while after. The empty id is the default
+/// particle picture (<see cref="ParticleDefaultTexture"/>). A texture still being fetched draws nothing for its batch.
+/// </para>
+/// </summary>
+public sealed class ParticleLayer : IDisposable
+{
+    /// <summary>Floats per instance in the engine's buffer: a 3 x 4 transform, a colour and four custom values.</summary>
+    private const int Stride = 12 + 4 + 4;
+    /// <summary>Frames a batch or a texture goes unused before it is let go.</summary>
+    private const int KeepFrames = 300;
+
+    private readonly Rid _scenario;
+    private readonly TextureSource? _textures;
+    private ArrayMesh? _quad;
+    private readonly Dictionary<ParticleBatchKey, Batch> _batches = new();
+    private readonly Dictionary<string, Shader> _shaders = new();
+    private readonly Dictionary<Guid, TextureEntry> _entries = new();
+    private ImageTexture? _default;
+    private long _frame;
+
+    private sealed class Batch
+    {
+        public Rid MultiMesh, Instance;
+        public int Capacity;
+        public float[] Buffer = Array.Empty<float>();
+        public ShaderMaterial Material = null!;
+        public string ShaderKey = "";
+        public long LastUsed;
+        public int Count;
+    }
+
+    private sealed class TextureEntry
+    {
+        public ImageTexture? Texture;
+        public bool Failed;
+        public long LastUsed;
+    }
+
+    public ParticleLayer(Rid scenario, TextureSource? textures)
+    {
+        _scenario = scenario;
+        _textures = textures;
+    }
+
+    /// <summary>Test only (--tr-alter=noparticles): the layer draws nothing, the negative control of the render cases.</summary>
+    public bool DrawNothing { get; set; }
+
+    /// <summary>Batches that drew this frame, and the squares in them.</summary>
+    public int BatchesDrawn { get; private set; }
+    public int QuadsDrawn { get; private set; }
+    /// <summary>Batches with squares that waited for their texture this frame.</summary>
+    public int BatchesWaiting { get; private set; }
+    /// <summary>Engine multi-meshes held (drawn or kept for reuse).</summary>
+    public int BatchesHeld => _batches.Count;
+    public int TexturesHeld => _entries.Count;
+
+    private static Vector3 ToEngine(System.Numerics.Vector3 v) => new(v.X, v.Z, -v.Y);
+
+    /// <summary>The frame's batches go to the engine; batches and textures nothing has used for a while are let go. Call once a frame, after <see cref="ParticleDraw.Build"/>.</summary>
+    public void Present(ParticleDrawFrame frame)
+    {
+        _frame++;
+        BatchesDrawn = QuadsDrawn = BatchesWaiting = 0;
+        foreach (var b in _batches.Values) b.Count = 0;
+        if (!DrawNothing)
+            foreach (var batch in frame.Batches)
+                PresentBatch(batch);
+        foreach (var b in _batches.Values)
+            if (b.Count == 0)
+                RenderingServer.MultimeshSetVisibleInstances(b.MultiMesh, 0);
+        Retire();
+    }
+
+    private void PresentBatch(ParticleBatch batch)
+    {
+        var tex = TextureOf(batch.Key.Texture);
+        if (tex is null)
+        {
+            BatchesWaiting++;
+            return;
+        }
+        var b = BatchFor(batch.Key);
+        b.LastUsed = _frame;
+        b.Material.SetShaderParameter("tex", tex);
+        int n = batch.Quads.Count;
+        if (n == 0) return;
+        if (n > b.Capacity)
+        {
+            int cap = Math.Max(64, n + n / 2);
+            RenderingServer.MultimeshAllocateData(b.MultiMesh, cap, RenderingServer.MultimeshTransformFormat.Transform3D, true, true);
+            b.Capacity = cap;
+            b.Buffer = new float[cap * Stride];
+        }
+        var buf = b.Buffer;
+        for (int i = 0; i < n; i++)
+        {
+            var q = batch.Quads[i];
+            var right = ToEngine(q.Right);
+            var up = ToEngine(q.Up);
+            var normal = right.Cross(up);
+            normal = normal.LengthSquared() > 1e-18f ? normal.Normalized() : Vector3.Back;
+            var o = ToEngine(q.Position);
+            int k = i * Stride;
+            // the engine's rows: each row is the matrix row (x, y, z of the three axes) and the origin's component
+            buf[k + 0] = right.X; buf[k + 1] = up.X; buf[k + 2] = normal.X; buf[k + 3] = o.X;
+            buf[k + 4] = right.Y; buf[k + 5] = up.Y; buf[k + 6] = normal.Y; buf[k + 7] = o.Y;
+            buf[k + 8] = right.Z; buf[k + 9] = up.Z; buf[k + 10] = normal.Z; buf[k + 11] = o.Z;
+            buf[k + 12] = q.Color.X; buf[k + 13] = q.Color.Y; buf[k + 14] = q.Color.Z; buf[k + 15] = q.Color.W;
+            buf[k + 16] = q.Glow; buf[k + 17] = 0f; buf[k + 18] = 0f; buf[k + 19] = 0f;
+        }
+        RenderingServer.MultimeshSetBuffer(b.MultiMesh, buf);
+        RenderingServer.MultimeshSetVisibleInstances(b.MultiMesh, n);
+        var min = ToEngine(batch.Min);
+        var max = ToEngine(batch.Max);
+        var lo = new Vector3(Math.Min(min.X, max.X), Math.Min(min.Y, max.Y), Math.Min(min.Z, max.Z));
+        var hi = new Vector3(Math.Max(min.X, max.X), Math.Max(min.Y, max.Y), Math.Max(min.Z, max.Z));
+        RenderingServer.MultimeshSetCustomAabb(b.MultiMesh, new Aabb(lo, hi - lo));
+        b.Count = n;
+        BatchesDrawn++;
+        QuadsDrawn += n;
+    }
+
+    private Batch BatchFor(ParticleBatchKey key)
+    {
+        if (_batches.TryGetValue(key, out var b)) return b;
+        var map = ParticleBlend.Map(key.BlendSource, key.BlendDest);
+        string code = ShaderCode(map, key.Emissive);
+        if (!_shaders.TryGetValue(code, out var shader))
+            _shaders[code] = shader = new Shader { Code = code };
+        _quad ??= MakeQuad();
+        b = new Batch { MultiMesh = Rids.MultiMeshCreate("particle batch"), ShaderKey = code, Material = new ShaderMaterial { Shader = shader } };
+        RenderingServer.MultimeshSetMesh(b.MultiMesh, _quad.GetRid());
+        b.Instance = Rids.InstanceCreate2(b.MultiMesh, _scenario, "particle batch instance");
+        RenderingServer.InstanceSetLayerMask(b.Instance, GlowPass.NotInGlowLayer);   // not in the glow picture (glow is drawn by a later stage)
+        RenderingServer.InstanceGeometrySetCastShadowsSetting(b.Instance, RenderingServer.ShadowCastingSetting.Off);
+        RenderingServer.InstanceGeometrySetMaterialOverride(b.Instance, b.Material.GetRid());
+        _batches[key] = b;
+        return b;
+    }
+
+    private static ArrayMesh MakeQuad()
+    {
+        var arrays = new global::Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = new[] { new Vector3(-1, -1, 0), new Vector3(1, -1, 0), new Vector3(1, 1, 0), new Vector3(-1, 1, 0) };
+        arrays[(int)Mesh.ArrayType.Normal] = new[] { Vector3.Back, Vector3.Back, Vector3.Back, Vector3.Back };
+        arrays[(int)Mesh.ArrayType.TexUV] = new[] { new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0) };
+        arrays[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2, 0, 2, 3 };
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
+    /// <summary>
+    /// The particle shader for one blend mapping. The picture's colour and the instance colour are multiplied as the face shaders do (as they are, then to linear
+    /// light); the mapping says what the engine's blend mode is given: <see cref="ParticleBlend.ColourOf"/> and the alpha. A particle that is not fullbright is lit
+    /// as a surface facing the camera (the official viewer's normal is the camera's reversed view direction, llvopartgroup.cpp:632-639).
+    /// </summary>
+    internal static string ShaderCode(ParticleBlendMapping m, bool emissive)
+    {
+        string mode = m.Mode switch { ParticleBlendMode.Mix => "blend_mix", ParticleBlendMode.Add => "blend_add", ParticleBlendMode.PremulAlpha => "blend_premul_alpha", _ => "blend_mul" };
+        string colour = m.Colour switch
+        {
+            ParticleColourOut.Source => "lin",
+            ParticleColourOut.Zero => "vec3(0.0)",
+            ParticleColourOut.SourceTimesAlpha => "lin * a",
+            ParticleColourOut.SourceTimesOneMinusAlpha => "lin * (1.0 - a)",
+            ParticleColourOut.SourceSquared => "lin * lin",
+            ParticleColourOut.SourceTimesOneMinusSource => "lin * (vec3(1.0) - lin)",
+            _ => "vec3(1.0) - lin",
+        };
+        string alpha = m.Alpha switch { ParticleAlphaOut.One => "1.0", ParticleAlphaOut.SourceAlpha => "a", _ => "1.0 - a" };
+        return "shader_type spatial;\nrender_mode " + mode + ", cull_disabled, depth_draw_never, shadows_disabled" + (emissive ? ", unshaded" : "") + @";
+uniform sampler2D tex : filter_linear_mipmap, repeat_disable;
+varying vec4 particle_colour;
+
+vec3 srgb_to_linear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+void vertex() {
+    particle_colour = COLOR;
+}
+
+void fragment() {
+    vec4 texel = texture(tex, UV);
+    vec4 c = texel * particle_colour;
+    vec3 lin = srgb_to_linear(c.rgb);
+    float a = c.a;
+    ALBEDO = " + colour + ";\n    ALPHA = " + alpha + ";\n" + (emissive ? "" : "    NORMAL = vec3(0.0, 0.0, 1.0);\n") + "}\n";
+    }
+
+    // ---- textures ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The engine texture for an asset, or null while it is still being fetched. A texture that cannot be had is drawn as the default particle picture.</summary>
+    private Texture2D? TextureOf(Guid id)
+    {
+        if (id == Guid.Empty) return DefaultTexture();
+        if (!_entries.TryGetValue(id, out var e))
+            _entries[id] = e = new TextureEntry();
+        e.LastUsed = _frame;
+        if (e.Texture is not null) return e.Texture;
+        if (e.Failed) return DefaultTexture();
+        if (_textures is null) { e.Failed = true; return DefaultTexture(); }
+        var availability = _textures.TryGetLevel(id, 0, out var d);
+        if (availability == MeshAvailability.Pending) return null;
+        if (availability == MeshAvailability.Unavailable || d is null)
+        {
+            e.Failed = true;
+            return DefaultTexture();
+        }
+        e.Texture = Upload(d);
+        _textures.Release(id);
+        return e.Texture;
+    }
+
+    private static ImageTexture Upload(Viewer.Core.Imaging.DecodedTexture d)
+    {
+        var img = Image.CreateFromData(d.Width, d.Height, false, Image.Format.Rgba8, d.Rgba);
+        img.GenerateMipmaps();
+        var tex = ImageTexture.CreateFromImage(img);
+        img.Dispose();
+        return tex;
+    }
+
+    private Texture2D DefaultTexture()
+    {
+        if (_default is not null) return _default;
+        var d = ParticleDefaultTexture.Decoded();
+        if (d is not null) return _default = Upload(d);
+        // the bundled picture will not decode (a damaged build): a soft white dot stands in, so particles still show. Temporary, and not the official look.
+        var img = Image.CreateEmpty(32, 32, true, Image.Format.Rgba8);
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+            {
+                float dx = (x + 0.5f) / 16f - 1f, dy = (y + 0.5f) / 16f - 1f;
+                float a = Math.Clamp(1f - MathF.Sqrt(dx * dx + dy * dy), 0f, 1f);
+                img.SetPixel(x, y, new Color(1, 1, 1, a));
+            }
+        img.GenerateMipmaps();
+        return _default = ImageTexture.CreateFromImage(img);
+    }
+
+    // ---- let go of what is not used -------------------------------------------------------------------------------------------------
+
+    private void Retire()
+    {
+        List<ParticleBatchKey>? gone = null;
+        foreach (var (key, b) in _batches)
+            if (_frame - b.LastUsed > KeepFrames)
+                (gone ??= new()).Add(key);
+        if (gone is not null)
+            foreach (var key in gone)
+            {
+                FreeBatch(_batches[key]);
+                _batches.Remove(key);
+            }
+        List<Guid>? old = null;
+        foreach (var (id, e) in _entries)
+            if (_frame - e.LastUsed > KeepFrames)
+                (old ??= new()).Add(id);
+        if (old is not null)
+            foreach (var id in old)
+            {
+                _entries[id].Texture?.Dispose();
+                _textures?.Release(id);
+                _entries.Remove(id);
+            }
+    }
+
+    private static void FreeBatch(Batch b)
+    {
+        Rids.Free(b.Instance);
+        Rids.Free(b.MultiMesh);
+        b.Material.Dispose();
+    }
+
+    /// <summary>The engine objects the layer holds, by kind (the lifecycle checks name any that outlive the layer).</summary>
+    internal IEnumerable<(string Kind, GodotObject Object)> EngineObjects()
+    {
+        foreach (var e in _entries.Values) if (e.Texture is not null) yield return ("particle texture", e.Texture);
+        if (_default is not null) yield return ("default particle texture", _default);
+        if (_quad is not null) yield return ("particle quad", _quad);
+        foreach (var b in _batches.Values) yield return ("particle material", b.Material);
+        foreach (var s in _shaders.Values) yield return ("particle shader", s);
+    }
+
+    public void Dispose()
+    {
+        foreach (var b in _batches.Values) FreeBatch(b);
+        _batches.Clear();
+        foreach (var (id, e) in _entries)
+        {
+            e.Texture?.Dispose();
+            _textures?.Release(id);
+        }
+        _entries.Clear();
+        _default?.Dispose();
+        _default = null;
+        _quad?.Dispose();
+        _quad = null;
+        foreach (var s in _shaders.Values) s.Dispose();
+        _shaders.Clear();
+    }
+}

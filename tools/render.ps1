@@ -157,7 +157,7 @@
 #     powershell -NoProfile -File <repo>\tools\render.ps1 [-Propose] [-Measure] [-Residency] [-UploadBench] [-ShowPaths]
 # =====================================================================================
 [CmdletBinding()]
-param([switch]$All, [switch]$CutOutOnly, [switch]$SeamsOnly, [switch]$TreesOnly, [switch]$EditLookOnly, [switch]$AvatarsOnly, [switch]$NameTagsOnly, [switch]$GlowOnly, [switch]$GateOnly, [switch]$WarmOnly, [switch]$SkyOnly, [switch]$BanOnly, [switch]$ObjectOnly, [switch]$DialogOnly, [switch]$LoginOnly, [switch]$LiveRepeatOnly, [switch]$NeighboursOnly, [switch]$TeardownOnly, [switch]$WaterSkyOnly, [switch]$BusyOnly, [switch]$ChurnOnly, [switch]$WindowOnly, [switch]$ReuseOnly, [switch]$SkyCycleOnly, [switch]$CloudsOnly, [switch]$UiOnly, [string]$UiSceneOnly = "", [switch]$UiChromeOnly, [switch]$ProportionsOnly, [switch]$HandlesOnly, [switch]$Propose, [switch]$Measure, [int]$MeasureFrames = 300, [switch]$Residency, [switch]$UploadBench, [int]$UploadRepeats = 40, [switch]$ShowPaths, [switch]$Resolutions, [string]$PathExe = "", [string]$PathTagSuffix = "", [string]$PathFilter = "", [switch]$MeasureOnly, [string]$PathExtra = "", [switch]$Memory, [switch]$Budget, [switch]$TextureServer, [string]$DiagDir = "", [switch]$HangCheck, [string[]]$Backends = @("vulkan", "d3d12"), [switch]$OneProcessPerCase, [switch]$ParallelBackends,[switch]$SkipTiming, [switch]$OnlyTiming, [string]$OutDir = "", [switch]$PlanOnly, [string]$OnlyCases = "", [string]$ExpectedCommit = "", [switch]$AllowStaleBuild, [string]$ProposeDir = "", [switch]$FailOnNoGolden)
+param([switch]$All, [switch]$CutOutOnly, [switch]$SeamsOnly, [switch]$TreesOnly, [switch]$ParticlesOnly, [switch]$EditLookOnly, [switch]$AvatarsOnly, [switch]$NameTagsOnly, [switch]$GlowOnly, [switch]$GateOnly, [switch]$WarmOnly, [switch]$SkyOnly, [switch]$BanOnly, [switch]$ObjectOnly, [switch]$DialogOnly, [switch]$LoginOnly, [switch]$LiveRepeatOnly, [switch]$NeighboursOnly, [switch]$TeardownOnly, [switch]$WaterSkyOnly, [switch]$BusyOnly, [switch]$ChurnOnly, [switch]$WindowOnly, [switch]$ReuseOnly, [switch]$SkyCycleOnly, [switch]$CloudsOnly, [switch]$UiOnly, [string]$UiSceneOnly = "", [switch]$UiChromeOnly, [switch]$ProportionsOnly, [switch]$HandlesOnly, [switch]$Propose, [switch]$Measure, [int]$MeasureFrames = 300, [switch]$Residency, [switch]$UploadBench, [int]$UploadRepeats = 40, [switch]$ShowPaths, [switch]$Resolutions, [string]$PathExe = "", [string]$PathTagSuffix = "", [string]$PathFilter = "", [switch]$MeasureOnly, [string]$PathExtra = "", [switch]$Memory, [switch]$Budget, [switch]$TextureServer, [string]$DiagDir = "", [switch]$HangCheck, [string[]]$Backends = @("vulkan", "d3d12"), [switch]$OneProcessPerCase, [switch]$ParallelBackends,[switch]$SkipTiming, [switch]$OnlyTiming, [string]$OutDir = "", [switch]$PlanOnly, [string]$OnlyCases = "", [string]$ExpectedCommit = "", [switch]$AllowStaleBuild, [string]$ProposeDir = "", [switch]$FailOnNoGolden)
 
 $ErrorActionPreference = "Stop"
 # The full render set is slow and takes the machine for a long time, so it never starts by accident: it needs -All. With no section
@@ -966,6 +966,39 @@ function Invoke-TreeCases {
     }
 }
 
+function Invoke-ParticleCases {
+    # particles drawn by the particle layer (--tr-particles=blend|texture|sim), each square or pixel probed against its own arithmetic: the 64 blend pairs
+    # (exact pairs against the official blend, all pairs against the Godot mapping), the picture's quarters and the shape, and simulator particles drawn far
+    # to near; the control (--tr-alter=noparticles) draws nothing and must FAIL the same probes
+    foreach ($be in $Backends) {
+        foreach ($kind in @('blend', 'texture')) {
+            $r = Invoke-Render $be "particles-$kind-$be" "--tr-particles=$kind"
+            $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.particles.failed -eq 0 -and $r.Json.particles.probes -gt 0 -and $r.Json.particles.quads_drawn -gt 0
+            Add-Case "particles_${kind}_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) probes $($r.Json.particles.probes), off $($r.Json.particles.failed), squares drawn $($r.Json.particles.quads_drawn)$(if (-not $ok -and $r.Json) { ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+            $n = Invoke-Render $be "particles-$kind-none-$be" "--tr-particles=$kind --tr-alter=noparticles"
+            if ($n.Exit -eq 1 -and $n.Json -and $n.Json.backend.driver -eq $be -and $n.Json.particles.failed -gt 0 -and $n.Json.particles.quads_drawn -eq 0) {
+                Add-Case "particles_${kind}_negative_$be" "PASS" "nothing drawn rejected: $($n.Json.particles.failed) of $($n.Json.particles.probes) probes off" $n.Seconds
+            } else { Add-Case "particles_${kind}_negative_$be" "FAIL" "the picture without particles was not rejected (exit $($n.Exit))" $n.Seconds }
+        }
+        $golden = Join-Path $repo "fixtures\particles\golden-particles-sim-$be.png"
+        if (-not (Test-Path -LiteralPath $golden)) {
+            $r = Invoke-Render $be "proposal-particles-sim-$be" "--tr-particles=sim"
+            if ($Propose -and $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be) {
+                Copy-Item -LiteralPath (Join-Path $out "proposal-particles-sim-$be.png") -Destination (Get-ProposalTarget $golden)
+                Add-Case "particles_sim_$be" "NO GOLDEN" "no golden: PROPOSED $(Get-ProposalTarget $golden) (not installed; approve it after viewing, then install it); probes $($r.Json.particles.probes), off $($r.Json.particles.failed)" $r.Seconds
+            } else { Add-Case "particles_sim_$be" (Get-NoGoldenStatus $r $be) "no committed golden $golden (render exit $($r.Exit): $(if ($r.Json) { $r.Json.failures -join ' | ' }))" $r.Seconds }
+        } else {
+            $r = Invoke-Render $be "particles-sim-$be" "`"--tr-golden=$golden`" --tr-particles=sim"
+            $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be -and $r.Json.particles.failed -eq 0
+            Add-Case "particles_sim_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $($r.Json.diff.summary); probes $($r.Json.particles.probes), off $($r.Json.particles.failed)" $r.Seconds
+        }
+        $n = Invoke-Render $be "particles-sim-none-$be" "--tr-particles=sim --tr-alter=noparticles"
+        if ($n.Exit -eq 1 -and $n.Json -and $n.Json.backend.driver -eq $be -and $n.Json.particles.failed -gt 0) {
+            Add-Case "particles_sim_negative_$be" "PASS" "nothing drawn rejected: $($n.Json.particles.failed) of $($n.Json.particles.probes) probes off" $n.Seconds
+        } else { Add-Case "particles_sim_negative_$be" "FAIL" "the picture without particles was not rejected (exit $($n.Exit))" $n.Seconds }
+    }
+}
+
 function Invoke-NeighbourWaterCases {
     # two regions with water on both, at different heights (16 m home, 29 m east: --tr-neighbours=on --tr-water=16,29), against its golden on each
     # backend; the negative control draws the one plane at the home height (--tr-water-plan=off, the way the neighbour's height was ignored before)
@@ -1680,6 +1713,11 @@ if ($SkyOnly) {   # -SkyOnly: just the time-of-day cases (to propose or check th
 
 if ($SeamsOnly) {   # -SeamsOnly: just the land-seam cases
     Invoke-SeamCases
+    Exit-Render 0
+}
+
+if ($ParticlesOnly) {   # -ParticlesOnly: just the particle cases (to propose or check their goldens)
+    Invoke-ParticleCases
     Exit-Render 0
 }
 
@@ -2413,6 +2451,7 @@ Invoke-ObjectCases
 Invoke-NeighbourCases
 Invoke-SeamCases
 Invoke-TreeCases
+Invoke-ParticleCases
 Invoke-NeighbourWaterCases
 Invoke-SharedTextureCases
 Invoke-TeardownCases

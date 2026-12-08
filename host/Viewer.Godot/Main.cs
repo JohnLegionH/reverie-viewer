@@ -508,6 +508,12 @@ public partial class Main : Node
             FollowOwnAvatar();
             AddonsWorldFrame();
             FrameCost("follow", costAt); costAt = FrameStamp();
+            if (_particles is not null && _camera is not null)
+            {
+                var particleSize = GetViewport().GetVisibleRect().Size;
+                _particles.Step(delta, _camera, (int)particleSize.X, (int)particleSize.Y);
+            }
+            FrameCost("particles", costAt); costAt = FrameStamp();
             UpdateNameTags();
             FrameCost("names", costAt); costAt = FrameStamp();
             _presenter.Prims?.UpdateBlendOrder();   // blended faces in order for the camera as it is drawn this frame
@@ -1223,6 +1229,7 @@ public partial class Main : Node
         { Sky = _skyChoice, FixedSkies = _fixedSkies, CloudsPaused = EnvChoice.CloudsPaused, Personal = _personalLighting, OutsideHeight = session.NeighboursEnabled ? OutsideHeightFor(session, session.World) : null };   // water and the region's sky
         _glow = new GlowPass(prims, World(), envNode);   // the glow of faces that glow; draws nothing while none is loaded
         AddChild(_glow);
+        _particles = new ParticleHost(session.World, scenario, _textures);
         _presented = session;
         if (session.NeighboursEnabled) AttachNeighbours(session);
         _cameraFor = (0, 0);
@@ -1234,6 +1241,7 @@ public partial class Main : Node
     }
 
     private GlowPass? _glow;
+    private ParticleHost? _particles;   // the particles of the presented world (sources, simulation, drawing)
     private AvatarBodyHost? _bodyHost;   // the avatar body and skeleton every region of the session draws its avatars with
 
     /// <summary>The time-of-day choice: --sky=&lt;sunrise|midday|sunset|midnight|region&gt; at start (default Region, the region's own clock); the
@@ -1268,6 +1276,7 @@ public partial class Main : Node
             // the tags are drawn over the main view, which stays: the frame loop that plans them stops with the world
             ("name tags", () => { _nameTags?.HideAll(); _lastTags = []; }),
             ("glow", () => { if (_glow is not null) { RemoveChild(_glow); _glow.Free(); _glow = null; } }),
+            ("particles", () => { _particles?.Dispose(); _particles = null; }),
             ("neighbours", DetachNeighbours),
             ("presenter", () => _presenter?.Dispose()),
             ("avatar body", () => { _bodyHost?.Dispose(); _bodyHost = null; }),

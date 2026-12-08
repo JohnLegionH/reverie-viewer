@@ -402,6 +402,8 @@ public partial class TestRender : Node
             return await NeighboursRun(neighbourMode == "on", Arg(args, "--tr-golden="), Arg(args, "--tr-water="), Arg(args, "--tr-water-plan=") != "off", Arg(args, "--tr-glow="), Arg(args, "--tr-ban="), Arg(args, "--tr-seam="));   // two regions side by side against a golden (TestRender.Neighbours.cs)
         if (Arg(args, "--tr-trees=") is { } treeMode)
             { _envFile = Arg(args, "--tr-environment="); return await TreesRun(treeMode is "on" or "missing", treeMode != "missing", Arg(args, "--tr-golden="), Arg(args, "--tr-sharedenv=")); }   // the built-in trees (TestRender.Trees.cs)
+        if (Arg(args, "--tr-particles=") is { } particleKind)
+            return await ParticlesRun(particleKind, Arg(args, "--tr-golden="), Arg(args, "--tr-alter="));   // the particle layer against its own arithmetic (TestRender.Particles.cs)
         if (Arg(args, "--tr-haze=") is { } hazeKind)
         {
             _envFile = Arg(args, "--tr-environment=");

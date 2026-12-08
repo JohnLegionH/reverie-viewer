@@ -1,0 +1,289 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Viewer.Core.Protocol;
+using Viewer.Core.World;
+using Viewer.Godot.Presentation;
+using Viewer.Shell;
+
+namespace Viewer.Godot;
+
+public partial class TestRender
+{
+    /// <summary>
+    /// --tr-particles=blend|texture|sim: particles drawn by the particle layer, probed against their own arithmetic.
+    ///   blend:   every blend factor pair (8 x 8) as one square on a flat background; each square's centre must be the colour the pair's mapping gives
+    ///            (<see cref="ParticleBlend.Drawn"/>), and for the pairs called exact the colour the official blend gives (<see cref="ParticleBlend.Reference"/>).
+    ///   texture: one picture with four differently coloured quarters on a wider-than-high particle: the quarters are where the picture says and the shape is as wide as asked.
+    ///   sim:     particles made by the simulator from two sources, a near one made first and a far one made second, both half transparent over each other: the nearer
+    ///            must lie on top (far to near), plus a lit particle, a default-picture particle and a bigger particle at the edge; a picture compared with a golden.
+    /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
+    /// </summary>
+    private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
+    {
+        var rig = MakeRig();
+        var env = rig.Environment.Environment!;
+        env.BackgroundColor = new Color(0.35f, 0.50f, 0.25f);
+        rig.Sun.LightEnergy = 1.0f;
+        rig.Camera.Fov = 60f;
+        rig.Camera.Near = 0.1f;
+        rig.Camera.Far = 200f;
+        // the eye at the origin of the region's axes, looking north (the engine's -z)
+        rig.Camera.LookAtFromPosition(Vector3.Zero, new Vector3(0, 0, -10), Vector3.Up);
+        var white = Guid.Parse("11111111-2222-4333-8444-555555555555");
+        var quarters = Guid.Parse("66666666-7777-4888-8999-aaaaaaaaaaaa");
+        var textures = TextureSourceFromBytes(new Dictionary<Guid, byte[]>
+        {
+            [white] = LmvTexture.EncodeLossless(8, 8, SolidPixels(8, 8, 255, 255, 255, 255)),
+            [quarters] = LmvTexture.EncodeLossless(16, 16, QuarterPixels(16)),
+        });
+        var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
+        var frame = new ParticleDrawFrame();
+        List<Probe> probes = new();
+        object? extra = null;
+
+        switch (kind)
+        {
+            case "blend": extra = BuildBlendScene(frame, white, rig.Camera, probes); break;
+            case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
+            case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
+            default: throw new ArgumentException("--tr-particles must be blend, texture or sim");
+        }
+
+        // the textures arrive off the main thread: present until no batch waits, with a cap
+        int waited = 0;
+        for (; waited < 400; waited++)
+        {
+            layer.Present(frame);
+            await Frames(1);
+            if (layer.BatchesWaiting == 0 && waited > 2) break;
+        }
+        await Frames(3);
+        layer.Present(frame);
+        await Frames(4);
+        var img = rig.Texture.GetImage();
+        img.Convert(Image.Format.Rgba8);
+        Directory.CreateDirectory(_out);
+        img.SavePng(Path.Combine(_out, _tag + ".png"));
+
+        var rows = new List<object>();
+        int failed = 0;
+        foreach (var p in probes)
+        {
+            var got = img.GetPixel(p.X, p.Y);
+            var want = p.Want(img);
+            double err = Math.Max(Math.Abs(got.R - want.R), Math.Max(Math.Abs(got.G - want.G), Math.Abs(got.B - want.B)));
+            bool ok = p.Differs ? err >= p.Tolerance : err <= p.Tolerance;
+            if (!ok) failed++;
+            rows.Add(new { p.Name, pixel = new[] { p.X, p.Y }, got = new[] { Math.Round(got.R, 4), Math.Round(got.G, 4), Math.Round(got.B, 4) }, want = new[] { Math.Round(want.R, 4), Math.Round(want.G, 4), Math.Round(want.B, 4) }, error = Math.Round(err, 4), ok });
+        }
+        _result["particles"] = new
+        {
+            kind, probes = probes.Count, failed, batches_drawn = layer.BatchesDrawn, quads_drawn = layer.QuadsDrawn, batches_waiting = layer.BatchesWaiting,
+            frames_waited = waited, rows = failed > 0 || kind != "blend" ? rows : rows.Take(0).ToList(), extra,
+            draw_nothing = alter == "noparticles",
+        };
+        if (failed > 0)
+            _failures.Add($"particles {kind}: {failed} of {probes.Count} probes off (first: {probes.Zip(rows, (p, r) => (p, r)).First(t => !(bool)t.r.GetType().GetProperty("ok")!.GetValue(t.r)!).p.Name})");
+        if (waited >= 400)
+            _failures.Add("particles: a batch still waits for its texture after 400 frames");
+        if (golden is not null)
+        {
+            if (!Path.IsPathFullyQualified(golden) || !File.Exists(golden))
+                _failures.Add("golden not found: " + Path.GetFileName(golden));
+            else
+            {
+                var g = Image.LoadFromFile(golden);
+                g.Convert(Image.Format.Rgba8);
+                var diff = g.GetWidth() != Width || g.GetHeight() != Height
+                    ? new DiffResult(false, g.GetWidth(), g.GetHeight(), 0, 0, 0, 0, "golden size differs")
+                    : ImageDiff.Compare(img.GetData(), g.GetData(), Width, Height, 4, DiffTolerance.Terrain);
+                _result["diff"] = new Dictionary<string, object?>
+                {
+                    ["golden"] = Path.GetFileName(golden), ["pass"] = diff.Pass, ["differing"] = diff.Differing,
+                    ["differing_fraction"] = diff.DifferingFraction, ["mean_abs_error"] = Math.Round(diff.MeanAbsError, 4),
+                    ["max_channel_error"] = diff.MaxChannelError, ["tolerance"] = DiffTolerance.Terrain, ["summary"] = diff.ToString(),
+                };
+                if (!diff.Pass)
+                    _failures.Add("diff " + diff);
+            }
+        }
+        layer.Dispose();
+        textures.Dispose();
+        RemoveChild(rig.Viewport);
+        rig.Viewport.Free();
+        return _failures.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>A pixel's wanted colour within a tolerance, or (Differs) any colour at least <see cref="Tolerance"/> away from the wanted one.</summary>
+    private sealed record Probe(string Name, int X, int Y, Func<Image, Color> Want, double Tolerance, bool Differs = false);
+
+    private static double SrgbToLinear(double c) => c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+    private static double LinearToSrgb(double c) { c = Math.Clamp(c, 0, 1); return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.Pow(c, 1 / 2.4) - 0.055; }
+    private static System.Numerics.Vector3 Lin(Color c) => new((float)SrgbToLinear(c.R), (float)SrgbToLinear(c.G), (float)SrgbToLinear(c.B));
+    private static Color Enc(System.Numerics.Vector3 v) => new((float)LinearToSrgb(v.X), (float)LinearToSrgb(v.Y), (float)LinearToSrgb(v.Z));
+
+    private static byte[] SolidPixels(int w, int h, byte r, byte g, byte b, byte a)
+    {
+        var px = new byte[w * h * 4];
+        for (int i = 0; i < w * h; i++) { px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = a; }
+        return px;
+    }
+
+    /// <summary>Top left red, top right green, bottom left blue, bottom right yellow, all opaque.</summary>
+    private static byte[] QuarterPixels(int n)
+    {
+        var px = new byte[n * n * 4];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                bool top = y < n / 2, left = x < n / 2;
+                (byte r, byte g, byte b) = top ? (left ? ((byte)255, (byte)0, (byte)0) : ((byte)0, (byte)255, (byte)0)) : (left ? ((byte)0, (byte)0, (byte)255) : ((byte)255, (byte)255, (byte)0));
+                int k = (y * n + x) * 4;
+                px[k] = r; px[k + 1] = g; px[k + 2] = b; px[k + 3] = 255;
+            }
+        return px;
+    }
+
+    /// <summary>The pixel of a place in the region's axes (x east, y north, z up) for the test camera.</summary>
+    private static (int X, int Y) PixelOf(Camera3D cam, System.Numerics.Vector3 sl)
+    {
+        var p = cam.UnprojectPosition(new Vector3(sl.X, sl.Z, -sl.Y));
+        return ((int)Math.Round(p.X), (int)Math.Round(p.Y));
+    }
+
+    private static ParticleBatch Single(ParticleDrawFrame frame, ParticleBatchKey key)
+    {
+        var b = new ParticleBatch(key);
+        frame.Batches.Add(b);
+        return b;
+    }
+
+    private static ParticleQuad QuadFacing(System.Numerics.Vector3 at, System.Numerics.Vector2 size, System.Numerics.Vector4 colour, float glow = 0f)
+    {
+        var (right, up) = ParticleDraw.Orientation(at, 0, System.Numerics.Vector3.Zero, size);
+        return new ParticleQuad(at, right, up, colour, glow, at.LengthSquared());
+    }
+
+    // ---- blend: 64 squares ----------------------------------------------------------------------------------------------------------
+
+    private object BuildBlendScene(ParticleDrawFrame frame, Guid texture, Camera3D cam, List<Probe> probes)
+    {
+        var colour = new System.Numerics.Vector4(0.55f, 0.30f, 0.15f, 0.6f);
+        var factors = ParticleBlend.ValidFactors;
+        // the background pixel the colours are worked from: the corner, which no square covers
+        Color Background(Image i) => i.GetPixel(2, 2);
+        int exact = 0, nearest = 0;
+        for (int r = 0; r < 8; r++)
+            for (int c = 0; c < 8; c++)
+            {
+                byte sf = factors[r], df = factors[c];
+                var map = ParticleBlend.Map(sf, df);
+                var key = new ParticleBatchKey(texture, sf, df, true, false);
+                var at = new System.Numerics.Vector3((c - 3.5f) * 2.2f, 12f, (3.5f - r) * 1.25f);
+                Single(frame, key).Add(QuadFacing(at, new System.Numerics.Vector2(1.4f, 0.9f), colour));
+                var (px, py) = PixelOf(cam, at);
+                var s = Lin(new Color(colour.X, colour.Y, colour.Z));
+                float a = colour.W;
+                probes.Add(new Probe($"drawn({sf},{df})", px, py, img => Enc(ParticleBlend.Drawn(map, s, a, Lin(Background(img)))), 0.012));
+                if (map.Exact)
+                {
+                    exact++;
+                    probes.Add(new Probe($"official({sf},{df})", px, py, img => Enc(ParticleBlend.Reference(sf, df, s, a, Lin(Background(img)))), 0.012));
+                }
+                else nearest++;
+            }
+        return new { exact_pairs = exact, nearest_pairs = nearest };
+    }
+
+    // ---- texture: quarters and shape ---------------------------------------------------------------------------------------------------
+
+    private object BuildTextureScene(ParticleDrawFrame frame, Guid texture, Camera3D cam, List<Probe> probes)
+    {
+        var key = new ParticleBatchKey(texture, ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha, true, false);
+        var at = new System.Numerics.Vector3(0, 10, 0);
+        Single(frame, key).Add(QuadFacing(at, new System.Numerics.Vector2(6f, 3f), System.Numerics.Vector4.One));
+        // the quarters: a point a quarter of the width and height from the centre, in each direction
+        foreach (var (name, dx, dz, col) in new[] { ("top left", -1.5f, 0.75f, new Color(1, 0, 0)), ("top right", 1.5f, 0.75f, new Color(0, 1, 0)), ("bottom left", -1.5f, -0.75f, new Color(0, 0, 1)), ("bottom right", 1.5f, -0.75f, new Color(1, 1, 0)) })
+        {
+            var (px, py) = PixelOf(cam, at + new System.Numerics.Vector3(dx, 0, dz));
+            probes.Add(new Probe("quarter " + name, px, py, _ => col, 0.02));
+        }
+        // outside the square the background shows: a point just beyond each side
+        foreach (var (name, dx, dz) in new[] { ("left", -3.4f, 0f), ("right", 3.4f, 0f), ("above", 0f, 1.75f), ("below", 0f, -1.75f) })
+        {
+            var (px, py) = PixelOf(cam, at + new System.Numerics.Vector3(dx, 0, dz));
+            probes.Add(new Probe("outside " + name, px, py, i => i.GetPixel(2, 2), 0.01));
+        }
+        return new { square = "6 m wide, 3 m high, 10 m away" };
+    }
+
+    // ---- sim: particles made by the simulator ---------------------------------------------------------------------------------------
+
+    private sealed class ZeroRandom : IParticleRandom { public float NextUnit() => 0f; }
+
+    private sealed class OneRegionScene : IParticleScene
+    {
+        public readonly Dictionary<uint, ParticleSourceFrame> Frames = new();
+        public bool TryGetSourceFrame(uint localId, out ParticleSourceFrame frame) => Frames.TryGetValue(localId, out frame);
+        public bool TryGetObjectPosition(Guid id, out System.Numerics.Vector3 position) { position = default; return false; }
+    }
+
+    private object BuildSimScene(ParticleDrawFrame frame, Guid texture, Camera3D cam, List<Probe> probes)
+    {
+        var sim = new ParticleSimulator(new ZeroRandom()) { BurstRate = 1f };
+        var scene = new OneRegionScene();
+        uint local = 1;
+        void Source(System.Numerics.Vector3 at, float size, System.Numerics.Vector4 colour, uint flags, Guid image)
+        {
+            var part = new ParticleData(flags, 100f, colour, colour, new System.Numerics.Vector2(size), new System.Numerics.Vector2(size), 0f, 0f,
+                ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha);
+            var sys = new ParticleSystemData(1, 0, ParticleFlags.PatternDrop, 0f, 0f, 0f, 0f, 1000f, 0f, 0f, 0f, 1,
+                System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, image, Guid.Empty, part);
+            scene.Frames[local] = new ParticleSourceFrame(at, System.Numerics.Quaternion.Identity, false);
+            sim.SetSource(new ParticleSource(local, Guid.NewGuid(), Guid.NewGuid(), sys));
+            local++;
+        }
+        // the near one is made first: the order the particles are drawn in must come from their distance, not from when they were made
+        var greenAt = new System.Numerics.Vector3(0.6f, 6f, 0f);
+        var redAt = new System.Numerics.Vector3(0f, 10f, 0f);
+        Source(greenAt, 2f, new System.Numerics.Vector4(0f, 1f, 0f, 0.5f), ParticleFlags.Emissive, texture);
+        Source(redAt, 3f, new System.Numerics.Vector4(1f, 0f, 0f, 0.5f), ParticleFlags.Emissive, texture);
+        // a lit one, white, with the sun on it; one on the default picture; a big one near the edge of the view
+        Source(new System.Numerics.Vector3(-4f, 9f, 2f), 2f, new System.Numerics.Vector4(1f, 1f, 1f, 1f), 0, texture);
+        Source(new System.Numerics.Vector3(4f, 9f, -2f), 3f, new System.Numerics.Vector4(1f, 0.8f, 0.3f, 1f), ParticleFlags.Emissive, Guid.Empty);
+        Source(new System.Numerics.Vector3(-9f, 12f, 1f), 4f, new System.Numerics.Vector4(0.3f, 0.5f, 1f, 0.8f), ParticleFlags.Emissive, texture);
+        var camera = new ParticleCamera(System.Numerics.Vector3.Zero, 600f);
+        for (int i = 0; i < 3; i++) sim.Update(1f / 60f, camera, scene);   // the same three frames every run
+        var built = ParticleDraw.Build(sim, System.Numerics.Vector3.Zero);
+        foreach (var b in built.Batches) frame.Batches.Add(b);
+
+        // far red then near green over the background: red first, then green on it (each half transparent)
+        System.Numerics.Vector3 Over(System.Numerics.Vector3 under, System.Numerics.Vector3 s, float a) => s * a + under * (1f - a);
+        var overlap = PixelOf(cam, greenAt);
+        probes.Add(new Probe("near over far", overlap.X, overlap.Y, i =>
+        {
+            var d = Lin(i.GetPixel(2, 2));
+            var far = Over(d, new System.Numerics.Vector3(1, 0, 0), 0.5f);
+            return Enc(Over(far, new System.Numerics.Vector3(0, 1, 0), 0.5f));
+        }, 0.012));
+        var onlyRed = PixelOf(cam, redAt + new System.Numerics.Vector3(-1.2f, 0, 0));
+        probes.Add(new Probe("far alone", onlyRed.X, onlyRed.Y, i => Enc(Over(Lin(i.GetPixel(2, 2)), new System.Numerics.Vector3(1, 0, 0), 0.5f)), 0.012));
+        var onlyGreen = PixelOf(cam, greenAt + new System.Numerics.Vector3(0.9f, -6f * 0f, 0f));
+        // a point of the near particle beyond the far one's right edge at its own distance: green over background only
+        var edge = PixelOf(cam, new System.Numerics.Vector3(1.25f, 6f, 0f));
+        probes.Add(new Probe("near alone", edge.X, edge.Y, i => Enc(Over(Lin(i.GetPixel(2, 2)), new System.Numerics.Vector3(0, 1, 0), 0.5f)), 0.012));
+        // the lit particle shows (not the background); the default-picture particle's middle shows its colour over the background
+        var lit = PixelOf(cam, new System.Numerics.Vector3(-4f, 9f, 2f));
+        probes.Add(new Probe("lit particle is not the background", lit.X, lit.Y, i => i.GetPixel(2, 2), 0.15, true));
+        var soft = PixelOf(cam, new System.Numerics.Vector3(4f, 9f, -2f));
+        probes.Add(new Probe("default picture middle is not the background", soft.X, soft.Y, i => i.GetPixel(2, 2), 0.15, true));
+        return new { particles = sim.ParticleCount, batches = built.Batches.Count, drawn = built.Drawn };
+    }
+
+}

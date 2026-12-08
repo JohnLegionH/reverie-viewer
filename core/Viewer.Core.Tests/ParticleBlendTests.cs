@@ -124,4 +124,17 @@ public class ParticleBlendTests
         Assert.Equal(def.Mode, ParticleBlend.Map(7, 8).Mode);
         Assert.Equal(def.Mode, ParticleBlend.Map(200, 200).Mode);
     }
+
+    /// <summary>The nearest-mapped pairs fall into five kinds of difference, and every one of them says what looks different (the wording is what the features list repeats).</summary>
+    [Fact]
+    public void EveryNearestPairNamesItsDifference_InFiveKinds()
+    {
+        var nearest = ParticleBlend.All.Where(m => !m.Exact).ToList();
+        Assert.Equal(37, nearest.Count);
+        Assert.All(nearest, m => Assert.False(string.IsNullOrWhiteSpace(m.Difference)));
+        Assert.All(ParticleBlend.All.Where(m => m.Exact), m => Assert.True(string.IsNullOrEmpty(m.Difference)));
+        Assert.Equal(5, nearest.Select(m => m.Difference).Distinct().Count());
+        foreach (var g in nearest.GroupBy(m => m.Difference))
+            Console.WriteLine($"KIND {g.Count()} :: {g.Key.Substring(0, 40)} :: " + string.Join(" ", g.Select(m => $"({m.Source},{m.Dest})")));
+    }
 }

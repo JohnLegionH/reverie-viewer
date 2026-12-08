@@ -193,6 +193,30 @@ public sealed class WorldState : IDisposable
             return id.Epoch == _epoch && _avatars.TryGetValue(id.LocalId, out var a) ? a : null;
     }
 
+    /// <summary>The object with this full id in the current epoch, or null. A scan of the objects: for the few lookups by id (a particle system's target), not for every object every frame.</summary>
+    public ObjectState? ObjectByFullId(Guid fullId)
+    {
+        lock (_lock)
+        {
+            foreach (var o in _objects.Values)
+                if (o.FullId == fullId)
+                    return o;
+            return null;
+        }
+    }
+
+    /// <summary>The avatar with this agent id in the current epoch, or null (a scan, as <see cref="ObjectByFullId"/>).</summary>
+    public AvatarState? AvatarByAgentId(Guid agentId)
+    {
+        lock (_lock)
+        {
+            foreach (var a in _avatars.Values)
+                if (a.AgentId == agentId)
+                    return a;
+            return null;
+        }
+    }
+
     /// <summary>The prims linked to <paramref name="root"/> (its direct and indirect children), in local-id order; empty for an unknown root.</summary>
     public IReadOnlyList<ObjectState> Linkset(ObjectId root)
     {

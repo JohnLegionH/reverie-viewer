@@ -28,6 +28,13 @@ internal static class Rids
         return rid;
     }
 
+    public static Rid MultiMeshCreate(string owner)
+    {
+        var rid = RenderingServer.MultimeshCreate();
+        Record(rid, owner);
+        return rid;
+    }
+
     public static Rid InstanceCreate2(Rid mesh, Rid scenario, string owner)
     {
         var rid = RenderingServer.InstanceCreate2(mesh, scenario);
