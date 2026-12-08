@@ -16,6 +16,8 @@ namespace Viewer.Core.Tests;
 public class LicenceNoticeTests
 {
     private const string Manifest = "ThirdPartyLicenses/PORTED-FILES.tsv";
+    /// <summary>The licence text that ships for a data file (a picture) listed in the manifest, by SPDX expression.</summary>
+    private static readonly Dictionary<string, string> ArtworkLicenceFiles = new() { ["CC-BY-SA-3.0"] = "LICENSE-secondlife-viewer-artwork-CC-BY-SA-3.0.txt" };
     private const string OwnLicence = "LGPL-2.1-or-later";
     private static readonly string[] SourceExtensions = [".cs", ".ps1", ".sh", ".js", ".mjs"];
     private static readonly Regex Spdx = new(@"SPDX-License-Identifier:\s*(?<expr>[A-Za-z0-9.+\- ()]+?)\s*(?:\*/)?\s*$", RegexOptions.Multiline | RegexOptions.Compiled);
@@ -121,6 +123,14 @@ public class LicenceNoticeTests
         {
             var full = Path.Combine(TestPaths.RepoRoot, path);
             if (!File.Exists(full)) { problems.Add($"{path}: listed but missing"); continue; }
+            if (!SourceExtensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
+            {
+                // a picture or other data file carries no header: its row names the upstream path, which THIRD-PARTY-NOTICES.md must give, and the licence's text ships beside it
+                if (!Read("THIRD-PARTY-NOTICES.md").Contains(notice, StringComparison.Ordinal)) problems.Add($"{path}: upstream path not named in THIRD-PARTY-NOTICES.md: {notice}");
+                if (!ArtworkLicenceFiles.TryGetValue(spdx, out var licenceFile)) problems.Add($"{path}: no licence file known for '{spdx}'");
+                else if (!File.Exists(Path.Combine(TestPaths.RepoRoot, "ThirdPartyLicenses", licenceFile))) problems.Add($"{path}: licence file {licenceFile} is missing");
+                continue;
+            }
             var head = Head(File.ReadAllText(full, Encoding.UTF8));
             if (!head.Contains(notice, StringComparison.Ordinal)) problems.Add($"{path}: upstream notice line not found: {notice}");
             var m = Spdx.Match(head);

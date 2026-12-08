@@ -203,3 +203,4 @@ core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	@file llviewerpartsim.
 core/Viewer.Core/World/ParticleSimulator.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.
 core/Viewer.Core/World/ParticleDraw.cs	LGPL-2.1-only	@file llvopartgroup.cpp
 core/Viewer.Core/World/ParticleDraw.cs	LGPL-2.1-only	Copyright (C) 2010, Linden Research, Inc.
+core/Viewer.Core/World/Data/pixiesmall.j2c	CC-BY-SA-3.0	indra/newview/skins/default/textures/pixiesmall.j2c
