@@ -339,7 +339,7 @@ public class AvatarTests
         var onBody = s.AttachmentPoints.Where(p => p.Joint != "mScreen").ToList();
         Assert.True(onBody.Count >= 40, $"{onBody.Count} attachment points on the body");
         Assert.All(onBody, p => Assert.True(p.Joint == CharacterSkeleton.RootName || s.IndexOf(p.Joint) >= 0, $"attachment point {p.Name} names joint {p.Joint}"));
-        Assert.Equal(6, body.Parts.Count);
+        Assert.Equal(8, body.Parts.Count);   // head, upper, lower, skirt, eyelash, hair and the two eyeballs
         Assert.InRange(body.FootHeight, -0.05f, 0.05f);
         Assert.InRange(body.Height, 1.7f, 2.0f);
         Assert.InRange(body.Palette.Length, 15, 32);

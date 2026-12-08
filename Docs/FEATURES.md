@@ -51,6 +51,7 @@ Press **Ctrl+Shift+K** to search every window, command and setting by name, also
 - Open notecards and scripts; wear, add, take off, attach and detach items: Inventory window.
 - Outfits: **Content > Outfits** (Ctrl+O).
 - Edit your shape, skin, hair, eyes and clothing: **Me > Appearance**, or the dock's Appearance button.
+- System hair and skirt: an avatar's system hair and a worn system skirt are drawn on their own bakes, alpha blended as the official viewer draws them (a soft edge shows what is behind it; nothing is drawn below an alpha of 0.2). The skirt appears only when one is worn.
 - Animation overrider (AO): built in, on by default; switch it with the **AO** button on the dock (a click turns it on or off; its arrow or a right-click lists your sets and **Edit sets...**), or turn the whole add-on off in **Me > Add-ons**. It reads sets from the `#AO` folder inside the `#Firestorm` folder of your inventory.
 
 ## Building and scripting

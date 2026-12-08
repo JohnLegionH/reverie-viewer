@@ -47,6 +47,9 @@ public sealed class AvatarLayer : IDisposable
         public float Lift;                          // the pelvis offset the instance was last placed with
         public AvatarShape? Shape;                  // its shaped skeleton (visual parameters); null: the skeleton as the file has it
         public IReadOnlySet<string> Hidden = new HashSet<string>();   // the bake slots whose body parts are not drawn
+        public bool SmallOnScreen;                  // the avatar covers no more than 64 by 64 pixels: its hair and skirt take the two-pass draw (TransparentMeshDraw)
+        public IReadOnlyDictionary<string, Texture2D>? LastBakes;   // what SetBakes was last given (the textures are the caller's), to draw the hair and skirt again when the pass count changes
+        public IReadOnlySet<string>? LastGrey;
         public Rid MorphMesh;                       // the avatar's own body mesh while its shape morphs the body; default: it shares the layer's mesh
         public Rid[] Overrides = [];                // the override material of each surface (default: none), kept to set again when the mesh changes
         public bool Ready;                          // posed at least once: the instance is not drawn before, so a body never shows unposed
@@ -121,7 +124,14 @@ public sealed class AvatarLayer : IDisposable
         {
             int i = _surfacesHanded++;
             HandOver(_mesh, _surfaces[i]);
-            var m = PartMaterial(_body.Parts[i], _white, _body.Parts[i].BakeSlot == "eyes" ? Colors.White : SkinTone);   // an eye is white until its bake arrives, not skin-coloured
+            if (TransparentMeshDraw.IsTransparent(_body.Parts[i].Type))
+            {
+                // hair and skirt are drawn only with a bake of their own: nothing until one is given
+                _materials.Add(KeptShaders.SkipMaterial);
+                RenderingServer.MeshSurfaceSetMaterial(_mesh, i, KeptShaders.SkipMaterial.GetRid());
+                return _surfacesHanded >= _surfaces.Count;
+            }
+            var m = PartMaterial(_body.Parts[i], _white, _body.Parts[i].BakeSlot == "eyes" ? Colors.White : SkinTone, small: false, chain: null);   // an eye is white until its bake arrives, not skin-coloured
             _materials.Add(m);
             RenderingServer.MeshSurfaceSetMaterial(_mesh, i, m.GetRid());
         }
@@ -376,7 +386,21 @@ public sealed class AvatarLayer : IDisposable
         foreach (var m in a.Materials) m.Dispose();
         a.Materials.Clear();
         a.Hidden = hidden ?? new HashSet<string>();
+        a.LastBakes = bakes;
+        a.LastGrey = grey;
         ApplyBakes(a, bakes, grey);
+    }
+
+    /// <summary>Tells the layer how many pixels the avatar covers on screen: at or below 64 by 64 its hair and skirt are drawn in two passes, above in three
+    /// (<see cref="TransparentMeshDraw"/>, llviewerjoint.cpp:98). An avatar not told is drawn in three. The materials of the hair and skirt are made again only
+    /// when the answer changes.</summary>
+    public void SetTransparentPasses(int avatar, double pixelArea)
+    {
+        if (!_avatars.TryGetValue(avatar, out var a)) return;
+        bool small = pixelArea <= TransparentMeshDraw.ThreePassMinPixelArea;
+        if (small == a.SmallOnScreen) return;
+        a.SmallOnScreen = small;
+        if (a.LastBakes is { } bakes) SetBakes(avatar, bakes, a.Hidden, a.LastGrey);
     }
 
     /// <summary>The render layer a body is moved to while it is drawn as a mask (<see cref="SetMask"/>): no other instance uses it.</summary>
@@ -407,13 +431,13 @@ public sealed class AvatarLayer : IDisposable
                 a.Overrides[i] = KeptShaders.SkipMaterial.GetRid();   // the part is not drawn
             else if (bakes.TryGetValue(_body.Parts[i].BakeSlot, out var tex))
             {
-                var m = PartMaterial(_body.Parts[i], tex, Colors.White);
+                var m = PartMaterial(_body.Parts[i], tex, Colors.White, a.SmallOnScreen, a.Materials);
                 a.Materials.Add(m);
                 a.Overrides[i] = m.GetRid();
             }
             else if (grey is not null && grey.Contains(_body.Parts[i].BakeSlot))
             {
-                var m = PartMaterial(_body.Parts[i], _white, MissingLookGrey);   // the look never came: the default shape in plain grey, no skin texture
+                var m = PartMaterial(_body.Parts[i], _white, MissingLookGrey, a.SmallOnScreen, a.Materials);   // the look never came: the default shape in plain grey, no skin texture
                 a.Materials.Add(m);
                 a.Overrides[i] = m.GetRid();
             }
@@ -494,7 +518,7 @@ public sealed class AvatarLayer : IDisposable
     /// <summary>The materials this layer made (the body's own and every avatar's bake materials), for the lifecycle check.</summary>
     internal IEnumerable<(string Kind, GodotObject Object)> EngineObjects()
     {
-        foreach (var m in _materials) yield return ("avatar body material", m);
+        foreach (var m in _materials) if (!ReferenceEquals(m, KeptShaders.SkipMaterial)) yield return ("avatar body material", m);   // the kept skip material is no layer's
         foreach (var a in _avatars.Values)
             foreach (var m in a.Materials) yield return ("avatar bake material", m);
         yield return ("avatar default skin", _white);
@@ -779,12 +803,41 @@ public sealed class AvatarLayer : IDisposable
         new Basis(new Vector3(m.M11, m.M13, -m.M12), new Vector3(m.M31, m.M33, -m.M32), new Vector3(-m.M21, -m.M23, m.M22)),
         new Vector3(m.M41, m.M43, -m.M42));
 
-    private static ShaderMaterial PartMaterial(BodyPart part, Texture2D tex, Color tint)
+    /// <summary>A part's material (<see cref="MeshMaterial"/> for the part's mesh type).</summary>
+    private static ShaderMaterial PartMaterial(BodyPart part, Texture2D tex, Color tint, bool small, List<Material>? chain) => MeshMaterial(part.Type, tex, tint, small, chain);
+
+    /// <summary>The material of a body mesh type. An opaque part has one shader; the eyelash and the transparent hair and skirt are blended and drawn in the passes the
+    /// official viewer draws them in (<see cref="TransparentMeshDraw.Passes"/>), the first pass being the returned material and each later one its next pass:
+    /// those later materials are added to <paramref name="chain"/> (the caller frees them with the others). <paramref name="small"/>: the avatar covers no more than 64 by 64 pixels.
+    /// The blended parts carry a draw priority that follows the official order of the alpha pass (skirt, eyelash, hair: <see cref="TransparentMeshDraw.AlphaPassOrder"/>),
+    /// and below the world's other blended faces (the official viewer draws those after the avatars' alpha pass). The parts are surfaces of one mesh, so the engine
+    /// sees them at the same depth and would otherwise draw them in whatever order it keeps them in.</summary>
+    internal static ShaderMaterial MeshMaterial(string meshType, Texture2D tex, Color tint, bool small, List<Material>? chain)
     {
-        var m = new ShaderMaterial { Shader = KeptShaders.Body(part.Type == "eyelashMesh") };
-        VariantDisposal.SetShaderParameter(m, EngineNames.Tex, tex);
-        m.SetShaderParameter(EngineNames.Tint, new Vector4(tint.R, tint.G, tint.B, tint.A));   // raw sRGB (a Color would be converted to linear)
-        return m;
+        if (meshType != "eyelashMesh" && !TransparentMeshDraw.IsTransparent(meshType)) return BodyPassMaterial(null, tex, tint);
+        var passes = TransparentMeshDraw.Passes(meshType, small ? 0 : TransparentMeshDraw.ThreePassMinPixelArea + 1);
+        int priority = TransparentMeshDraw.AlphaPassOrder.ToList().IndexOf(meshType) - TransparentMeshDraw.AlphaPassOrder.Count;   // -3, -2, -1: before the world's own blended faces (priority 0), as the official avatar pass is
+        var first = BodyPassMaterial(passes[0], tex, tint);
+        first.RenderPriority = priority;
+        var last = first;
+        for (int p = 1; p < passes.Count; p++)
+        {
+            var next = BodyPassMaterial(passes[p], tex, tint);
+            next.RenderPriority = priority;
+            last.NextPass = next;
+            chain?.Add(next);
+            last = next;
+        }
+        return first;
+    }
+
+    /// <summary>A body material for one draw pass (null: the opaque body shader), the texture and the tint (raw sRGB; a Color would be converted to linear).</summary>
+    internal static ShaderMaterial BodyPassMaterial(DrawPass? pass, Texture2D tex, Color tint)
+    {
+        var made = new ShaderMaterial { Shader = pass is { } p ? KeptShaders.BodyPass(p) : KeptShaders.Body(false) };
+        VariantDisposal.SetShaderParameter(made, EngineNames.Tex, tex);
+        made.SetShaderParameter(EngineNames.Tint, new Vector4(tint.R, tint.G, tint.B, tint.A));
+        return made;
     }
 
     /// <summary>A skinned surface handed to the engine as every surface is (<see cref="PrimLayer.HandOver(Rid, PreparedSurface)"/>:
@@ -822,7 +875,7 @@ public sealed class AvatarLayer : IDisposable
         foreach (var a in _avatars.Values) { a.Removed = true; Free(a); }
         _avatars.Clear();
         Rids.Free(_mesh);
-        foreach (var m in _materials) m.Dispose();
+        foreach (var m in _materials) if (!ReferenceEquals(m, KeptShaders.SkipMaterial)) m.Dispose();   // the skip material is kept, shared by every layer
         _white.Dispose();
     }
 }

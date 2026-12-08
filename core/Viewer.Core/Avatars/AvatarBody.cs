@@ -80,7 +80,10 @@ public sealed class AvatarBody
     public static readonly IReadOnlyList<(string Type, string Bake, string? RigidJoint)> DefaultParts =
     [
         ("headMesh", "head", null), ("upperBodyMesh", "upper", null), ("lowerBodyMesh", "lower", null),
-        ("eyelashMesh", "head", null), ("eyeBallLeftMesh", "eyes", "mEyeLeft"), ("eyeBallRightMesh", "eyes", "mEyeRight"),
+        // the alpha-blended meshes in the order the official viewer's alpha pass draws them: skirt, eyelash, hair (llvoavatar.cpp:5383-5430);
+        // the hair and the skirt are drawn on their own bakes (BAKED_HAIR, BAKED_SKIRT)
+        ("skirtMesh", "skirt", null), ("eyelashMesh", "head", null), ("hairMesh", "hair", null),
+        ("eyeBallLeftMesh", "eyes", "mEyeLeft"), ("eyeBallRightMesh", "eyes", "mEyeRight"),
     ];
 
     private AvatarBody(CharacterSkeleton skeleton, IReadOnlyList<BodyPart> parts, int[] palette, bool[] unscaled)
@@ -93,7 +96,9 @@ public sealed class AvatarBody
         for (int i = 0; i < palette.Length; i++)
             Matrix4x4.Invert(palette[i] == SkinBinding.Root ? Matrix4x4.Identity : skeleton.DefaultWorld[palette[i]], out inverse[i]);
         InverseBind = inverse;
-        float min = parts.Min(p => p.Positions.Min(v => v.Z)), max = parts.Max(p => p.Positions.Max(v => v.Z));
+        // the body's height and the soles come from the body itself: the hair and the skirt hang on it and do not set where the feet are or how tall it is
+        var solid = parts.Where(p => !TransparentMeshDraw.IsTransparent(p.Type)).DefaultIfEmpty(parts[0]).ToList();
+        float min = solid.Min(p => p.Positions.Min(v => v.Z)), max = solid.Max(p => p.Positions.Max(v => v.Z));
         FootHeight = min;
         Height = max - min;
     }

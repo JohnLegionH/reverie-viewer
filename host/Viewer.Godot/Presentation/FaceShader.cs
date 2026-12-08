@@ -330,6 +330,28 @@ vec3 glow_k(vec3 c, float g) { vec3 cc = max(c, vec3(0.0001)); return glow_dec(g
     /// layer's holes, and a fully transparent bake, show nothing of the body there).</summary>
     public static Shader CreateBody(bool blend) => new() { Code = FaceCode(false, blend, bodyCut: true, classic: true) };
 
+    /// <summary>The system body's blended shader for one pass of the official draw of an alpha-blended mesh (<see cref="Viewer.Core.Avatars.TransparentMeshDraw"/>):
+    /// the alpha cut, straight alpha blending, the pass's faces and its depth write. A pass that writes no colour keeps the cut (so it writes depth where the
+    /// colour passes would draw) and blends nothing (alpha 0).</summary>
+    public static Shader CreateBodyPass(Viewer.Core.Avatars.DrawPass pass)
+    {
+        string cull = pass.Cull switch { Viewer.Core.Avatars.DrawCull.Front => "cull_front", Viewer.Core.Avatars.DrawCull.None => "cull_disabled", _ => "cull_back" };
+        string code = FaceCode(false, true, bodyCut: true, classic: true).Replace("cull_back, blend_mix, depth_draw_opaque", cull + ", blend_mix, " + (pass.DepthWrite ? "depth_draw_always" : "depth_draw_never"));
+        // The engine turns a back face's normal round before the shader runs; the official avatar shaders (avatarV.glsl, avatarF.glsl) use the vertex
+        // normal as it is, so a back face is lit as a front face with the same normal. Turn it back where a pass draws back faces.
+        if (pass.Cull != Viewer.Core.Avatars.DrawCull.Back)
+        {
+            if (!code.Contains("void fragment() {", StringComparison.Ordinal)) throw new InvalidOperationException("the body shader has no fragment function");
+            code = code.Replace("void fragment() {", "void fragment() {\n    if (!FRONT_FACING) { NORMAL = -NORMAL; }");
+        }
+        if (!pass.ColorWrite)
+        {
+            if (!code.Contains("ALPHA = col.a;", StringComparison.Ordinal)) throw new InvalidOperationException("the body shader sets no alpha to zero for a depth-only pass");
+            code = code.Replace("ALPHA = col.a;", "ALPHA = 0.0;");
+        }
+        return new() { Code = code };
+    }
+
     /// <summary>The opaque face shader reading the tint from the vertex colour (times the uniform tint, left at white), so faces that differ only in colour
     /// can be merged into one surface (<see cref="Viewer.Shell.CellMerge"/>). Not for planar mapping: the merged vertices are not in the object's space.</summary>
     public static Shader CreateTinted(bool fullbright) => new() { Code = TintedCode(fullbright) };
