@@ -102,7 +102,7 @@
 ^host/Viewer\.Godot/(Main\.Environment|TestRender\.(Clouds|Haze|SunDisc|SkyCycle|WorldLight|SkinLight|Underwater)|Presentation/(EnvironmentLayer|HdrTonemap|ProbeCapture))\.cs$	environment
 ^fixtures/environment/	environment
 # Avatars.
-^host/Viewer\.Godot/(Main\.(Appearance|BodyMask|Expressions)|AppearanceExample|NameTagOverlay|TestRender\.(Avatars|AppearanceUi|ArrivalProbe|AvatarCloseUp|AttachRoute|Attachments|BakeLook|CaptureLook|Crowd|FaceMask|FaceShape|MorphLook|NameTags|Proportions|Rigged[A-Za-z]*|ShapeLook|SkinNormal|SystemHair))\.cs$	avatars
+^host/Viewer\.Godot/(Main\.(Appearance|BodyMask|Expressions)|AppearanceExample|NameTagOverlay|TestRender\.(Avatars|AppearanceUi|ArrivalProbe|AvatarCloseUp|AttachRoute|Attachments|BakeLook|CaptureLook|Crowd|FaceMask|FaceShape|MorphLook|NameTags|Proportions|Rigged[A-Za-z]*|ShapeLook|SkinNormal|SystemHair|SystemTie))\.cs$	avatars
 # The one kept read of the window's picture: the proportions case (avatars) and the chat bar part of the exported-build smoke (login).
 ^host/Viewer\.Godot/WindowPicture\.cs$	avatars,login
 ^host/Viewer\.Godot/Presentation/(Avatar[A-Za-z.]*|BodyMask|FaceShader|SkinAtlas|SkinTextures|RiggedNotDrawn|IAttachmentFrames|WornFrameTrace|ArrivalWarmup)\.cs$	avatars

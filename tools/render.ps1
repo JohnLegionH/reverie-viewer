@@ -2736,6 +2736,23 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
         if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq "vulkan" -and ($n.Json.failures -join ' ') -match 'is not (drawn|alpha blended)') { Add-Case "avatars_${look}_negative_vulkan" "PASS" "no $look bake given, nothing drawn: caught ($($n.Json.avatar_system_look.pixels_drawn) pixels)" $n.Seconds }
         else { Add-Case "avatars_${look}_negative_vulkan" "FAIL" "a $look that is not drawn was NOT caught (exit $($n.Exit))" $n.Seconds }
     }
+    # the tie order of the blended body parts: skirt, eyelash and hair drawn over one another at the same depth, with the surfaces of the mesh in the official
+    # order and in the opposite one, must come out skirt, eyelash, hair (blue over green over red); avatars_tie_negative: the parts' draw priority removed, the
+    # engine's own surface order shows, the check MUST fail
+    foreach ($be in $Backends) {
+        $r = Invoke-AvatarRender $be "avatars-tie-$be" "--tr-avatars=tielook"
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be
+        Add-Case "avatars_tie_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $(($r.Json.avatar_system_tie.cases | ForEach-Object { $_.arrangement + ' R/G/B ' + $_.red + '/' + $_.green + '/' + $_.blue }) -join '; ')$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+    }
+    $n = Invoke-AvatarRender "vulkan" "avatars-tie-negative-vulkan" "--tr-avatars=tielook --tr-alter=nopriority"
+    if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq "vulkan" -and ($n.Json.failures -join ' ') -match 'are not drawn in that order') { Add-Case "avatars_tie_negative_vulkan" "PASS" "no draw priority, caught: $(($n.Json.avatar_system_tie.cases | ForEach-Object { $_.arrangement + ' R/G/B ' + $_.red + '/' + $_.green + '/' + $_.blue }) -join '; ')" $n.Seconds }
+    else { Add-Case "avatars_tie_negative_vulkan" "FAIL" "parts without a draw priority were NOT caught (exit $($n.Exit))" $n.Seconds }
+    # the lighting of a back face in the front-cull pass equals a front face's with the same normal (the official avatar shader does not turn the normal round)
+    foreach ($be in $Backends) {
+        $r = Invoke-AvatarRender $be "avatars-backlight-$be" "--tr-avatars=backlight"
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be
+        Add-Case "avatars_backface_light_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) front $($r.Json.avatar_back_face_light.front -join ',') back $($r.Json.avatar_back_face_light.back -join ',')$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+    }
     # the same face under the stock Midday (Legacy) sky, so the official classic lighting is held by a picture of an avatar (a local golden; absent, the picture is proposed and the case fails as PROPOSED)
     foreach ($be in $Backends) {
         $golden = Join-Path $localGoldens "golden-avatars-face-legacy-$be.png"

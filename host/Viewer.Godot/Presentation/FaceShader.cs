@@ -337,6 +337,13 @@ vec3 glow_k(vec3 c, float g) { vec3 cc = max(c, vec3(0.0001)); return glow_dec(g
     {
         string cull = pass.Cull switch { Viewer.Core.Avatars.DrawCull.Front => "cull_front", Viewer.Core.Avatars.DrawCull.None => "cull_disabled", _ => "cull_back" };
         string code = FaceCode(false, true, bodyCut: true, classic: true).Replace("cull_back, blend_mix, depth_draw_opaque", cull + ", blend_mix, " + (pass.DepthWrite ? "depth_draw_always" : "depth_draw_never"));
+        // The engine turns a back face's normal round before the shader runs; the official avatar shaders (avatarV.glsl, avatarF.glsl) use the vertex
+        // normal as it is, so a back face is lit as a front face with the same normal. Turn it back where a pass draws back faces.
+        if (pass.Cull != Viewer.Core.Avatars.DrawCull.Back)
+        {
+            if (!code.Contains("void fragment() {", StringComparison.Ordinal)) throw new InvalidOperationException("the body shader has no fragment function");
+            code = code.Replace("void fragment() {", "void fragment() {\n    if (!FRONT_FACING) { NORMAL = -NORMAL; }");
+        }
         if (!pass.ColorWrite)
         {
             if (!code.Contains("ALPHA = col.a;", StringComparison.Ordinal)) throw new InvalidOperationException("the body shader sets no alpha to zero for a depth-only pass");

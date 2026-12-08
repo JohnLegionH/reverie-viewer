@@ -803,30 +803,40 @@ public sealed class AvatarLayer : IDisposable
         new Basis(new Vector3(m.M11, m.M13, -m.M12), new Vector3(m.M31, m.M33, -m.M32), new Vector3(-m.M21, -m.M23, m.M22)),
         new Vector3(m.M41, m.M43, -m.M42));
 
-    /// <summary>A part's material. An opaque part has one shader; the eyelash and the transparent hair and skirt are blended and drawn in the passes the
+    /// <summary>A part's material (<see cref="MeshMaterial"/> for the part's mesh type).</summary>
+    private static ShaderMaterial PartMaterial(BodyPart part, Texture2D tex, Color tint, bool small, List<Material>? chain) => MeshMaterial(part.Type, tex, tint, small, chain);
+
+    /// <summary>The material of a body mesh type. An opaque part has one shader; the eyelash and the transparent hair and skirt are blended and drawn in the passes the
     /// official viewer draws them in (<see cref="TransparentMeshDraw.Passes"/>), the first pass being the returned material and each later one its next pass:
-    /// those later materials are added to <paramref name="chain"/> (the caller frees them with the others). <paramref name="small"/>: the avatar covers no more than 64 by 64 pixels.</summary>
-    private static ShaderMaterial PartMaterial(BodyPart part, Texture2D tex, Color tint, bool small, List<Material>? chain)
+    /// those later materials are added to <paramref name="chain"/> (the caller frees them with the others). <paramref name="small"/>: the avatar covers no more than 64 by 64 pixels.
+    /// The blended parts carry a draw priority that follows the official order of the alpha pass (skirt, eyelash, hair: <see cref="TransparentMeshDraw.AlphaPassOrder"/>):
+    /// the parts are surfaces of one mesh, so the engine sees them at the same depth and would otherwise draw them in whatever order it keeps them in.</summary>
+    internal static ShaderMaterial MeshMaterial(string meshType, Texture2D tex, Color tint, bool small, List<Material>? chain)
     {
-        ShaderMaterial Make(Shader shader)
-        {
-            var made = new ShaderMaterial { Shader = shader };
-            VariantDisposal.SetShaderParameter(made, EngineNames.Tex, tex);
-            made.SetShaderParameter(EngineNames.Tint, new Vector4(tint.R, tint.G, tint.B, tint.A));   // raw sRGB (a Color would be converted to linear)
-            return made;
-        }
-        if (part.Type != "eyelashMesh" && !TransparentMeshDraw.IsTransparent(part.Type)) return Make(KeptShaders.Body(false));
-        var passes = TransparentMeshDraw.Passes(part.Type, small ? 0 : TransparentMeshDraw.ThreePassMinPixelArea + 1);
-        var first = Make(KeptShaders.BodyPass(passes[0]));
+        if (meshType != "eyelashMesh" && !TransparentMeshDraw.IsTransparent(meshType)) return BodyPassMaterial(null, tex, tint);
+        var passes = TransparentMeshDraw.Passes(meshType, small ? 0 : TransparentMeshDraw.ThreePassMinPixelArea + 1);
+        int priority = 1 + TransparentMeshDraw.AlphaPassOrder.ToList().IndexOf(meshType);
+        var first = BodyPassMaterial(passes[0], tex, tint);
+        first.RenderPriority = priority;
         var last = first;
         for (int p = 1; p < passes.Count; p++)
         {
-            var next = Make(KeptShaders.BodyPass(passes[p]));
+            var next = BodyPassMaterial(passes[p], tex, tint);
+            next.RenderPriority = priority;
             last.NextPass = next;
             chain?.Add(next);
             last = next;
         }
         return first;
+    }
+
+    /// <summary>A body material for one draw pass (null: the opaque body shader), the texture and the tint (raw sRGB; a Color would be converted to linear).</summary>
+    internal static ShaderMaterial BodyPassMaterial(DrawPass? pass, Texture2D tex, Color tint)
+    {
+        var made = new ShaderMaterial { Shader = pass is { } p ? KeptShaders.BodyPass(p) : KeptShaders.Body(false) };
+        VariantDisposal.SetShaderParameter(made, EngineNames.Tex, tex);
+        made.SetShaderParameter(EngineNames.Tint, new Vector4(tint.R, tint.G, tint.B, tint.A));
+        return made;
     }
 
     /// <summary>A skinned surface handed to the engine as every surface is (<see cref="PrimLayer.HandOver(Rid, PreparedSurface)"/>:
