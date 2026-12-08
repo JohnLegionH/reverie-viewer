@@ -809,13 +809,14 @@ public sealed class AvatarLayer : IDisposable
     /// <summary>The material of a body mesh type. An opaque part has one shader; the eyelash and the transparent hair and skirt are blended and drawn in the passes the
     /// official viewer draws them in (<see cref="TransparentMeshDraw.Passes"/>), the first pass being the returned material and each later one its next pass:
     /// those later materials are added to <paramref name="chain"/> (the caller frees them with the others). <paramref name="small"/>: the avatar covers no more than 64 by 64 pixels.
-    /// The blended parts carry a draw priority that follows the official order of the alpha pass (skirt, eyelash, hair: <see cref="TransparentMeshDraw.AlphaPassOrder"/>):
-    /// the parts are surfaces of one mesh, so the engine sees them at the same depth and would otherwise draw them in whatever order it keeps them in.</summary>
+    /// The blended parts carry a draw priority that follows the official order of the alpha pass (skirt, eyelash, hair: <see cref="TransparentMeshDraw.AlphaPassOrder"/>),
+    /// and below the world's other blended faces (the official viewer draws those after the avatars' alpha pass). The parts are surfaces of one mesh, so the engine
+    /// sees them at the same depth and would otherwise draw them in whatever order it keeps them in.</summary>
     internal static ShaderMaterial MeshMaterial(string meshType, Texture2D tex, Color tint, bool small, List<Material>? chain)
     {
         if (meshType != "eyelashMesh" && !TransparentMeshDraw.IsTransparent(meshType)) return BodyPassMaterial(null, tex, tint);
         var passes = TransparentMeshDraw.Passes(meshType, small ? 0 : TransparentMeshDraw.ThreePassMinPixelArea + 1);
-        int priority = 1 + TransparentMeshDraw.AlphaPassOrder.ToList().IndexOf(meshType);
+        int priority = TransparentMeshDraw.AlphaPassOrder.ToList().IndexOf(meshType) - TransparentMeshDraw.AlphaPassOrder.Count;   // -3, -2, -1: before the world's own blended faces (priority 0), as the official avatar pass is
         var first = BodyPassMaterial(passes[0], tex, tint);
         first.RenderPriority = priority;
         var last = first;
