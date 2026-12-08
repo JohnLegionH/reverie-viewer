@@ -51,9 +51,9 @@
  * $/LicenseInfo$
  */
 
-// What changed: the source's emission rules (LLViewerPartSourceScript::update) and the part of the per-particle step this stage covers
-// (LLViewerPartGroup::updateParticles) are carried into C#, with the random source, the camera and the source objects' places passed in
-// instead of read from globals. File and line of each rule are named at the rule. The rest of this file is our own code.
+// What changed: the source's emission rules (LLViewerPartSourceScript::update), the per-particle step (LLViewerPartGroup::updateParticles), the groups
+// (LLViewerPartGroup, LLViewerPartSim::put), the adaptive rates, shouldAddPart, shift and region cleanup are carried into C#, with the random source,
+// the camera, the wind and the source objects' places passed in instead of read from globals. File and line of each rule are named at the rule. The rest of this file is our own code.
 // Adapted 2026 by Legion Builds
 // Copyright (c) 2026 Legion Builds
 
@@ -103,6 +103,15 @@ public interface IParticleScene
 
     /// <summary>The place of the object a system names as its target; false when it is not known (or gone).</summary>
     bool TryGetObjectPosition(Guid id, out Vector3 position);
+
+    /// <summary>The wind at a place (the official <c>regionp->mWind.getVelocity(regionp->getPosRegionFromAgent(pos))</c>, llviewerpartsim.cpp:315); <paramref name="regionKey"/> is what <see cref="GetRegionAt"/> gave when the particle's group was made.</summary>
+    Vector3 GetWind(ulong regionKey, Vector3 positionAgent) => Vector3.Zero;
+
+    /// <summary>The region a place lies in (the official <c>getRegionFromPosAgent</c>, llviewerpartsim.cpp:142); 0 when the scene has only one.</summary>
+    ulong GetRegionAt(Vector3 positionAgent) => 0;
+
+    /// <summary>Whether the group of particles around a place is on screen (the official <c>group->isVisible()</c>, llviewerpartsim.cpp:759); a group that is not is updated every eighth frame.</summary>
+    bool IsGroupVisible(Vector3 center, float radius) => true;
 }
 
 /// <summary>
@@ -148,6 +157,60 @@ public sealed class SimParticle
     /// <summary>The ribbon particle made before this one (the official <c>mChild</c>).</summary>
     public SimParticle? Child { get; internal set; }
     internal SimSource? Source { get; set; }
+    /// <summary>Where the particle is from its source while it follows the source (the official <c>mPosOffset</c>, zero when made).</summary>
+    internal Vector3 PosOffset { get; set; }
+    /// <summary>The time its group had already skipped when it joined (the official <c>mSkipOffset</c>).</summary>
+    internal float SkipOffset { get; set; }
+}
+
+/// <summary>
+/// A box of particles near each other (the official LLViewerPartGroup, llviewerpartsim.cpp:136-273). Particles are added to the first group they fit
+/// and stepped group by group; a group that is off screen is stepped every eighth frame. The official group takes its bounds from its drawable's
+/// spatial group; with no drawable it uses the box around its centre (llviewerpartsim.cpp:185-189), which is the only form here.
+/// </summary>
+internal sealed class ParticleGroup
+{
+    private const float Sqrt3 = 1.73205080756888f;    // F_SQRT3, llmath.h:61
+
+    public uint Id { get; init; }
+    public ulong Region { get; init; }
+    public Vector3 Center { get; private set; }
+    public float BoxRadius { get; }
+    public bool Hud { get; init; }
+    public bool Uniform { get; set; } = true;
+    public float SkippedTime { get; set; }
+    public readonly List<SimParticle> Particles = new();
+    private Vector3 _min, _max;
+
+    public ParticleGroup(Vector3 center, float boxSide)
+    {
+        Center = center;
+        BoxRadius = Sqrt3 * boxSide * 0.5f;
+        var extents = new Vector3(BoxRadius);
+        _min = center - extents;
+        _max = center + extents;
+    }
+
+    /// <summary>llviewerpartsim.cpp:223-247.</summary>
+    public bool PosInGroup(Vector3 pos, float desiredSize)
+    {
+        if (pos.X < _min.X || pos.Y < _min.Y || pos.Z < _min.Z)
+            return false;
+        if (pos.X > _max.X || pos.Y > _max.Y || pos.Z > _max.Z)
+            return false;
+        if (desiredSize > 0 && (desiredSize < BoxRadius * 0.5f || desiredSize > BoxRadius * 2f))
+            return false;
+        return true;
+    }
+
+    public void Shift(Vector3 offset)
+    {
+        Center += offset;
+        _min += offset;
+        _max += offset;
+        foreach (var p in Particles)
+            p.Position += offset;
+    }
 }
 
 /// <summary>One running source (the official LLViewerPartSourceScript): its system, its clocks and where it is.</summary>
@@ -178,13 +241,12 @@ public sealed class SimSource
 }
 
 /// <summary>
-/// Simulates the particles of the particle sources the world carries. Sources emit by the official rules; particles age, move and fade by the part of the
-/// official per-particle step this stage covers. Nothing is drawn.
+/// Simulates the particles of the particle sources the world carries. Sources emit by the official rules; particles age, move and fade by the official
+/// per-particle step (llviewerpartsim.cpp:276-442), are kept in groups of nearby particles, and the rates adapt every 16 frames. Nothing is drawn.
 /// <para>
-/// Not yet covered (stage b, part 2), each with its official place: following the source (llviewerpartsim.cpp:300-304 and 367-371), the wind (312-316),
-/// flying to a target (319-334, 337-343), bouncing (353-363), the adaptive reference and burst rates every 16 frames (787-838), the keep-or-skip
-/// probability near the limit (<c>shouldAddPart</c>, 528-555), region shifts, and the groups. A particle with those flags is moved by its velocity
-/// and acceleration only.
+/// Left for the later stages, as hooks: the owner mute and the avatar-based filters (<see cref="IParticleGate"/>) and the budgets (<see cref="MaxParticleCount"/>,
+/// <see cref="Enabled"/>). The official group's bounds come from the renderer's spatial group when it has one; here they are always the box around the
+/// group's centre (llviewerpartsim.cpp:185-189).
 /// </para>
 /// </summary>
 public sealed class ParticleSimulator
@@ -201,9 +263,20 @@ public sealed class ParticleSimulator
     private readonly IParticleRandom _random;
     private readonly List<SimSource> _sources = new();            // dead ones stay until the next pass over the list, as in the official viewer
     private readonly Dictionary<uint, SimSource> _byLocal = new();
-    private readonly List<SimParticle> _particles = new();
+    private readonly List<ParticleGroup> _groups = new();
     private uint _nextParticleId = 1;
+    private uint _nextGroupId = 1;
+    private int _count;                      // sParticleCount: raised when a group takes a particle, lowered when a group's pass has removed some
     private int _maxParticleCount = 4096;
+    private ParticleCamera _camera;
+    private IParticleScene? _scene;
+
+    // llviewerpartsim.cpp:46, 58-63
+    private const float BoxSide = 16f;                                           // PART_SIM_BOX_SIDE
+    private const float ThrottleThreshold = 0.9f;                                // PART_THROTTLE_THRESHOLD
+    private const float ThrottleRescale = ThrottleThreshold / (1.0f - ThrottleThreshold);   // PART_THROTTLE_RESCALE
+    private const float MaxMagnitudeSquared = 1000000f * 1000000f;               // put: the largest distance from the origin, squared
+    private const float MinFrameRateForNewParticles = 4f;
 
     public ParticleSimulator(IParticleRandom random) => _random = random;
 
@@ -226,9 +299,24 @@ public sealed class ParticleSimulator
     /// <summary>The filters of the later stages; null allows everything.</summary>
     public IParticleGate? Gate { get; set; }
 
-    public int ParticleCount => _particles.Count;
+    /// <summary>
+    /// The frame number the 16-frame rules and the hidden-group schedule count by (the official <c>LLDrawable::getCurrentFrame()</c>); it goes up by one
+    /// at the end of each <see cref="Update"/>. The host may set it to its own frame number. It starts at 1, as the official counter has already moved on
+    /// by the time the first simulation frame runs.
+    /// </summary>
+    public uint Frame { get; set; } = 1;
 
-    public IReadOnlyList<SimParticle> Particles => _particles;
+    /// <summary>The viewer's clamped frame rate (<c>gFPSClamped</c>), which <see cref="ShouldAddPart"/> reads; the host sets it.</summary>
+    public float FpsClamped { get; set; } = 60f;
+
+    /// <summary>The number of live particles (<c>sParticleCount</c>).</summary>
+    public int ParticleCount => _count;
+
+    /// <summary>How many groups of nearby particles there are.</summary>
+    public int GroupCount => _groups.Count;
+
+    /// <summary>Every live particle, group by group.</summary>
+    public IReadOnlyList<SimParticle> Particles => _groups.SelectMany(g => g.Particles).ToList();
 
     public int SourceCount => _sources.Count(s => !s.IsDead);
 
@@ -306,7 +394,137 @@ public sealed class ParticleSimulator
         int start = (int)(Rand() * _sources.Count);
         bool backwards = Rand() > 0.5f;
         StepSources(dt, camera, scene, start, backwards);
-        StepParticles(dt);
+        StepGroups(dt, scene);
+        AdaptRates();
+        Frame++;
+    }
+
+    // ---- groups, the rates, shift and cleanup ----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The groups' part of a frame, llviewerpartsim.cpp:750-786: a group that is on screen is stepped every frame; one that is not is stepped when
+    /// <c>(frame + its id) % 8 == 0</c> with eight times the frame time, and otherwise adds the frame time to the time it has skipped. A group left with
+    /// no particles is removed. Groups made during this pass wait for the next frame.
+    /// </summary>
+    private void StepGroups(float dt, IParticleScene scene)
+    {
+        int count = _groups.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var group = _groups[i];
+            int visirate = scene.IsGroupVisible(group.Center, group.BoxRadius) ? 1 : 8;
+            if ((Frame + group.Id) % (uint)visirate == 0)
+            {
+                StepParticles(group, dt * visirate, scene);
+                group.SkippedTime = 0f;
+                if (group.Particles.Count == 0)
+                {
+                    _groups.RemoveAt(i);
+                    i--;
+                    count--;
+                }
+            }
+            else
+            {
+                group.SkippedTime += dt;
+            }
+        }
+    }
+
+    /// <summary>The adaptive reference rate (llviewerpartsim.cpp:787-802) and the burst-rate factor (809-838), both every 16th frame.</summary>
+    private void AdaptRates()
+    {
+        if (Frame % 16 == 0)
+        {
+            if (_count > _maxParticleCount * 0.875f && RefRate < 2.0f)
+            {
+                RefRate *= 2.0f;                                           // PART_ADAPT_RATE_MULT
+            }
+            else if (_count < _maxParticleCount * 0.5f && RefRate > 0.03125f)
+            {
+                RefRate *= 0.5f;                                           // PART_ADAPT_RATE_MULT_RECIP
+            }
+        }
+
+        if ((Frame & 0xf) != 0)
+            return;
+        if (_count >= HardMaxParticles)
+        {
+            BurstRate = 0f;
+        }
+        else if (_count > 0)
+        {
+            if (BurstRate > 0.0000001f)
+            {
+                float totalParticles = _count / BurstRate;                 // estimated
+                float newRate = LlClamp(0.9f * _maxParticleCount / totalParticles, 0f, 1f);
+                float deltaRateThreshold = MathF.Min(0.1f * MathF.Max(newRate, BurstRate), 0.1f);
+                float deltaRate = LlClamp(newRate - BurstRate, -1.0f * deltaRateThreshold, deltaRateThreshold);
+                BurstRate = LlClamp(BurstRate + 0.5f * deltaRate, 0f, 1f);
+            }
+            else
+            {
+                BurstRate += 0.0000001f;
+            }
+        }
+        else
+        {
+            BurstRate += 0.00125f;
+        }
+    }
+
+    /// <summary>
+    /// Whether a viewer-made source should add one more particle (<c>LLViewerPartSim::shouldAddPart</c>, llviewerpartsim.cpp:528-555): never at the hard
+    /// limit; over nine tenths of the limit with a probability that rises to one at the limit; never while the frame rate is under four. The official
+    /// script sources do not call it (only the chat, spiral and beam sources do, llviewerpartsource.cpp:636, 784, 903); it is here for the stages that
+    /// make those.
+    /// </summary>
+    public bool ShouldAddPart()
+    {
+        if (_count >= HardMaxParticles)
+            return false;
+        if (_count > ThrottleThreshold * _maxParticleCount)
+        {
+            float frac = (float)_count / _maxParticleCount;
+            frac -= ThrottleThreshold;
+            frac *= ThrottleRescale;
+            if (Rand() < frac)
+                return false;
+        }
+        return FpsClamped >= MinFrameRateForNewParticles;
+    }
+
+    /// <summary>The region moved: every source, its target and every group and particle move by the offset (<c>LLViewerPartSim::shift</c>, llviewerpartsim.cpp:639-657).</summary>
+    public void Shift(Vector3 offset)
+    {
+        foreach (var s in _sources)
+        {
+            s.Position += offset;
+            s.TargetPosition += offset;
+        }
+        foreach (var g in _groups)
+            g.Shift(offset);
+    }
+
+    /// <summary>
+    /// A region went away: the groups of that region, and the particles in them, are removed (<c>cleanupRegion</c>, llviewerpartsim.cpp:856-868; the group's
+    /// destructor lowers the count, 197-209). Sources are not touched.
+    /// </summary>
+    public void CleanupRegion(ulong regionKey)
+    {
+        for (int i = 0; i < _groups.Count;)
+        {
+            var g = _groups[i];
+            if (g.Region != regionKey)
+            {
+                i++;
+                continue;
+            }
+            foreach (var p in g.Particles)
+                Unlink(p);
+            _count -= g.Particles.Count;
+            _groups.RemoveAt(i);
+        }
     }
 
     /// <summary>
@@ -315,6 +533,8 @@ public sealed class ParticleSimulator
     /// </summary>
     internal void StepSources(float dt, in ParticleCamera camera, IParticleScene scene, int start = 0, bool backwards = false)
     {
+        _camera = camera;
+        _scene = scene;
         int count = _sources.Count;
         int dir = backwards ? -1 : 1;
         int deldir = backwards ? -1 : 0;
@@ -410,7 +630,7 @@ public sealed class ParticleSimulator
                 s.Rotation = Quaternion.Identity;
 
             // Above the limit a burst does not start (237-244); one that has started may take the count past it.
-            if (_particles.Count > _maxParticleCount)
+            if (_count > _maxParticleCount)
             {
                 s.LastPartTime = s.LastUpdateTime;
                 break;
@@ -544,30 +764,149 @@ public sealed class ParticleSimulator
             s.System = s.System with { BurstRadius = 0f };
 
         // addPart: at the hard limit the particle is dropped (llviewerpartsim.cpp:557-569)
-        if (_particles.Count < HardMaxParticles)
-            _particles.Add(p);
+        if (_count < HardMaxParticles)
+            Put(p);
         else
             Unlink(p);
     }
 
+    // ---- groups: where a particle goes ------------------------------------------------------------------------------------------------
+
+    /// <summary>The size a particle's group box is made for: a quarter of its distance from the camera, between half its scale's length and two box sides (llviewerpartsim.cpp:68-73).</summary>
+    private float CalcDesiredSize(Vector3 pos, Vector2 scale)
+        => LlClamp((pos - _camera.Position).Length() / 4f, scale.Length() * 0.5f, BoxSide * 2f);
+
+    /// <summary>
+    /// <c>LLViewerPartSim::put</c> (llviewerpartsim.cpp:572-627): a particle further than a million metres from the origin, or not finite, is dropped;
+    /// otherwise it goes to the first group it fits, or to a new group made around it. A dropped particle is deleted (its destructor's ribbon work runs).
+    /// </summary>
+    private ParticleGroup? Put(SimParticle p)
+    {
+        ParticleGroup? result = null;
+        var pos = p.Position;
+        if (pos.LengthSquared() > MaxMagnitudeSquared || !float.IsFinite(pos.X) || !float.IsFinite(pos.Y) || !float.IsFinite(pos.Z))
+        {
+            // out of range: not kept
+        }
+        else
+        {
+            float desiredSize = CalcDesiredSize(pos, p.Scale);
+            for (int i = 0; i < _groups.Count; i++)
+            {
+                if (TryAdd(_groups[i], p, desiredSize))
+                {
+                    result = _groups[i];
+                    break;
+                }
+            }
+            if (result is null)
+            {
+                // it fitted no group: make one around it (the group is HUD when the particle is, and uniform when the particle is)
+                var group = new ParticleGroup(pos, desiredSize)
+                {
+                    Id = _nextGroupId++,
+                    Region = _scene?.GetRegionAt(pos) ?? 0,
+                    Hud = (p.Flags & HudFlag) != 0,
+                    Uniform = IsUniform(p),
+                };
+                _groups.Add(group);
+                if (TryAdd(group, p, -1f))
+                    result = group;
+                else
+                    _groups.RemoveAt(_groups.Count - 1);
+            }
+        }
+        if (result is null)
+            Unlink(p);
+        return result;
+    }
+
+    private static bool IsUniform(SimParticle p) => p.Scale.X == p.Scale.Y && (p.Flags & ParticleFlags.FollowVelocity) == 0;
+
+    /// <summary><c>LLViewerPartGroup::addPart</c>, llviewerpartsim.cpp:250-273: a HUD particle needs a HUD group; the particle must be in the box, of a fitting size, and as uniform (equal sides, not turned to its velocity) as the group.</summary>
+    private bool TryAdd(ParticleGroup group, SimParticle p, float desiredSize)
+    {
+        if ((p.Flags & HudFlag) != 0 && !group.Hud)
+            return false;
+        bool uniform = IsUniform(p);
+        if (!group.PosInGroup(p.Position, desiredSize) || (group.Uniform && !uniform) || (!group.Uniform && uniform))
+            return false;
+        group.Particles.Add(p);
+        p.SkipOffset = group.SkippedTime;
+        _count++;
+        return true;
+    }
+
+    private static float LlClamp(float a, float min, float max) => a < min ? min : a > max ? max : a;   // llclamp, lldefs.h:234-261
+
     // ---- particles -------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The per-particle step, llviewerpartsim.cpp:276-442, as far as this stage covers it: the age, the move by velocity and acceleration (step 5, the plain
-    /// branch), the colour, scale and glow interpolation (step 8), and the death test (step 9). Particles are never skipped or batched here (the official
-    /// groups update hidden ones every eighth frame with eight times the step).
+    /// <c>LLViewerPartGroup::updateParticles</c>, llviewerpartsim.cpp:276-442, for one group: each particle's step is the group's step plus the time the
+    /// group skipped, less what it had skipped when it joined; it follows its source, takes the wind, flies to its target, moves, bounces, fades and ages,
+    /// and is removed when it is too old or flagged dead; one that left the group's box goes to another group.
     /// </summary>
-    private void StepParticles(float dt)
+    private void StepParticles(ParticleGroup group, float lastDt, IParticleScene scene)
     {
-        for (int i = 0; i < _particles.Count;)
+        int end = group.Particles.Count;
+        var list = group.Particles;
+        for (int i = 0; i < list.Count;)
         {
-            var p = _particles[i];
-            float cur = p.Age + dt;
+            var p = list[i];
+            var src = p.Source!;
+            float dt = lastDt + group.SkippedTime - p.SkipOffset;          // 292-293
+            p.SkipOffset = 0f;
+
+            float cur = p.Age + dt;                                        // 296-297
             float frac = cur / p.MaxAge;
 
-            p.Position += dt * p.Velocity;                                 // 347-349
-            p.Position += 0.5f * dt * dt * p.Accel;
-            p.Velocity += p.Accel * dt;
+            if ((p.Flags & ParticleFlags.FollowSource) != 0)               // 300-304: drift with the source
+                p.Position = src.Position + p.PosOffset;
+
+            if ((p.Flags & ParticleFlags.Wind) != 0)                       // 312-316
+            {
+                p.Velocity *= 1f - 0.1f * dt;
+                p.Velocity += 0.1f * dt * scene.GetWind(group.Region, p.Position);
+            }
+
+            if ((p.Flags & ParticleFlags.TargetPosition) != 0)             // 319-334: steer the velocity towards the target
+            {
+                float remaining = p.MaxAge - p.Age;
+                float step = dt / remaining;
+                step = LlClamp(step, 0f, 0.1f);
+                step *= 5f;
+                Vector3 deltaPos = src.TargetPosition - p.Position;
+                deltaPos /= remaining;
+                p.Velocity *= 1f - step;
+                p.Velocity += step * deltaPos;
+            }
+
+            if ((p.Flags & ParticleFlags.TargetLinear) != 0)               // 337-343: on the line from the source to the target, by the fraction of its life
+            {
+                Vector3 deltaPos = src.TargetPosition - src.Position;
+                p.Position = src.Position;
+                p.Position += frac * deltaPos;
+                p.Velocity = deltaPos;
+            }
+            else
+            {
+                p.Position += dt * p.Velocity;                             // 347-349
+                p.Position += 0.5f * dt * dt * p.Accel;
+                p.Velocity += p.Accel * dt;
+            }
+
+            if ((p.Flags & ParticleFlags.Bounce) != 0)                     // 353-363: against the height of the source
+            {
+                float dz = p.Position.Z - src.Position.Z;
+                if (dz < 0)
+                {
+                    p.Position += new Vector3(0, 0, -2f * dz);
+                    p.Velocity = new Vector3(p.Velocity.X, p.Velocity.Y, p.Velocity.Z * -0.75f);
+                }
+            }
+
+            if ((p.Flags & ParticleFlags.FollowSource) != 0)               // 367-371: remember where it is from the source
+                p.PosOffset = p.Position - src.Position;
 
             if ((p.Flags & ParticleFlags.InterpColor) != 0)                // 374-382: start*(1-frac) + end*frac, alpha too
                 p.Color = p.StartColor * (1f - frac) + p.EndColor * frac;
@@ -577,17 +916,27 @@ public sealed class ParticleSimulator
 
             p.Age = cur;
 
-            if (p.Age > p.MaxAge || p.Flags == DeadFlag)                   // 400
+            if (p.Age > p.MaxAge || p.Flags == DeadFlag)                   // 400-405: the last particle takes its place
             {
                 Unlink(p);
-                _particles[i] = _particles[^1];                            // the official removal: the last one takes its place
-                _particles.RemoveAt(_particles.Count - 1);
+                list[i] = list[^1];
+                list.RemoveAt(list.Count - 1);
+            }
+            else if (!group.PosInGroup(p.Position, CalcDesiredSize(p.Position, p.Scale)))   // 408-415: left the box
+            {
+                list[i] = list[^1];
+                list.RemoveAt(list.Count - 1);
+                Put(p);                                                    // it joins another group (or is dropped) and is counted there
             }
             else
             {
                 i++;
             }
         }
+
+        int removed = end - list.Count;                                    // 423-432
+        if (removed > 0)
+            _count -= removed;
     }
 
     /// <summary>The official particle destructor's ribbon work, llviewerpartsim.cpp:88-110: no longer the source's last particle, and the chain closed over the gap.</summary>
@@ -624,7 +973,7 @@ public sealed class ParticleSimulator
     {
         var c = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
-        foreach (var p in _particles)
+        foreach (var p in Particles)
         {
             sb.Append(c, $"id={p.Id} src={p.SourceLocalId} flags=0x{p.Flags:X} age={p.Age:R} maxAge={p.MaxAge:R} pos={V3(p.Position)} vel={V3(p.Velocity)} accel={V3(p.Accel)}")
               .Append(c, $" color=<{p.Color.X:R},{p.Color.Y:R},{p.Color.Z:R},{p.Color.W:R}> scale=<{p.Scale.X:R},{p.Scale.Y:R}> glow={p.Glow} blend={p.BlendSource}/{p.BlendDest}")
