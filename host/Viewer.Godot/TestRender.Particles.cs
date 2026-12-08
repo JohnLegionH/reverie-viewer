@@ -29,6 +29,8 @@ public partial class TestRender
     ///            host takes the sources from the world, finds the worn one's place from the attachment point the test gives, steps the simulation and draws.
     ///   glow:    a particle with a glow weight beside one with none, over a flat background with the glow pass on: the pixels just outside the glowing one's edge are
     ///            brighter than the background (its halo), and the same place by the other is not.
+    ///   neighbour: a source in a neighbouring region's world (placed in the home region's frame by the world's origin offset) drawn through <see cref="NeighbourStack.Frame"/>, the call the
+    ///            viewer's main loop makes for each neighbour each frame; where the offset would not have put it the background shows.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
     /// </summary>
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
@@ -53,6 +55,7 @@ public partial class TestRender
         });
         var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
         ParticleHost? host = null;
+        NeighbourStack? stack = null;
         int hostFrames = 0;
         var frame = new ParticleDrawFrame();
         List<Probe> probes = new();
@@ -68,13 +71,20 @@ public partial class TestRender
                 extra = BuildGlowScene(frame, white, rig.Camera, probes);
                 rig.Root.AddChild(new GlowPass(null, rig.World, rig.Environment) { Particles = layer });
                 break;
+            case "neighbour":
+                stack = BuildNeighbourScene(rig, probes, out extra);
+                host = stack.Particles;
+                host.Layer.DrawNothing = alter == "noparticles";
+                layer.Dispose();
+                layer = host.Layer;
+                break;
             case "world":
                 host = BuildWorldScene(rig.Scenario, rig.Camera, probes, out extra);
                 host.Layer.DrawNothing = alter == "noparticles";
                 layer.Dispose();
                 layer = host.Layer;
                 break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow or world");
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, world or neighbour");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
@@ -84,7 +94,10 @@ public partial class TestRender
             // the viewer's frame hook, as the main loop calls it, a fixed 60 times a second
             for (; hostFrames < 12; hostFrames++)
             {
-                host.OnFrame(1.0 / 60.0, rig.Camera, new Vector2(Width, Height), 0);
+                if (stack is not null)
+                    stack.Frame(rig.Camera, PrimLayer.ViewOf(rig.Camera, Width, Height), true, 1.0 / 60.0, new Vector2(Width, Height));   // what the main loop does for each neighbour
+                else
+                    host.OnFrame(1.0 / 60.0, rig.Camera, new Vector2(Width, Height), 0);
                 await Frames(1);
             }
             await Frames(3);
@@ -148,7 +161,7 @@ public partial class TestRender
                     _failures.Add("diff " + diff);
             }
         }
-        if (host is not null) host.Dispose(); else layer.Dispose();
+        if (stack is not null) stack.Dispose(); else if (host is not null) host.Dispose(); else layer.Dispose();
         textures.Dispose();
         RemoveChild(rig.Viewport);
         rig.Viewport.Free();
@@ -319,6 +332,36 @@ public partial class TestRender
         var (cx, cy) = PixelOf(cam, leftAt);
         probes.Add(new Probe("the glowing particle itself shows", cx, cy, Background, 0.15, true));
         return new { glow_weight = 1f };
+    }
+
+    // ---- neighbour: a source in another region's world ----------------------------------------------------------------------------
+
+    private NeighbourStack BuildNeighbourScene(Rig rig, List<Probe> probes, out object extra)
+    {
+        var east = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "test-render"));
+        // the neighbour lies 20 m east of the home region's frame (a stand-in for 256 m, so the test's camera sees it); its objects are stated in its own axes and the world adds the offset
+        var offset = new System.Numerics.Vector3(20f, 0f, 0f);
+        east.SetOriginOffset(offset);
+        var eastSim = new Viewer.Core.Session.SimRef(256256UL << 32 | 256000UL, "East");
+        var eastInfo = new Viewer.Core.Session.RegionInfo("East", 1001, 1000, 256, 256, true);
+        east.BeginRegion(eastSim, eastInfo);
+        var local = new System.Numerics.Vector3(-10f, 12f, 0f);
+        east.ApplyObject(eastSim, new PrimData(1, Guid.NewGuid(), 0, 0, local, System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One));
+        var colour = new System.Numerics.Vector4(1f, 0.8f, 0.3f, 1f);
+        var part = new ParticleData(ParticleFlags.Emissive, 100f, colour, colour, new System.Numerics.Vector2(2f), new System.Numerics.Vector2(2f), 0f, 0f,
+            ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha);
+        east.ApplyParticleSource(eastSim, 1, Guid.NewGuid(), Guid.NewGuid(), new ParticleSystemData(1, 0, ParticleFlags.PatternDrop, 0f, 0f, 0f, 0f, 1000f, 0f, 0f, 0f, 1,
+            System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, Guid.Empty, Guid.Empty, part));
+        var info = new Viewer.Core.Session.RegionWorld(eastSim, eastInfo, east, false, offset, east.OriginOffset);
+        var stack = new NeighbourStack(rig.Scenario, rig.Root, info, Guid.Empty, null, null, null, null, null, null, 1f, (1000, 1000));
+        stack.Particles.Simulator.BurstRate = 1f;
+        Color Background(Image i) => i.GetPixel(2, 2);
+        var (px, py) = PixelOf(rig.Camera, local + offset);
+        probes.Add(new Probe("a neighbour's source is drawn where its world's offset puts it", px, py, Background, 0.15, true));
+        var (mx, my) = PixelOf(rig.Camera, local);
+        probes.Add(new Probe("not where the source's own axes would put it", mx, my, Background, 0.01));
+        extra = new { offset = new[] { offset.X, offset.Y, offset.Z } };
+        return stack;
     }
 
     // ---- world: sources in a world, drawn through the host's frame hook ---------------------------------------------------------------
