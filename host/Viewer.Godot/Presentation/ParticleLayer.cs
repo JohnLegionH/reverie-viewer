@@ -25,6 +25,8 @@ public sealed class ParticleLayer : IDisposable
     private const int Stride = 12 + 4 + 4;
     /// <summary>Frames a batch or a texture goes unused before it is let go.</summary>
     private const int KeepFrames = 300;
+    /// <summary>The official minimum alpha, about 1/255 (<c>MINIMUM_ALPHA</c>, lldrawpoolalpha.cpp:63): under it a fragment is dropped.</summary>
+    internal const float MinimumAlpha = 0.004f;
 
     private readonly Rid _scenario;
     private readonly TextureSource? _textures;
@@ -149,7 +151,7 @@ public sealed class ParticleLayer : IDisposable
     {
         if (_batches.TryGetValue(key, out var b)) return b;
         var map = ParticleBlend.Map(key.BlendSource, key.BlendDest);
-        string code = ShaderCode(map, key.Emissive);
+        string code = ShaderCode(map, key.Emissive, CutsOffFaint(key.BlendSource, key.BlendDest));
         if (!_shaders.TryGetValue(code, out var shader))
             _shaders[code] = shader = new Shader { Code = code };
         if (!_quad.IsValid) _quad = MakeQuad();
@@ -179,11 +181,23 @@ public sealed class ParticleLayer : IDisposable
     }
 
     /// <summary>
+    /// Whether a pair drops its faint fragments: the official viewer sets the minimum alpha to 0 for a draw whose blend source and destination factors are neither
+    /// SOURCE_ALPHA, since such a blend may need "invisible" fragments (lldrawpoolalpha.cpp:776-783). An invalid factor draws as the default pair, which has one.
+    /// </summary>
+    internal static bool CutsOffFaint(byte source, byte dest)
+    {
+        var (s, d) = ParticleBlend.IsValid(source) && ParticleBlend.IsValid(dest) ? (source, dest) : (ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha);
+        return s == ParticleFlags.BlendSourceAlpha || d == ParticleFlags.BlendSourceAlpha;
+    }
+
+    /// <summary>
     /// The particle shader for one blend mapping. The picture's colour and the instance colour are multiplied as the face shaders do (as they are, then to linear
     /// light); the mapping says what the engine's blend mode is given: <see cref="ParticleBlend.ColourOf"/> and the alpha. A particle that is not fullbright is lit
     /// as a surface facing the camera (the official viewer's normal is the camera's reversed view direction, llvopartgroup.cpp:632-639).
+    /// A fragment whose picture alpha times colour alpha is under <see cref="MinimumAlpha"/> is not drawn, as the official alpha pass does (alphaF.glsl:233-240),
+    /// unless <paramref name="cutOffFaint"/> is false.
     /// </summary>
-    internal static string ShaderCode(ParticleBlendMapping m, bool emissive)
+    internal static string ShaderCode(ParticleBlendMapping m, bool emissive, bool cutOffFaint = true)
     {
         string mode = m.Mode switch { ParticleBlendMode.Mix => "blend_mix", ParticleBlendMode.Add => "blend_add", ParticleBlendMode.PremulAlpha => "blend_premul_alpha", _ => "blend_mul" };
         string colour = m.Colour switch
@@ -214,7 +228,7 @@ void fragment() {
     vec4 c = texel * particle_colour;
     vec3 lin = srgb_to_linear(c.rgb);
     float a = c.a;
-    ALBEDO = " + colour + ";\n    ALPHA = " + alpha + ";\n" + (emissive ? "" : "    NORMAL = vec3(0.0, 0.0, 1.0);\n") + "}\n";
+" + (cutOffFaint ? "    if (a < " + MinimumAlpha.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + ") discard;\n" : "") + @"    ALBEDO = " + colour + ";\n    ALPHA = " + alpha + ";\n" + (emissive ? "" : "    NORMAL = vec3(0.0, 0.0, 1.0);\n") + "}\n";
     }
 
     // ---- textures ------------------------------------------------------------------------------------------------------------------
