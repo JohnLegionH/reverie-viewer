@@ -64,6 +64,7 @@ public partial class TestRender
             "skirtlook" => await AvatarSystemLook(body, surfaces, hair: false, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "tielook" => await AvatarSystemTie(Arg(args, "--tr-alter=")),
             "bandlook" => await AvatarSystemBand(Arg(args, "--tr-alter=")),
+            "waterlook" => await AvatarSystemWater(body, surfaces),
             "backlight" => await AvatarBackFaceLight(),
             "crowd" => await AvatarCrowd(body, surfaces, assets, args),
             "shapelook" => await AvatarShapeLook(body, surfaces, Arg(args, "--tr-alter=")),
@@ -84,7 +85,7 @@ public partial class TestRender
             "riggedstress" => await AvatarRiggedStress(body, surfaces, assets, int.Parse(Arg(args, "--tr-cycles=") ?? "20")),
             "riggedcrossing" => await AvatarRiggedCrossing(body, surfaces, assets),
             "riggedstall" => await AvatarRiggedStall(body, surfaces, assets, int.Parse(Arg(args, "--tr-stall-meshes=") ?? "24"), double.Parse(Arg(args, "--tr-stall-limit-ms=") ?? PrimLayer.StepBudgetMs.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)),
-            _ => throw new ArgumentException("--tr-avatars must be prep, render, hairlook, skirtlook, tielook, bandlook, backlight, shapelook, morphlook, editlook, crowd, live, attach, attachcrowd, rigged, riggedblend, riggedstress, riggedstall or crowd:<N>"),
+            _ => throw new ArgumentException("--tr-avatars must be prep, render, hairlook, skirtlook, tielook, bandlook, waterlook, backlight, shapelook, morphlook, editlook, crowd, live, attach, attachcrowd, rigged, riggedblend, riggedstress, riggedstall or crowd:<N>"),
         };
     }
 

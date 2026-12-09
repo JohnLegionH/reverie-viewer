@@ -2799,6 +2799,14 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
         if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq $be -and ($n.Json.failures -join ' ') -match 'behind the hair shows through it') { Add-Case "avatars_band_negative_$be" "PASS" "no draw priority, caught: $(($n.Json.avatar_system_band.cases | ForEach-Object { $_.other + ' ' + $_.where + ' R/G/B ' + $_.red + '/' + $_.green + '/' + $_.blue }) -join '; ')" $n.Seconds }
         else { Add-Case "avatars_band_negative_$be" "FAIL" "a hair without a draw priority was NOT caught (exit $($n.Exit))" $n.Seconds }
     }
+    # observation only (nothing here can fail but a crash): an avatar with system hair waist deep in the water, seen at the water line and from one metre above it,
+    # drawn with no water, with the water placed as the live view places it (after the avatar's blended parts, the official order) and with it unplaced (before them);
+    # the pictures are for a person to look at, the counts say how many pixels the order changes
+    foreach ($be in $Backends) {
+        $r = Invoke-AvatarRender $be "avatars-hairwater-$be" "--tr-avatars=waterlook"
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be
+        Add-Case "avatars_hair_water_observe_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) observation only: $(($r.Json.avatar_system_water.views | ForEach-Object { $_.view + ' water changes ' + $_.pixels_water_changes_picture + ' px, placed vs unplaced ' + $_.pixels_placed_vs_unplaced + ' px' }) -join '; ')$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+    }
     # the lighting of a back face in the front-cull pass equals a front face's with the same normal (the official avatar shader does not turn the normal round)
     foreach ($be in $Backends) {
         $r = Invoke-AvatarRender $be "avatars-backlight-$be" "--tr-avatars=backlight"
