@@ -31,6 +31,8 @@ public sealed class NeighbourStack : System.IDisposable
     public PrimLayer Prims { get; }
     public AvatarPresenter Avatars { get; }
     public WorldPresenter Presenter { get; }
+    /// <summary>The region's particles: its sources, simulation and drawing. Its world states places in the anchor's frame, so the layer needs no offset.</summary>
+    public ParticleHost Particles { get; }
 
     /// <summary>Whether the stack was in reach at its last frame.</summary>
     public bool Drawn { get; private set; } = true;
@@ -52,21 +54,23 @@ public sealed class NeighbourStack : System.IDisposable
             DetailGridOverride = anchorCell,
             OutsideHeight = outsideHeight,
         };
+        Particles = new ParticleHost(region.World, scenario, textures, attachmentPoints: (uint wearer, int point, out System.Numerics.Matrix4x4 frame) => Avatars.TryPoint(wearer, point, out frame));
     }
 
     /// <summary>Main thread, once per frame. Out of reach the stack's terrain is hidden and no work is done for it; the changes it is sent
     /// wait in its queue.</summary>
-    public void Frame(Camera3D camera, ResidencyCamera? view, bool inReach)
+    public void Frame(Camera3D camera, ResidencyCamera? view, bool inReach, double delta = 0, Vector2 viewportSize = default, int textureCap = 0)
     {
         Drawn = inReach;
         View.SetVisible(inReach);
-        if (!inReach) return;
+        if (!inReach) { Particles.Hide(); return; }
         Prims.SetCamera(camera);
         Prims.UpdateLods();
         Prims.ResidencyView = view;
         Avatars.BakeView = view;
         Presenter.Frame();
         Prims.UpdateBlendOrder();
+        if (viewportSize.X > 0f) Particles.OnFrame(delta, camera, viewportSize, textureCap);
     }
 
     private Viewer.Core.Scheduling.SlicedRelease<Rid>? _retiring;
@@ -85,6 +89,7 @@ public sealed class NeighbourStack : System.IDisposable
         Presenter.StopListening();
         Drawn = false;
         View.SetVisible(false);
+        Particles.Hide();
         _retiring = new Viewer.Core.Scheduling.SlicedRelease<Rid>(Prims.TakeInstances(), Rids.Free);
     }
 
@@ -99,6 +104,7 @@ public sealed class NeighbourStack : System.IDisposable
     {
         _retiring?.ReleaseAll();   // what a slice has not freed yet goes before the meshes, materials and textures
         _retiring = null;
+        Particles.Dispose();
         Presenter.Dispose();
         Prims.Detach();   // after the presenter let its textures go: the hub keeps those other regions use
     }

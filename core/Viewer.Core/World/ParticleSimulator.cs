@@ -265,6 +265,9 @@ public sealed class ParticleSimulator
     private readonly Dictionary<uint, SimSource> _byLocal = new();
     private readonly List<ParticleGroup> _groups = new();
     private uint _nextParticleId = 1;
+
+    /// <summary>How many particles have been made since the simulator began (their ids run from 1); the allocation test counts the particle objects the frames made.</summary>
+    internal uint ParticlesMade => _nextParticleId - 1;
     private uint _nextGroupId = 1;
     private int _count;                      // sParticleCount: raised when a group takes a particle, lowered when a group's pass has removed some
     private int _maxParticleCount = 4096;
@@ -335,17 +338,34 @@ public sealed class ParticleSimulator
     /// </summary>
     public void SyncSources(IReadOnlyList<ParticleSource> records)
     {
-        var seen = new HashSet<uint>();
+        // the same list as last time, and every record in it already has its source: nothing to do (a record the gate refused is tried again each time)
+        if (ReferenceEquals(records, _lastSynced) && _lastSyncedAll)
+            return;
+        _seen.Clear();
+        bool all = true;
         foreach (var r in records)
         {
-            seen.Add(r.LocalId);
+            _seen.Add(r.LocalId);
             if (_byLocal.TryGetValue(r.LocalId, out var s) && ReferenceEquals(s.Record, r))
                 continue;
             SetSource(r);
+            if (!_byLocal.TryGetValue(r.LocalId, out var made) || !ReferenceEquals(made.Record, r))
+                all = false;
         }
-        foreach (var local in _byLocal.Keys.Where(k => !seen.Contains(k)).ToList())
+        _gone.Clear();
+        foreach (var local in _byLocal.Keys)
+            if (!_seen.Contains(local))
+                _gone.Add(local);
+        foreach (var local in _gone)
             RemoveSource(local);
+        _lastSynced = records;
+        _lastSyncedAll = all;
     }
+
+    private readonly HashSet<uint> _seen = new();
+    private readonly List<uint> _gone = new();
+    private IReadOnlyList<ParticleSource>? _lastSynced;
+    private bool _lastSyncedAll;
 
     /// <summary>
     /// A system arrived for an object (the official <c>unpackParticleSource</c>, llviewerobject.cpp:6411-6506). With a live source the system is applied to it,
@@ -354,6 +374,7 @@ public sealed class ParticleSimulator
     /// </summary>
     public void SetSource(ParticleSource record)
     {
+        _lastSynced = null;
         if (_byLocal.TryGetValue(record.LocalId, out var s) && !s.IsDead)
         {
             float prevMaxAge = s.System.MaxAge, prevStartAge = s.System.StartAge;
@@ -378,6 +399,7 @@ public sealed class ParticleSimulator
     /// <summary>The object lost its system or was killed: the source stops (the official <c>setDead</c>). Its particles stay until their own age is up.</summary>
     public void RemoveSource(uint localId)
     {
+        _lastSynced = null;
         if (_byLocal.Remove(localId, out var s))
             s.IsDead = true;
     }

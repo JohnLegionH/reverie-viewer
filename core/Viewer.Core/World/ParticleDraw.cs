@@ -53,6 +53,14 @@ public sealed class ParticleBatch
     public Vector3 Min { get; private set; } = new(float.MaxValue);
     public Vector3 Max { get; private set; } = new(float.MinValue);
 
+    /// <summary>Empties the batch for reuse: no squares, and no box.</summary>
+    internal void Reset()
+    {
+        Quads.Clear();
+        Min = new Vector3(float.MaxValue);
+        Max = new Vector3(float.MinValue);
+    }
+
     /// <summary>Adds a square and grows the box that holds them all.</summary>
     public void Add(ParticleQuad quad)
     {
@@ -77,6 +85,13 @@ public sealed class ParticleDrawFrame
     public int Hud { get; internal set; }
     /// <summary>Ribbon particles, drawn by a later stage.</summary>
     public int Ribbons { get; internal set; }
+
+    /// <summary>Empties the frame for reuse (<see cref="ParticleDrawer"/>): the batches stay with the drawer, and the counts go to zero.</summary>
+    internal void Clear()
+    {
+        Batches.Clear();
+        Drawn = TooSmall = OverBudget = Hud = Ribbons = 0;
+    }
 }
 
 /// <summary>
@@ -93,7 +108,7 @@ public static class ParticleDraw
     /// <summary>The official <c>MIN_PART_AREA</c> (llvopartgroup.cpp:332): 5 mm by 5 mm at one metre.</summary>
     public const float MinArea = 0.005f * 0.005f;
 
-    private const uint HudFlag = 0x40000000;   // LLPartData::LL_PART_HUD
+    internal const uint HudFlag = 0x40000000;   // LLPartData::LL_PART_HUD
 
     /// <summary>
     /// The frame's batches. The particle limit is the simulator's current one. Each batch is sorted far to near: the official viewer sorts the faces of one group
@@ -102,44 +117,7 @@ public static class ParticleDraw
     public static ParticleDrawFrame Build(ParticleSimulator sim, Vector3 camera)
     {
         var frame = new ParticleDrawFrame();
-        var batches = new Dictionary<ParticleBatchKey, ParticleBatch>();
-        float maxArea = sim.MaxParticleCount * AreaBudgetPerParticle;
-        foreach (var group in sim.DrawGroups)
-        {
-            float totalArea = 0f;
-            var parts = group.Particles;
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var p = parts[i];
-                var at = p.Position - camera;
-                float distSq = at.LengthSquared();
-                float inv = distSq > 1f ? 1f / distSq : 1f;
-                float area = p.Scale.X * p.Scale.Y * inv;
-                totalArea = Math.Max(totalArea, area);
-                if (totalArea > maxArea)
-                {
-                    frame.OverBudget += parts.Count - i;   // this particle and every one after it in the group (llvopartgroup.cpp:316-321)
-                    break;
-                }
-                if ((p.Flags & HudFlag) != 0) { frame.Hud++; continue; }
-                if ((p.Flags & ParticleFlags.Ribbon) != 0) { frame.Ribbons++; continue; }
-                if (distSq > NearDistanceSquared && area < MinArea) { frame.TooSmall++; continue; }
-                var (right, up) = Orientation(at, p.Flags, p.Velocity, p.Scale);
-                var key = new ParticleBatchKey(
-                    p.Source?.System.PartImageId ?? Guid.Empty, p.BlendSource, p.BlendDest,
-                    (p.Flags & ParticleFlags.Emissive) != 0, p.Glow != 0);
-                if (!batches.TryGetValue(key, out var batch))
-                {
-                    batch = new ParticleBatch(key);
-                    batches[key] = batch;
-                    frame.Batches.Add(batch);
-                }
-                batch.Add(new ParticleQuad(p.Position, right, up, p.Color, p.Glow / 255f, distSq));
-                frame.Drawn++;
-            }
-        }
-        foreach (var b in frame.Batches)
-            b.Quads.Sort((x, y) => y.DistanceSquared.CompareTo(x.DistanceSquared));
+        new ParticleDrawer().Build(sim, camera, frame);
         return frame;
     }
 
@@ -170,4 +148,66 @@ public static class ParticleDraw
         }
         return (right * (0.5f * scale.X), up * (0.5f * scale.Y));
     }
+}
+
+/// <summary>
+/// Builds each frame's batches into a frame it is given and keeps its batches (and their lists) from one frame to the next, so a steady scene allocates nothing a
+/// frame (<see cref="ParticleDraw.Build"/> makes a new frame and drawer each time). The rules are <see cref="ParticleDraw"/>'s.
+/// </summary>
+public sealed class ParticleDrawer
+{
+    /// <summary>The most batches kept between frames; a scene that has made more kinds than this starts the set again (a batch costs a list of squares).</summary>
+    private const int KeptBatches = 256;
+
+    private readonly Dictionary<ParticleBatchKey, ParticleBatch> _kept = new();
+
+    /// <summary>The frame's batches, as <see cref="ParticleDraw.Build"/> gives them, into <paramref name="frame"/> (which is emptied first).</summary>
+    public void Build(ParticleSimulator sim, Vector3 camera, ParticleDrawFrame frame)
+    {
+        if (_kept.Count > KeptBatches)
+            _kept.Clear();
+        else
+            foreach (var b in _kept.Values) b.Reset();
+        frame.Clear();
+        float maxArea = sim.MaxParticleCount * ParticleDraw.AreaBudgetPerParticle;
+        foreach (var group in sim.DrawGroups)
+        {
+            float totalArea = 0f;
+            var parts = group.Particles;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var p = parts[i];
+                var at = p.Position - camera;
+                float distSq = at.LengthSquared();
+                float inv = distSq > 1f ? 1f / distSq : 1f;
+                float area = p.Scale.X * p.Scale.Y * inv;
+                totalArea = Math.Max(totalArea, area);
+                if (totalArea > maxArea)
+                {
+                    frame.OverBudget += parts.Count - i;   // this particle and every one after it in the group (llvopartgroup.cpp:316-321)
+                    break;
+                }
+                if ((p.Flags & ParticleDraw.HudFlag) != 0) { frame.Hud++; continue; }
+                if ((p.Flags & ParticleFlags.Ribbon) != 0) { frame.Ribbons++; continue; }
+                if (distSq > ParticleDraw.NearDistanceSquared && area < ParticleDraw.MinArea) { frame.TooSmall++; continue; }
+                var (right, up) = ParticleDraw.Orientation(at, p.Flags, p.Velocity, p.Scale);
+                var key = new ParticleBatchKey(
+                    p.Source?.System.PartImageId ?? Guid.Empty, p.BlendSource, p.BlendDest,
+                    (p.Flags & ParticleFlags.Emissive) != 0, p.Glow != 0);
+                if (!_kept.TryGetValue(key, out var batch))
+                {
+                    batch = new ParticleBatch(key);
+                    _kept[key] = batch;
+                }
+                if (batch.Quads.Count == 0)
+                    frame.Batches.Add(batch);   // first square of this frame
+                batch.Add(new ParticleQuad(p.Position, right, up, p.Color, p.Glow / 255f, distSq));
+                frame.Drawn++;
+            }
+        }
+        foreach (var b in frame.Batches)
+            b.Quads.Sort(FarToNear);
+    }
+
+    private static readonly Comparison<ParticleQuad> FarToNear = static (x, y) => y.DistanceSquared.CompareTo(x.DistanceSquared);
 }

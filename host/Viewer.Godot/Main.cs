@@ -496,7 +496,7 @@ public partial class Main : Node
             FrameMeter.End(presenterAt, FrameMeter.Presenter);
 #endif
             FrameCost("presenter", costAt); costAt = FrameStamp();
-            UpdateNeighbours();
+            UpdateNeighbours(delta);
             FrameCost("neighbours", costAt);
             if (_presented?.World.Region is { } r && _cameraFor != (r.SizeX, r.SizeY))
             {
@@ -510,9 +510,7 @@ public partial class Main : Node
             FrameCost("follow", costAt); costAt = FrameStamp();
             if (_particles is not null && _camera is not null)
             {
-                var particleSize = GetViewport().GetVisibleRect().Size;
-                if (_presenter.Prims?.Residency is { } cap && cap.MaxTextureResolution > 0) _particles.Layer.MaxTextureSize = cap.MaxTextureResolution;   // the same texture cap as the prims
-                _particles.Step(delta, _camera, (int)particleSize.X, (int)particleSize.Y);
+                _particles.OnFrame(delta, _camera, GetViewport().GetVisibleRect().Size, _presenter.Prims?.Residency?.MaxTextureResolution ?? 0);   // the same texture cap as the prims
             }
             FrameCost("particles", costAt); costAt = FrameStamp();
             UpdateNameTags();
@@ -1230,7 +1228,8 @@ public partial class Main : Node
         { Sky = _skyChoice, FixedSkies = _fixedSkies, CloudsPaused = EnvChoice.CloudsPaused, Personal = _personalLighting, OutsideHeight = session.NeighboursEnabled ? OutsideHeightFor(session, session.World) : null };   // water and the region's sky
         _glow = new GlowPass(prims, World(), envNode);   // the glow of faces that glow; draws nothing while none is loaded
         AddChild(_glow);
-        _particles = new ParticleHost(session.World, scenario, _textures);
+        _particles = new ParticleHost(session.World, scenario, _textures, attachmentPoints: (uint wearer, int point, out System.Numerics.Matrix4x4 frame) => avatars.TryPoint(wearer, point, out frame));
+        _glow.Particles = _particles.Layer;   // a glowing particle glows in the glow picture too
         _presented = session;
         if (session.NeighboursEnabled) AttachNeighbours(session);
         _cameraFor = (0, 0);
@@ -1277,7 +1276,7 @@ public partial class Main : Node
             // the tags are drawn over the main view, which stays: the frame loop that plans them stops with the world
             ("name tags", () => { _nameTags?.HideAll(); _lastTags = []; }),
             ("glow", () => { if (_glow is not null) { RemoveChild(_glow); _glow.Free(); _glow = null; } }),
-            ("particles", () => { _particles?.Dispose(); _particles = null; }),
+            ("particles", () => { _particles?.Dispose(); _particles = null; }),   // after the glow pass, which reads its layer
             ("neighbours", DetachNeighbours),
             ("presenter", () => _presenter?.Dispose()),
             ("avatar body", () => { _bodyHost?.Dispose(); _bodyHost = null; }),

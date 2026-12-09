@@ -128,8 +128,12 @@ void fragment() { COLOR = vec4(texture(src, UV).rgb, 1.0); }
     public IReadOnlyList<PrimLayer> OtherPrims { get; set; } = [];
     private readonly List<Viewer.Core.Residency.Bounds> _otherTargets = new();
 
+    /// <summary>The particle layer whose glowing particles glow too (null: none do).</summary>
+    public ParticleLayer? Particles { get; set; }
+
     private bool AnyGlowObjects()
     {
+        if (Particles is { GlowQuads: > 0 }) return true;
         if (_prims is not null && _prims.GlowObjects > 0) return true;
         foreach (var p in OtherPrims) if (p.GlowObjects > 0) return true;
         return false;
@@ -180,7 +184,7 @@ void fragment() { COLOR = vec4(texture(src, UV).rgb, 1.0); }
     public override void _Process(double delta)
     {
         var main = GetViewport().GetCamera3D();
-        bool want = _forced ? main is not null : !Disabled && _prims is not null && AnyGlowObjects() && main is not null && GlowInView(main);
+        bool want = _forced ? main is not null : !Disabled && AnyGlowObjects() && main is not null && GlowInView(main);
         if (want && _picture is null) Build();
         if (want != _active) Set(want);
         if (!_active) return;
@@ -201,9 +205,14 @@ void fragment() { COLOR = vec4(texture(src, UV).rgb, 1.0); }
         var forward = N(-xf.Basis.Z);
         var right = N(xf.Basis.X);
         var up = N(xf.Basis.Y);
-        foreach (var s in _prims!.GlowSpheres)
-            if (ViewFrustum.SphereVisible(eye, forward, right, up, tanX, tanY, main.Near, main.Far, N(s.Centre), s.Radius))
-                return true;
+        if (_prims is not null)
+            foreach (var s in _prims.GlowSpheres)
+                if (ViewFrustum.SphereVisible(eye, forward, right, up, tanX, tanY, main.Near, main.Far, N(s.Centre), s.Radius))
+                    return true;
+        if (Particles is not null)
+            foreach (var s in Particles.GlowSpheres)
+                if (ViewFrustum.SphereVisible(eye, forward, right, up, tanX, tanY, main.Near, main.Far, N(s.Centre), s.Radius))
+                    return true;
         foreach (var p in OtherPrims)
             foreach (var s in p.GlowSpheres)
                 if (ViewFrustum.SphereVisible(eye, forward, right, up, tanX, tanY, main.Near, main.Far, N(s.Centre), s.Radius))
