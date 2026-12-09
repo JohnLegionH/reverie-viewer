@@ -19,10 +19,11 @@ public static class CameraControlsFeature
         var window = new CameraControlsWindow(s.Strings, settings, apply, current);
         shell.AddFloater(new FloaterSpec(FloaterId, "camera.title", new UiSize(360, 240), new UiSize(320, 220)), window);
         s.Commands.Register("floater.camera_controls", () => s.Floaters.Toggle(FloaterId));
-        // the official CAMERA POSITION floater (floater_preferences_view_advanced.xml): the two offsets and the scale as numbers
+        // the official CAMERA POSITION floater (floater_preferences_view_advanced.xml): the two offsets and the scale as numbers. It opens from
+        // the "Use precise controls" button of the Camera controls window (llfloatercamera.cpp 485 shows "prefs_view_advanced"); the official
+        // Me menu has no entry for it (menu_viewer.xml does not name it).
         shell.AddFloater(new FloaterSpec(CameraPositionWindow.FloaterId, "camera.position.title", new UiSize(300, 230), new UiSize(280, 210)), new CameraPositionWindow(s.Strings, settings, window));
-        s.Commands.Register("floater.camera_position", () => s.Floaters.Toggle(CameraPositionWindow.FloaterId));
-        s.Menus.AddEntry("me", new MenuEntry("me.camera_position", "menu.me.camera_position", "floater.camera_position", Order: 7, Checked: () => s.Floaters.IsOpen(CameraPositionWindow.FloaterId)));
+        window.OpenPrecise = () => s.Floaters.Open(CameraPositionWindow.FloaterId);
         s.Menus.AddEntry("me", new MenuEntry("me.camera", "menu.me.camera", "floater.camera_controls", Order: 6, Checked: () => s.Floaters.IsOpen(FloaterId)));
         return window;
     }
@@ -47,6 +48,10 @@ public sealed partial class CameraControlsWindow : VBoxContainer
     /// <summary>Whether the view on screen is mouselook, which is not a view that can be saved.</summary>
     public Func<bool>? InMouseLook { get; set; }
 
+    /// <summary>Opens the camera position window (the official "Use precise controls", llfloatercamera.cpp 485).</summary>
+    public Action? OpenPrecise { get; set; }
+
+    public Button PreciseButton { get; }
     public CameraPresets Presets { get; }
     public OptionButton Use { get; }
     public LineEdit PresetName { get; }
@@ -72,6 +77,11 @@ public sealed partial class CameraControlsWindow : VBoxContainer
             views.AddChild(button);
         }
         AddChild(views);
+
+        // llfloatercamera.cpp 481-485 and floater_camera.xml (precise_ctrs_label, "Use precise controls"): below the view controls, above the presets
+        PreciseButton = new RvButton(strings.Get("camera.precise")) { Name = "camera_precise", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        PreciseButton.Pressed += () => OpenPrecise?.Invoke();
+        AddChild(PreciseButton);
 
         var useRow = new HBoxContainer { Name = "camera_use_row" };
         var useLabel = new Label { Text = strings.Get("camera.use") };

@@ -166,9 +166,12 @@ public static class Settings
     public static readonly Setting<double> FocusOffsetY = new("focus_offset_y", 0.0, FiniteOffset);
     public static readonly Setting<double> FocusOffsetZ = new("focus_offset_z", 1.0, FiniteOffset);
 
-    /// <summary>The scale that multiplies the camera offset (the official CameraOffsetScale, default 1). Kept to 0.5 to 3, the range of the official Preferences slider
-    /// (panel_preferences_move.xml); the official camera position window allows -3 to 5, which is not offered here.</summary>
-    public static readonly Setting<double> CameraOffsetScale = new("camera_offset_scale", 1.0, v => double.IsFinite(v) ? Math.Clamp(v, 0.5, 3) : null);
+    /// <summary>The scale that multiplies the camera offset (the official CameraOffsetScale, default 1), kept to the range of the official camera position
+    /// window's scale slider and spinner, -3 to 5 (floater_preferences_view_advanced.xml, offset_scale_sld and offset_scale_ctrl). The
+    /// Preferences distance slider offers only <see cref="CameraScaleSliderMin"/> to <see cref="CameraScaleSliderMax"/> (panel_preferences_move.xml, camera_offset_scale).</summary>
+    public static readonly Setting<double> CameraOffsetScale = new("camera_offset_scale", 1.0, v => double.IsFinite(v) ? Math.Clamp(v, CameraScaleFloaterMin, CameraScaleFloaterMax) : null);
+
+    public const double CameraScaleFloaterMin = -3, CameraScaleFloaterMax = 5, CameraScaleSliderMin = 0.5, CameraScaleSliderMax = 3;
 
     // the official spinners run from -1e7 to 1e7 (floater_preferences_view_advanced.xml)
     private static double? FiniteOffset(double v) => double.IsFinite(v) ? Math.Clamp(v, -1e7, 1e7) : null;

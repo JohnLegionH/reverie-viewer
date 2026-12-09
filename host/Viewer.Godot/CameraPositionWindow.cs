@@ -37,8 +37,8 @@ public sealed partial class CameraPositionWindow : VBoxContainer
         AddRow(strings.Get("camera.position.focus"), "focus", _focus, 0.01);
         var scaleRow = new HBoxContainer { Name = "scale_row" };
         scaleRow.AddChild(new Label { Text = strings.Get("camera.position.scale") });
-        // the range of the setting: the Preferences slider's 0.5 to 3 (the official window's -3 to 5 is not offered), in steps of 0.1
-        _scale = new SpinBox { Name = "camera_offset_scale", MinValue = 0.5, MaxValue = 3, Step = 0.1, AccessibilityName = strings.Get("camera.position.scale"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        // the official window's scale spinner runs from -3 to 5 (floater_preferences_view_advanced.xml, offset_scale_ctrl), in steps of 0.1
+        _scale = new SpinBox { Name = "camera_offset_scale", MinValue = Settings.CameraScaleFloaterMin, MaxValue = Settings.CameraScaleFloaterMax, Step = 0.1, AccessibilityName = strings.Get("camera.position.scale"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _scale.ValueChanged += _ => Commit();
         scaleRow.AddChild(_scale);
         AddChild(scaleRow);

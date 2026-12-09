@@ -46,15 +46,39 @@ public class CameraOffsetPresetsTests
     }
 
     [Fact]
-    public void The_scale_is_kept_within_the_official_preferences_range_and_a_number_that_is_not_one_is_refused()
+    public void The_scale_is_kept_within_the_official_camera_position_window_range_minus_3_to_5_and_a_number_that_is_not_one_is_refused()
     {
+        // floater_preferences_view_advanced.xml: offset_scale_sld and offset_scale_ctrl, min_val -3, max_val 5
+        Assert.Equal((-3.0, 5.0), (Settings.CameraScaleFloaterMin, Settings.CameraScaleFloaterMax));
         var s = new SettingsService(new MemoryStore());
         Assert.True(s.Store(Settings.CameraOffsetScale, 9.0));
-        Assert.Equal(3.0, s.Get(Settings.CameraOffsetScale));
+        Assert.Equal(5.0, s.Get(Settings.CameraOffsetScale));
         Assert.True(s.Store(Settings.CameraOffsetScale, -9.0));
-        Assert.Equal(0.5, s.Get(Settings.CameraOffsetScale));
+        Assert.Equal(-3.0, s.Get(Settings.CameraOffsetScale));
+        Assert.True(s.Store(Settings.CameraOffsetScale, -2.0));
+        Assert.Equal(-2.0, s.Get(Settings.CameraOffsetScale));
+        Assert.True(s.Store(Settings.CameraOffsetScale, 4.5));
+        Assert.Equal(4.5, s.Get(Settings.CameraOffsetScale));
         Assert.False(s.Store(Settings.CameraOffsetScale, double.NaN));
     }
+
+    [Fact]
+    public void The_preferences_distance_slider_keeps_to_0_5_to_3_through_the_catalogue()
+    {
+        // panel_preferences_move.xml: camera_offset_scale, min_val 0.5, max_val 3
+        Assert.Equal((0.5, 3.0), (Settings.CameraScaleSliderMin, Settings.CameraScaleSliderMax));
+        var def = PreferenceCatalog.All.Single(d => d.Key == Settings.CameraOffsetScale.Key);
+        Assert.Equal((0.5, 3.0), (def.Min, def.Max));
+        var s = new SettingsService(new MemoryStore());
+        Assert.True(def.Write(s, null, 9.0, preview: false));
+        Assert.Equal(3.0, def.Read(s, null));
+        Assert.True(def.Write(s, null, -2.0, preview: false));
+        Assert.Equal(0.5, def.Read(s, null));
+        // a value typed in the camera position window, outside the slider's range, is kept as typed
+        Assert.True(s.Store(Settings.CameraOffsetScale, -2.0));
+        Assert.Equal(-2.0, s.Get(Settings.CameraOffsetScale));
+    }
+
 
     [Fact]
     public void A_saved_view_keeps_its_scale_through_writing_and_reading()

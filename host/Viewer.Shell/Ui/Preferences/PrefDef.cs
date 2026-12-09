@@ -76,8 +76,16 @@ public sealed class TypedPref<T> : PrefDef where T : struct
 
     public override object Read(SettingsService settings, string? account) => settings.Get(For(account));
 
-    public override bool Write(SettingsService settings, string? account, object value, bool preview) =>
-        value is T typed && (preview ? settings.SetPreview(For(account), typed) : settings.Set(For(account), typed));
+    /// <summary>Writes the value; a real number is held to this row's own range first, which can be narrower than the setting's (the Preferences
+    /// distance slider runs 0.5 to 3, while the camera position window may set the same setting from -3 to 5).</summary>
+    public override bool Write(SettingsService settings, string? account, object value, bool preview)
+    {
+        if (value is not T typed)
+            return false;
+        if (typed is double number && Max > Min)
+            typed = (T)(object)Math.Clamp(number, Min, Max);
+        return preview ? settings.SetPreview(For(account), typed) : settings.Set(For(account), typed);
+    }
 }
 
 /// <summary>A choice (one of a fixed list of ids) or a folder (any text) kept as text under its key.</summary>

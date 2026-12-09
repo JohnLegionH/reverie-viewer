@@ -82,7 +82,7 @@ public static class PreferenceCatalog
         P(Settings.ShowCrosshairs, PrefPage.MoveView, PrefApply.Live),
         P(Settings.MouseSmooth, PrefPage.MoveView, PrefApply.Live),
         P(Settings.CameraSmoothing, PrefPage.MoveView, PrefApply.Live, 0, 4),
-        P(Settings.CameraOffsetScale, PrefPage.MoveView, PrefApply.Live, 0.5, 3),   // panel_preferences_move.xml: the Distance slider, 0.5 to 3
+        P(Settings.CameraOffsetScale, PrefPage.MoveView, PrefApply.Live, Settings.CameraScaleSliderMin, Settings.CameraScaleSliderMax),   // panel_preferences_move.xml: the Distance slider, 0.5 to 3
         P(Settings.DisableCameraConstraints, PrefPage.MoveView, PrefApply.Live),
 
         // Privacy
