@@ -57,15 +57,6 @@ public partial class TestRender
                     if (prefs.FindChild("page_" + category, true, false) is not Control page || !page.IsVisibleInTree())
                         continue;   // the Interface page is its own scroll area; it has no page_ node
                     var found = PrefsPageProblems(page, category);
-                    // the Move & View page fits the default window whole at 100 %, with its Camera section (it has no scrollbar); at larger
-                    // interface sizes a page may scroll, and what the layout checks above hold is that nothing on it is cut off
-                    if (category == "moveview" && pct == 100 && factor == 1f)
-                    {
-                        if (ScrollOf(page) is not { } scroll)
-                            found.Add("the page has no scroll container to check");
-                        else if (scroll.GetVScrollBar() is { } bar && bar.Visible && bar.MaxValue - bar.Page > 0.5)
-                            found.Add($"the page scrolls (content {bar.MaxValue:F0} high in a view {bar.Page:F0} high)");
-                    }
                     table.Add($"at {pct} %, width {w:F0}, page {category}: {found.Count} problems");
                     problems.AddRange(found.Select(p => $"at {pct} %, width {w:F0}, page {category}: {p}"));
                 }
@@ -83,6 +74,7 @@ public partial class TestRender
             rig.Viewport.QueueFree();
             await Frames(2);
         }
+        await MoveViewFits(strings, tokens, problems);
         int expected = 3 * 2 * (PreferencesPanel.Categories.Length - 1);
         if (table.Count != expected)
             problems.Add($"{table.Count} pages were examined, expected {expected}");
@@ -91,6 +83,53 @@ public partial class TestRender
             _failures.Add("preferences layout: " + line);
         if (problems.Count > 12)
             _failures.Add($"preferences layout: {problems.Count - 12} more (preferences_layout in the result)");
+    }
+
+    /// <summary>
+    /// The Move &amp; View page fits the default window whole, with its Camera section: no scrollbar and nothing below the view. Checked
+    /// at the interface sizes 100, 150 and 200 %, each in a window that holds the same interface units (the picture size grows with the
+    /// scale). In a window of fewer units, as a small screen at a large size gives, the page scrolls by design. A page whose scroll
+    /// container cannot be found fails: the check never passes by finding nothing to look at.
+    /// </summary>
+    private async Task MoveViewFits(StringTable strings, ThemeTokens tokens, List<string> problems)
+    {
+        var measured = new List<string>();
+        foreach (int pct in new[] { 100, 150, 200 })
+        {
+            UiTheme.Apply(tokens, pct);
+            var rig = MakeRig(new Vector2I(UiWidth * pct / 100, UiHeight * pct / 100));
+            rig.Viewport.Size2DOverride = new Vector2I(UiWidth, UiHeight);
+            rig.Viewport.Size2DOverrideStretch = true;
+            var shell = new ShellRoot(new ShellController(strings, () => { })) { ScaleSink = _ => { }, FixedClockText = TestClockText };
+            rig.Viewport.AddChild(shell);
+            var settings = new SettingsService(null);
+            ThemeStore.Save(settings, "render", ThemeChoice.Default with { Preset = ThemePresets.Classic });
+            var prefs = PreferencesFeature.Install(shell, settings, () => 0, () => false);
+            shell.Shell.Floaters.Open(PreferencesFeature.FloaterId);
+            await Frames(8);
+            prefs.ShowCategory("moveview");
+            await Frames(3);
+            string at = $"at {pct} %, page moveview: ";
+            if (prefs.FindChild("page_moveview", true, false) is not Control page || !page.IsVisibleInTree())
+                problems.Add(at + "the page was not found");
+            else if (ScrollOf(page) is not { } scroll || scroll.GetVScrollBar() is not { } bar
+                     || scroll.GetChildren().OfType<Control>().FirstOrDefault() is not { } content)
+                problems.Add(at + "the page has no scroll container to check");
+            else
+            {
+                float need = content.GetCombinedMinimumSize().Y, view = scroll.Size.Y, bottom = scroll.GetGlobalRect().End.Y;
+                measured.Add($"at {pct} %: content {need:F0}, view {view:F0}, view bottom {bottom:F0}, scrollbar {(bar.Visible ? "shown" : "hidden")}");
+                if (bar.Visible && bar.MaxValue - bar.Page > 0.5)
+                    problems.Add(at + $"the page scrolls (content {bar.MaxValue:F0} high in a view {bar.Page:F0} high)");
+                if (need > view + 0.5f)
+                    problems.Add(at + $"the content is {need:F0} high in a view {view:F0} high");
+                if (bottom > UiHeight + 0.5f)
+                    problems.Add(at + $"the page's view ends at {bottom:F0}, below the window's {UiHeight}");
+            }
+            rig.Viewport.QueueFree();
+            await Frames(2);
+        }
+        _result["moveview_fits"] = measured;
     }
 
     private static ScrollContainer? ScrollOf(Control page)
