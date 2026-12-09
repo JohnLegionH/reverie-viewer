@@ -243,8 +243,11 @@ public sealed partial class PrefPageView : ScrollContainer
             row.AddChild(control);
             if (beside is not null)
             {
+                // the tick box in a shared row may carry a shorter text (the official Move panel's is "Invert"); its accessible name stays whole
                 string besideLabel = _strings.Get(beside.LabelKey);
                 var extra = MakeSwitch(beside, besideLabel);
+                if (_strings.Has(beside.LabelKey + ".beside"))
+                    extra.Text = _strings.Get(beside.LabelKey + ".beside");
                 row.AddChild(extra);
                 _controls[beside.Key] = extra;
             }

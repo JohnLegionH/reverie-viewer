@@ -1725,6 +1725,7 @@
   "prefs.s.arrow_keys_always_move": "Arrow keys move my avatar while I type in the chat bar",
   "prefs.s.mouse_sensitivity": "Mouse-look sensitivity",
   "prefs.s.invert_mouse": "Invert mouse-look",
+  "prefs.s.invert_mouse.beside": "Invert",
   "prefs.s.enable_mouselook": "Allow mouse-look",
   "prefs.s.show_crosshairs": "Crosshair in mouse-look",
   "prefs.s.mouse_smooth": "Smooth mouse-look movement",

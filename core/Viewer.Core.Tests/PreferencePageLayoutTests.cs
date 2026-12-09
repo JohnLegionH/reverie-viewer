@@ -78,6 +78,14 @@ public class PreferencePageLayoutTests
     }
 
     [Fact]
+    public void The_invert_tick_box_beside_the_sensitivity_says_Invert_as_the_official_panel_does_and_the_setting_keeps_its_full_label()
+    {
+        var strings = StringTable.English();
+        Assert.Equal("Invert", strings.Get("prefs.s.invert_mouse.beside"));
+        Assert.Equal("Invert mouse-look", strings.Get(PreferenceCatalog.Find(Settings.InvertMouse.Key)!.LabelKey));
+    }
+
+    [Fact]
     public void A_tick_box_drawn_in_another_settings_row_is_a_switch_and_both_are_settings_of_the_same_section()
     {
         foreach (var page in LaidOutPages)
