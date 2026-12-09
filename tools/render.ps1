@@ -2872,7 +2872,7 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
     } else { Add-Case "avatars_live_negative_vulkan" "FAIL" "no local golden $golden" 0 }
     # avatars_camera_offsets: the live case with the official camera settings given (camera offset, focus offset, offset scale).
     # default: the official defaults (-3, 0, 0.75; 1, 0, 1; 1) against the live case's own golden, so the picture must be the one without them;
-    # john: a camera offset of -3, 0, 1.35 and a focus offset of 1, 0, 1.3 against its own golden (PROPOSED until approved);
+    # custom: a camera offset of -3, 0, 1.35 and a focus offset of 1, 0, 1.3 against its own golden (PROPOSED until approved);
     # negative: those same values against the default golden, the diff MUST fail.
     foreach ($be in $Backends) {
         $golden = Join-Path $localGoldens "golden-avatars-live-$be.png"
@@ -2881,16 +2881,16 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
             $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be -and $r.Json.avatars_live.camera.offset_scale -eq 1
             Add-Case "avatars_camera_offsets_default_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) default offsets against the live golden: $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
         } else { Add-Case "avatars_camera_offsets_default_$be" "FAIL" "no local golden $golden" 0 }
-        $johnGolden = Join-Path $localGoldens "golden-avatars-camera-offsets-$be.png"
-        if (-not (Test-Path -LiteralPath $johnGolden)) {
+        $customGolden = Join-Path $localGoldens "golden-avatars-camera-offsets-$be.png"
+        if (-not (Test-Path -LiteralPath $customGolden)) {
             $r = Invoke-AvatarRender $be "proposal-avatars-camera-offsets-$be" "--tr-avatars=live `"--tr-camoffset=-3,0,1.35;1,0,1.3;1`""
             if ($Propose -and $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be) {
                 New-Item -ItemType Directory -Force -Path $localGoldens | Out-Null
-                Copy-Item -LiteralPath (Join-Path $out "proposal-avatars-camera-offsets-$be.png") -Destination (Get-ProposalTarget $johnGolden)
-                Add-Case "avatars_camera_offsets_$be" "FAIL" "no local golden: PROPOSED $(Get-ProposalTarget $johnGolden)" $r.Seconds
-            } else { Add-Case "avatars_camera_offsets_$be" "FAIL" "no local golden $johnGolden (render exit $($r.Exit): $($r.Json.failures -join ' | '))" $r.Seconds }
+                Copy-Item -LiteralPath (Join-Path $out "proposal-avatars-camera-offsets-$be.png") -Destination (Get-ProposalTarget $customGolden)
+                Add-Case "avatars_camera_offsets_$be" "FAIL" "no local golden: PROPOSED $(Get-ProposalTarget $customGolden)" $r.Seconds
+            } else { Add-Case "avatars_camera_offsets_$be" "FAIL" "no local golden $customGolden (render exit $($r.Exit): $($r.Json.failures -join ' | '))" $r.Seconds }
         } else {
-            $r = Invoke-AvatarRender $be "avatars-camera-offsets-$be" "--tr-avatars=live `"--tr-camoffset=-3,0,1.35;1,0,1.3;1`" `"--tr-golden=$johnGolden`""
+            $r = Invoke-AvatarRender $be "avatars-camera-offsets-$be" "--tr-avatars=live `"--tr-camoffset=-3,0,1.35;1,0,1.3;1`" `"--tr-golden=$customGolden`""
             $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
             Add-Case "avatars_camera_offsets_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) camera -3, 0, 1.35 and focus 1, 0, 1.3: $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
         }
