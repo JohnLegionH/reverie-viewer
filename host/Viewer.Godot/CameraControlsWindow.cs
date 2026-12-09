@@ -102,9 +102,9 @@ public sealed partial class CameraControlsWindow : VBoxContainer
         Fill();
     }
 
-    /// <summary>The view a new session starts with: the three official settings when any is kept in the file (the official viewer's own
-    /// state), else the view picked last.</summary>
-    public CameraPreset StartView => CameraViewSettings.AnyStored(_settings) ? CameraViewSettings.Read(_settings) : Picked;
+    /// <summary>The view a new session starts with: the official settings kept in the file (the official viewer's own state), else the view
+    /// picked last.</summary>
+    public CameraPreset StartView => CameraViewSettings.StartView(_settings, Picked);
 
     /// <summary>The view picked last (the rear view until another is picked, and when the picked one is gone).</summary>
     public CameraPreset Picked

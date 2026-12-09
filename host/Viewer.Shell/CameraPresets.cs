@@ -94,8 +94,19 @@ public static class CameraViewSettings
         Settings.FocusOffsetX, Settings.FocusOffsetY, Settings.FocusOffsetZ, Settings.CameraOffsetScale,
     ];
 
-    /// <summary>Whether any of the three is kept in the file (when none is, the picked preset's values are in force, as before them).</summary>
+    /// <summary>Whether any of the three is kept in the file.</summary>
     public static bool AnyStored(SettingsService s) => Keys.Any(k => s.Contains(k.Key));
+
+    /// <summary>The view a new session starts with: the kept offsets when either offset is in the file, else the picked view's own; the scale is the
+    /// kept one when there is one, else the picked view's. Before these settings existed only the picked view's name was kept, and the view
+    /// of such a file stays whatever is set since (the Preferences distance alone does not turn it into the rear view).</summary>
+    public static CameraPreset StartView(SettingsService s, CameraPreset picked)
+    {
+        var kept = Read(s);
+        bool offsets = Keys.Take(6).Any(k => s.Contains(k.Key));
+        float scale = s.Contains(Settings.CameraOffsetScale.Key) ? kept.Scale : picked.Scale;
+        return offsets ? kept : picked with { Scale = scale };
+    }
 
     public static bool IsKey(string key) => Keys.Any(k => k.Key == key);
 

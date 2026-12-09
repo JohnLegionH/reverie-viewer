@@ -87,4 +87,31 @@ public class CameraOffsetPresetsTests
         Assert.True(CameraViewSettings.IsKey(Settings.FocusOffsetZ.Key));
         Assert.False(CameraViewSettings.IsKey(Settings.CameraSmoothing.Key));
     }
+
+    [Fact]
+    public void A_session_with_nothing_kept_starts_with_the_picked_view_as_before()
+    {
+        var s = new SettingsService(new MemoryStore());
+        var start = CameraViewSettings.StartView(s, CameraPresets.Front);
+        Assert.Equal((CameraPresets.Front.Offset, CameraPresets.Front.Focus, 1f), (start.Offset, start.Focus, start.Scale));
+    }
+
+    [Fact]
+    public void A_scale_set_alone_keeps_the_picked_views_offsets()
+    {
+        // the view was picked before the settings existed (its name only is kept), then only the distance was moved
+        var s = new SettingsService(new MemoryStore());
+        s.Store(Settings.CameraOffsetScale, 2.0);
+        var start = CameraViewSettings.StartView(s, CameraPresets.Front);
+        Assert.Equal((CameraPresets.Front.Offset, CameraPresets.Front.Focus, 2f), (start.Offset, start.Focus, start.Scale));
+    }
+
+    [Fact]
+    public void Kept_offsets_win_over_the_picked_view()
+    {
+        var s = new SettingsService(new MemoryStore());
+        CameraViewSettings.Write(s, new CameraPreset("", new Vector3(-3f, 0f, 1.35f), new Vector3(1f, 0f, 1.3f), 1.5f));
+        var start = CameraViewSettings.StartView(s, CameraPresets.Front);
+        Assert.Equal((new Vector3(-3f, 0f, 1.35f), new Vector3(1f, 0f, 1.3f), 1.5f), (start.Offset, start.Focus, start.Scale));
+    }
 }
