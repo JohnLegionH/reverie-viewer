@@ -59,8 +59,13 @@ public partial class TestRender
                     var found = PrefsPageProblems(page, category);
                     // the Move & View page fits the default window whole at 100 %, with its Camera section (it has no scrollbar); at larger
                     // interface sizes a page may scroll, and what the layout checks above hold is that nothing on it is cut off
-                    if (category == "moveview" && pct == 100 && factor == 1f && ScrollOf(page) is { } scroll && scroll.GetVScrollBar() is { } bar && bar.Visible && bar.MaxValue - bar.Page > 0.5)
-                        found.Add($"the page scrolls (content {bar.MaxValue:F0} high in a view {bar.Page:F0} high)");
+                    if (category == "moveview" && pct == 100 && factor == 1f)
+                    {
+                        if (ScrollOf(page) is not { } scroll)
+                            found.Add("the page has no scroll container to check");
+                        else if (scroll.GetVScrollBar() is { } bar && bar.Visible && bar.MaxValue - bar.Page > 0.5)
+                            found.Add($"the page scrolls (content {bar.MaxValue:F0} high in a view {bar.Page:F0} high)");
+                    }
                     table.Add($"at {pct} %, width {w:F0}, page {category}: {found.Count} problems");
                     problems.AddRange(found.Select(p => $"at {pct} %, width {w:F0}, page {category}: {p}"));
                 }
@@ -90,7 +95,7 @@ public partial class TestRender
 
     private static ScrollContainer? ScrollOf(Control page)
     {
-        for (var node = page.GetParent(); node is not null; node = node.GetParent())
+        for (Node? node = page; node is not null; node = node.GetParent())   // the page node is itself the scroll container
             if (node is ScrollContainer scroll)
                 return scroll;
         return null;

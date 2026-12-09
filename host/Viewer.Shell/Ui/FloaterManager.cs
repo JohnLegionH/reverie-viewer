@@ -145,6 +145,7 @@ public sealed class FloaterManager
                 break;   // clear of the anchor: the first such side wins
         }
         Move(id, best!.Value.X, best.Value.Y);
+        _besidePlaced[id] = RectOf(id)!.Value;   // chosen here, not by the person: not kept as the window's place unless it is moved
         return true;
     }
 
@@ -154,6 +155,7 @@ public sealed class FloaterManager
         return w > 0 && h > 0 ? w * h : 0;
     }
 
+    private readonly Dictionary<string, UiRect> _besidePlaced = new();
     private readonly IFloaterPlaces _places;
     private readonly Dictionary<string, FloaterSpec> _specs = new();
     private readonly List<FloaterSpec> _specOrder = new();
@@ -272,7 +274,10 @@ public sealed class FloaterManager
             return false;
         if (!force && _closeGuards.TryGetValue(id, out var mayClose) && !mayClose())
             return false;
-        _places.Set(id, KeptRect(id, _open[at].Rect));
+        var kept = KeptRect(id, _open[at].Rect);
+        // a place that <see cref="OpenBeside"/> chose and the person did not change is not remembered: the next opening is beside the anchor again
+        if (!_besidePlaced.Remove(id, out var chosen) || chosen != kept)
+            _places.Set(id, kept);
         _places.Flush();
         _wanted.Remove(id);
         _minimized.Remove(id);

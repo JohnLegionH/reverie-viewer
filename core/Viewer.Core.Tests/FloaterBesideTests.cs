@@ -97,6 +97,21 @@ public class FloaterBesideTests
     }
 
     [Fact]
+    public void A_place_the_code_chose_is_not_remembered_so_the_next_opening_is_beside_the_anchor_wherever_it_is_then()
+    {
+        var (m, places) = Make();
+        m.Open(Anchor);
+        m.OpenBeside(Child, Anchor);
+        m.Close(Child);
+        Assert.Null(places.Get(Child));
+        m.Move(Anchor, 100, 150);
+        m.OpenBeside(Child, Anchor);
+        var anchor = m.RectOf(Anchor)!.Value;
+        Assert.Equal(anchor.X + anchor.W + FloaterManager.BesideGap, m.RectOf(Child)!.Value.X);
+        Assert.Equal(anchor.Y, m.RectOf(Child)!.Value.Y);
+    }
+
+    [Fact]
     public void Dragging_it_after_it_opened_is_kept_for_the_next_time()
     {
         var (m, places) = Make();
