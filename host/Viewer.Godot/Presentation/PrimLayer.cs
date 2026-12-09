@@ -1115,10 +1115,18 @@ public sealed partial class PrimLayer
             bool wanted = false;
             if (_lodWaiting.Remove(ready, out var waiters))
                 foreach (var (w, at) in waiters)
-                    if (_world.Object(new ObjectId(_world.Epoch, w)) is { Shape: { } sh } && sh.SculptId == ready.Asset && WantedLod(ready.Asset, _meshObjects.TryGetValue(w, out var mo) ? mo.Origin : at.Origin, at.Radius, w, at.Wearer) == ready.Lod)
+                    if (_world.Object(new ObjectId(_world.Epoch, w)) is { Shape: { } sh } && sh.SculptId == ready.Asset)
                     {
-                        _dirty.Add(w);
-                        wanted = true;
+                        if (WantedLod(ready.Asset, _meshObjects.TryGetValue(w, out var mo) ? mo.Origin : at.Origin, at.Radius, w, at.Wearer) == ready.Lod)
+                        {
+                            _dirty.Add(w);
+                            wanted = true;
+                        }
+                        // The level it wants changed while its data was prepared. An object that draws something is found again by
+                        // UpdateLods, but one with no instance (a first build) is in no list: present it again so it asks for the
+                        // level it wants now, as the official viewer rebuilds an object whose level changed (llvovolume.cpp updateLOD
+                        // marks it for rebuild; llmeshrepository.cpp notifyMeshLoaded answers every waiter, whatever level it wants).
+                        else if (!_instances.ContainsKey(w)) _dirty.Add(w);
                     }
             if (wanted) _handoverPending.Add(ready);
             else _preparer.Drop(ready);

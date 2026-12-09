@@ -3621,6 +3621,7 @@ public partial class TestRender : Node
         if (sculptTypes.Count < 4) mismatches.Add($"only {sculptTypes.Count} sculpt types ({string.Join(",", sculptTypes)})");
         _failures.AddRange(mismatches);
         var lifecycle = await MeshPrepLifecycle(loaded);
+        var staleLevel = await MeshStaleLodArrival(loaded);
         loaded.Dispose();
         _result["mode"] = "meshprep";
         _result["meshprep"] = new
@@ -3628,7 +3629,7 @@ public partial class TestRender : Node
             zoo_lods = zooLods, prim_shapes = primShapes, sculpt_types = sculptTypes.OrderBy(x => x).ToArray(),
             by_kind = rows.GroupBy(r => r.Kind).ToDictionary(k => k.Key, k => new { cases = k.Count(), surfaces = k.Sum(r => r.Surfaces), identical = k.Sum(r => r.Identical) }),
             cases = rows.Select(r => new { name = r.Name, kind = r.Kind, surfaces = r.Surfaces, vertices = r.Vertices, identical_surfaces = r.Identical }).ToArray(),
-            layout, layouts, mismatches = mismatches.Count, main_thread_control = _meshMainThread, altered = _prepAlter, lifecycle,
+            layout, layouts, mismatches = mismatches.Count, main_thread_control = _meshMainThread, altered = _prepAlter, lifecycle, stale_level = staleLevel,
         };
         return _failures.Count == 0 ? 0 : 1;
 
@@ -4377,6 +4378,52 @@ public partial class TestRender : Node
         presenter.Dispose();
         view.Clear();
         return new { mesh_objects = meshObjects, steps, dropped = prep.Dropped, discarded = p1.Discarded + prep.Discarded, failed = p1.Failed + prep.Failed, peak_held_bytes = prep.PeakHeldBytes };
+    }
+
+    /// <summary>
+    /// A mesh object with no instance asks for the level of detail its camera wants, and the camera moves on while that
+    /// level's data is being prepared (the preparation is held on a gate), so the data arrives for a level the object no
+    /// longer wants. The official viewer answers every object waiting for a mesh when its data arrives, and an object
+    /// whose level changed is rebuilt at the new one (llmeshrepository.cpp notifyMeshLoaded; llvovolume.cpp updateLOD);
+    /// here every mesh object must end up drawn at the level the far camera wants, with nothing left waiting.
+    /// </summary>
+    private async Task<object> MeshStaleLodArrival(Loaded loaded)
+    {
+        var rig = MakeRig();
+        var view = MakeView("server", rig);
+        int meshObjects = loaded.World.Snapshot().Objects.Values.Count(o => o.Shape?.SculptType == PrimShape.SculptTypeMesh && o.AttachmentPoint is null);
+        TaskCompletionSource? hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Gate(CancellationToken t) => hold is { } h ? h.Task.WaitAsync(t) : Task.CompletedTask;
+        var prims = new PrimLayer(rig.Scenario, loaded.World, loaded.Meshes, null, _budget) { SimulatedFps = 60, MeshPrepareOnMainThread = _meshMainThread };
+        var prep = prims.MeshPreparer!;
+        prep.Gate = Gate;
+        // near, first builds: every mesh object has no instance and waits for its near level, whose preparation is held
+        Stage.MeshCamera(rig.Camera, "near");
+        prims.Camera = rig.Camera.GlobalPosition;
+        var until = DateTime.UtcNow.AddSeconds(10);
+        do { prims.MarkAll(); while (prims.Step()) { } await Task.Delay(5); } while ((loaded.Meshes!.Pending > 0 || prims.MeshesWaiting == 0 || prep.InFlight == 0) && DateTime.UtcNow < until);
+        int waitingNear = prims.MeshesWaiting, inFlightNear = prep.InFlight;
+        // the camera goes far while they are held; the objects have no instance, so nothing but their arrival can bring them back
+        Stage.MeshCamera(rig.Camera, "far");
+        prims.Camera = rig.Camera.GlobalPosition;
+        prims.UpdateLods();
+        while (prims.Step()) { }
+        hold.SetResult();
+        hold = null;
+        until = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < until)
+        {
+            prims.UpdateLods();
+            while (prims.Step()) { }
+            if (prims.MeshObjects == meshObjects && prims.MeshesWaiting == 0 && prep.InFlight == 0 && prep.Running == 0) break;
+            await Task.Delay(5);
+        }
+        var result = new { mesh_objects = meshObjects, waiting_near = waitingNear, in_flight_near = inFlightNear, drawn = prims.MeshObjects, waiting = prims.MeshesWaiting, in_flight = prep.InFlight, held = prep.Held, dropped = prep.Dropped };
+        if (waitingNear == 0 || inFlightNear == 0) _failures.Add($"stale level: nothing was waiting for its near level ({waitingNear} waiting, {inFlightNear} in flight)");
+        if (prims.MeshObjects != meshObjects) _failures.Add($"stale level: {prims.MeshObjects} of {meshObjects} mesh objects drawn after their data arrived for a level the far camera did not want ({prims.MeshesWaiting} waiting, {prep.InFlight} in flight)");
+        prims.Clear();
+        view.Clear();
+        return result;
     }
 
     /// <summary>A face whose every other normal is zero (a degenerate normal in a decoded mesh).</summary>
