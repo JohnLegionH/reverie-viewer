@@ -63,6 +63,34 @@ public class CameraOffsetPresetsTests
     }
 
     [Fact]
+    public void A_preference_row_with_its_own_range_clamps_a_preview_too_and_the_other_real_rows_keep_their_ranges()
+    {
+        var s = new SettingsService(new MemoryStore());
+        var scale = PreferenceCatalog.All.Single(d => d.Key == Settings.CameraOffsetScale.Key);
+        Assert.True(scale.Write(s, null, 9.0, preview: true));
+        Assert.Equal(3.0, scale.Read(s, null));
+        foreach (var (key, max) in new[] { ("mouse_sensitivity", 15.0), ("camera_smoothing", 4.0) })
+        {
+            var def = PreferenceCatalog.All.Single(d => d.Key == key);
+            Assert.Equal(max, def.Max);
+            Assert.True(def.Write(s, null, max + 100, preview: false));
+            Assert.Equal(max, def.Read(s, null));
+        }
+    }
+
+    [Fact]
+    public void A_saved_view_with_a_negative_scale_keeps_it_through_the_settings()
+    {
+        var s = new SettingsService(new MemoryStore());
+        var view = new CameraPreset("behind", new Vector3(-3f, 0f, 0.75f), new Vector3(1f, 0f, 1f), -2f);
+        CameraViewSettings.Write(s, view);
+        Assert.Equal(-2f, CameraViewSettings.Read(s).Scale);
+        var list = CameraPresets.FromText(null);
+        Assert.True(list.Save("behind", view.Offset, view.Focus, -2f));
+        Assert.Equal(-2f, CameraPresets.FromText(list.ToText()).Find("behind")!.Scale);
+    }
+
+    [Fact]
     public void The_preferences_distance_slider_keeps_to_0_5_to_3_through_the_catalogue()
     {
         // panel_preferences_move.xml: camera_offset_scale, min_val 0.5, max_val 3
@@ -78,7 +106,6 @@ public class CameraOffsetPresetsTests
         Assert.True(s.Store(Settings.CameraOffsetScale, -2.0));
         Assert.Equal(-2.0, s.Get(Settings.CameraOffsetScale));
     }
-
 
     [Fact]
     public void A_saved_view_keeps_its_scale_through_writing_and_reading()
