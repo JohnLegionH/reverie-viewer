@@ -143,7 +143,7 @@
 ^host/Viewer\.Godot/GesturesWindow\.cs$	ui,smoke
 ^host/Viewer\.Godot/(LinkStrip|Main\.Window|MouseLookSetting)\.cs$|^host/Viewer\.Shell/WindowMenu\.cs$	ui
 # Interface: the Snapshot window and taking its pictures.
-^host/Viewer\.Godot/(CameraControlsWindow|Main\.CameraControls)\.cs$|^host/Viewer\.Shell/CameraPresets\.cs$	ui
+^host/Viewer\.Godot/(CameraControlsWindow|CameraPositionWindow|Main\.CameraControls)\.cs$|^host/Viewer\.Shell/CameraPresets\.cs$	ui
 ^host/Viewer\.Godot/(HoverHeightWindow|Main\.HoverHeight|TestRender\.UiHover)\.cs$	ui,avatars,smoke
 ^host/Viewer\.Godot/(NearbyTab|Main\.Nearby)\.cs$	ui,smoke
 ^host/Viewer\.Godot/(SnapshotWindow|Main\.Snapshot)\.cs$|^host/Viewer\.Shell/Ui/Snapshots/	ui,smoke
