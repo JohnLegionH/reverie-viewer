@@ -125,11 +125,15 @@ public partial class TestRender
 
     // ---------------- the loop ----------------
 
-    private static string? ReadyOrder(string folder)
+    private static string? ReadyOrder(string folder, HashSet<string> stuck)
     {
-        // oldest request first; a request still being written has another name until it is whole
-        return Directory.EnumerateFiles(folder, "*.request").OrderBy(File.GetLastWriteTimeUtc).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
+        // oldest request first; a request still being written has another name until it is whole;
+        // a request the worker failed but could not move aside is not offered again (the same file, the same write time)
+        return Directory.EnumerateFiles(folder, "*.request").Where(f => !stuck.Contains(StuckKey(f)))
+            .OrderBy(File.GetLastWriteTimeUtc).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
     }
+
+    private static string StuckKey(string request) => request + "|" + File.GetLastWriteTimeUtc(request).Ticks.ToString(CultureInfo.InvariantCulture);
 
     private async Task ServeLoop(string folder, string[] launchArgs)
     {
@@ -141,13 +145,26 @@ public partial class TestRender
             Console.Error.WriteLine($"TEST-RENDER serve: waiting for cases in {folder}");
             File.WriteAllText(Path.Combine(folder, "ready"), System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
             int served = 0;
+            int failedCases = 0;
+            var stuck = new HashSet<string>(StringComparer.Ordinal);
             while (true)
             {
-                string? request = ReadyOrder(folder);
+                string? request = ReadyOrder(folder, stuck);
                 if (request is null) { await ToSignal(GetTree().CreateTimer(0.02), SceneTreeTimer.SignalName.Timeout); continue; }
                 if (Path.GetFileName(request) == "quit.request") break;
-                string[] lines = File.ReadAllLines(request);
-                File.Move(request, request + ".taken", true);
+                // Another process can have the request open for a moment (a scanner, an indexer): a sharing error is retried with a short
+                // backoff (about two seconds in all). If the file stays locked only this case fails, with a harness-error result, and the
+                // worker goes on; any other exception still ends the worker (the catch below).
+                var take = await ServeRequestTaker.TakeAsync(request, async ms => await ToSignal(GetTree().CreateTimer(ms / 1000.0), SceneTreeTimer.SignalName.Timeout));
+                if (!take.Taken)
+                {
+                    Console.Error.WriteLine($"TEST-RENDER serve: take failed for {Path.GetFileName(request)} at step {take.FailedStep.ToString().ToLowerInvariant()} after {take.Attempts} attempts: " +
+                        take.Error!.GetType().Name + ": " + take.Error.Message + " (this case fails as a harness error; the worker keeps serving)");
+                    if (!ServeRequestTaker.FailCase(folder, request, take)) stuck.Add(StuckKey(request));
+                    failedCases++;
+                    continue;
+                }
+                string[] lines = take.Lines!;
                 double timeout = lines.Length > 0 && lines[0].StartsWith("timeout=", StringComparison.Ordinal)
                     ? double.Parse(lines[0]["timeout=".Length..], CultureInfo.InvariantCulture) : 240;
                 string[] caseArgs = lines.Skip(1).Where(l => l.Length > 0).ToArray();
@@ -169,7 +186,7 @@ public partial class TestRender
                 File.WriteAllText(done + ".tmp", caseExit.ToString(CultureInfo.InvariantCulture));
                 File.Move(done + ".tmp", done, overwrite: true);
             }
-            Console.Error.WriteLine($"TEST-RENDER serve: {served} cases run, leaving");
+            Console.Error.WriteLine($"TEST-RENDER serve: {served} cases run, {failedCases} failed as harness errors, leaving");
         }
         catch (Exception e)
         {

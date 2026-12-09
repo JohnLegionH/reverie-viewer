@@ -28,6 +28,8 @@
     <Compile Include="..\..\host\Viewer.Godot\TestWindow.cs" Link="TestWindow.cs" />
     <!-- The case selector; tools\select-checks.ps1 compiles the same file. -->
     <Compile Include="..\..\tools\CheckSelector.cs" Link="CheckSelector.cs" />
+    <!-- The render harness's batch worker takes a request file through this class; its retry on a sharing error is checked here. -->
+    <Compile Include="..\..\host\Viewer.Godot\ServeRequestTaker.cs" Link="ServeRequestTaker.cs" />
   </ItemGroup>
 
   <ItemGroup>

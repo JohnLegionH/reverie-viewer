@@ -341,6 +341,11 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 $cases = New-Object System.Collections.Generic.List[object]
 function Add-Case([string]$name, [string]$status, [string]$detail, [double]$seconds) {
+    if ($script:HarnessError -and $status -ne "PASS" -and $status -ne "SKIP") {   # the serving process could not take the request (twice): the harness failed, not the viewer
+        $status = "NO RESULT"
+        $detail = "HARNESS ERROR, not a viewer failure: $script:HarnessError"
+    }
+    $script:HarnessError = $null
     if ($script:SkipPending) {   # the render this case reads was left out (-SkipTiming / -OnlyTiming): a real skip with its reason, never a pass or a fail
         $status = "SKIP"
         $detail = if ($PlanOnly) { "planned only: nothing was rendered (-PlanOnly)" } elseif ($OnlyCases) { "left out by -OnlyCases" } elseif ($OnlyTiming) { "not a timing case: left out by -OnlyTiming" } else { "timing case: left out by -SkipTiming (run it alone with -OnlyTiming)" }
@@ -439,7 +444,11 @@ function Invoke-CaseProcess([string]$driver, [string]$tag, [string]$extra, [int]
         $d = Test-CaseServable $driver $tag $extra $script:Measuring $noDump
         if ($d.Serve) {
             $r = Invoke-ServedCase $driver $tag $extra $timeout $out { param($drv, $dir) Start-ServeProcess $drv $dir }
-            if ($r) { $script:Counts.Served++; return $r }
+            if ($r) {
+                $script:Counts.Served++
+                if ($r.HarnessError) { $script:HarnessError = "${tag}: $($r.HarnessDetail)" }   # Add-Case reports it as the harness's fault
+                return $r
+            }
         }
     }
     # A case that has a process of its own runs alone: the batch processes are ended first (they start again when a later case needs one).

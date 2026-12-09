@@ -42,6 +42,17 @@ if ($ArgLine -match '--tr-serve="?([^"\s]+)') {
         $lines = Get-Content -LiteralPath $req.FullName
         Move-Item -LiteralPath $req.FullName -Destination ($req.FullName + ".taken") -Force
         $tag = (($lines | Where-Object { $_ -like "--tr-tag=*" }) -replace '^--tr-tag=', '')
+        if ($env:FAKE_HARNESS_ERROR_TAG -and $tag -eq $env:FAKE_HARNESS_ERROR_TAG) {
+            # the worker could not take the request (a sharing error that did not go away): it fails this case alone and goes on serving
+            $counter = Join-Path $dir "harness-errors.txt"
+            $n = if (Test-Path -LiteralPath $counter) { [int](Get-Content -LiteralPath $counter) } else { 0 }
+            if ($n -lt [int]$env:FAKE_HARNESS_ERROR_TIMES) {
+                Set-Content -LiteralPath $counter -Value ($n + 1)
+                [System.IO.File]::WriteAllText((Join-Path $dir "$tag.harness-error"), "step=read`nattempts=8`nexception=IOException: in use by another process`n")
+                [System.IO.File]::WriteAllText((Join-Path $dir "$tag.done"), "97")
+                continue
+            }
+        }
         if ($env:FAKE_CRASH_TAG -and $tag -eq $env:FAKE_CRASH_TAG) { exit 9 }   # the process ends in the middle of the case
         Add-Content -LiteralPath (Join-Path $dir "cases.txt") -Value ("$tag " + ($lines -join ' | '))
         Write-Case $out $tag
@@ -97,6 +108,8 @@ exit 0
             ["FAKE_LAUNCHES"] = launches,
             ["FAKE_CRASH_TAG"] = null,
             ["FAKE_SLOW_DONE"] = null,
+            ["FAKE_HARNESS_ERROR_TAG"] = null,
+            ["FAKE_HARNESS_ERROR_TIMES"] = null,
         };
         if (extraEnv is not null) foreach (var (k, v) in extraEnv) env[k] = v;
         int code; string output;
@@ -191,6 +204,31 @@ exit 0
         Assert.False(by.ContainsKey("proposal-avatars-edit-height-vulkan"), "the case that ended its process left a sidecar");
         Assert.True(by.ContainsKey("avatars-edit-height-negative-vulkan"), "the case after the crash did not run");   // served by the process the launcher started for it
         Assert.Matches(@"FAIL\s+Render\.avatars_edit_look_vulkan", r.Output);   // the case that ended its process is reported as failed
+    }
+
+    [Fact]
+    public void A_case_whose_request_the_worker_could_not_take_is_run_once_more_and_then_passes()
+    {
+        var r = Run(new() { ["FAKE_HARNESS_ERROR_TAG"] = "proposal-avatars-edit-height-vulkan", ["FAKE_HARNESS_ERROR_TIMES"] = "1" }, "-EditLookOnly", "-Backends", "vulkan");
+        Assert.Contains("running it once more", r.Output);
+        Assert.DoesNotContain("HARNESS ERROR", r.Output);   // the second try worked, so nothing is reported
+        var by = ServedBy(r.OutDir);
+        Assert.True(by.ContainsKey("proposal-avatars-edit-height-vulkan"), "the rerun left no result");
+        Assert.Single(r.Launches.Where(IsServe));   // the worker kept serving: no new process
+    }
+
+    [Fact]
+    public void A_harness_error_that_happens_twice_is_reported_as_the_harness_and_not_as_a_viewer_failure_and_the_next_case_still_runs()
+    {
+        var r = Run(new() { ["FAKE_HARNESS_ERROR_TAG"] = "proposal-avatars-edit-height-vulkan", ["FAKE_HARNESS_ERROR_TIMES"] = "5" }, "-EditLookOnly", "-Backends", "vulkan");
+        Assert.Matches(@"NO RESULT\s+Render\.avatars_edit_look_vulkan.*HARNESS ERROR, not a viewer failure", r.Output);
+        Assert.DoesNotMatch(@"FAIL\s+Render\.avatars_edit_look_vulkan", r.Output);
+        Assert.Contains("IOException: in use by another process", r.Output);   // the step and the exception are in the report
+        Assert.NotEqual(0, r.ExitCode);   // a case that did not run never reads as a pass
+        var by = ServedBy(r.OutDir);
+        Assert.True(by.ContainsKey("avatars-edit-height-negative-vulkan"), "the case after the harness error did not run");
+        Assert.Single(r.Launches.Where(IsServe));   // one worker served throughout
+        Assert.Contains(Directory.GetFiles(r.OutDir, "proposal-avatars-edit-height-vulkan.log"), f => File.ReadAllText(f).Contains("HARNESS ERROR"));
     }
 
     [Theory]
