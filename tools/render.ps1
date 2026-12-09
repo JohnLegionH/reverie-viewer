@@ -2692,7 +2692,7 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
     Add-Case "avatars" "FAIL" "NV_CHARACTER_DIR names a folder that does not exist: $env:NV_CHARACTER_DIR" 0
 } elseif ($avatarSkip) {
     foreach ($c in @("avatarprep_vulkan", "avatarprep_d3d12", "avatarprep_negative_vulkan", "avatars_vulkan", "avatars_d3d12", "avatars_baked_vulkan", "avatars_baked_d3d12", "avatars_negative_vulkan",
-        "avatars_live_vulkan", "avatars_live_d3d12", "avatars_live_negative_vulkan", "avatars_attach_vulkan", "avatars_attach_d3d12", "avatars_attach_negative_vulkan", "avatars_rigged_vulkan", "avatars_rigged_d3d12", "avatars_rigged_negative_vulkan", "avatars_rigged_textures_vulkan", "avatars_bake_look_vulkan", "avatars_bake_look_negative_vulkan", "avatars_shape_look_vulkan", "avatars_shape_look_negative_vulkan", "avatars_morph_look_vulkan", "avatars_morph_look_negative_vulkan", "avatars_face_mask_vulkan", "avatars_face_mask_d3d12", "avatars_face_mask_negative_vulkan", "avatars_face_mask_negative_d3d12", "avatars_rigged_stress_vulkan", "avatars_rigged_stress_d3d12", "avatars_rigged_stall_vulkan", "avatars_rigged_stall_d3d12", "avatars_rigged_crossing_vulkan", "avatars_rigged_crossing_d3d12", "avatars_rigged_blend_vulkan", "avatars_rigged_blend_d3d12", "avatars_rigged_blend_negative_vulkan", "crowd_smoke_vulkan", "crowd_smoke_negative_vulkan", "pipeline_gate_crowd_vulkan", "pipeline_gate_crowd_d3d12", "crowd_distinct_100_vulkan", "crowd_real_25_vulkan", "crowd_real_negative_vulkan", "crowd_real_held_twice_negative_vulkan", "crowd_real_keep_pixels_negative_vulkan", "crowd_real_same_seed_vulkan", "arrival_25_vulkan", "arrival_50_vulkan", "arrival_100_vulkan", "lifecycle_avatars_vulkan", "lifecycle_avatars_negative_vulkan", "lifecycle_avatars_slowdetach_vulkan")) { Add-Case $c "SKIP" $avatarSkip 0 }
+        "avatars_live_vulkan", "avatars_live_d3d12", "avatars_live_negative_vulkan", "avatars_camera_offsets_default_vulkan", "avatars_camera_offsets_default_d3d12", "avatars_camera_offsets_vulkan", "avatars_camera_offsets_d3d12", "avatars_camera_offsets_negative_vulkan", "avatars_attach_vulkan", "avatars_attach_d3d12", "avatars_attach_negative_vulkan", "avatars_rigged_vulkan", "avatars_rigged_d3d12", "avatars_rigged_negative_vulkan", "avatars_rigged_textures_vulkan", "avatars_bake_look_vulkan", "avatars_bake_look_negative_vulkan", "avatars_shape_look_vulkan", "avatars_shape_look_negative_vulkan", "avatars_morph_look_vulkan", "avatars_morph_look_negative_vulkan", "avatars_face_mask_vulkan", "avatars_face_mask_d3d12", "avatars_face_mask_negative_vulkan", "avatars_face_mask_negative_d3d12", "avatars_rigged_stress_vulkan", "avatars_rigged_stress_d3d12", "avatars_rigged_stall_vulkan", "avatars_rigged_stall_d3d12", "avatars_rigged_crossing_vulkan", "avatars_rigged_crossing_d3d12", "avatars_rigged_blend_vulkan", "avatars_rigged_blend_d3d12", "avatars_rigged_blend_negative_vulkan", "crowd_smoke_vulkan", "crowd_smoke_negative_vulkan", "pipeline_gate_crowd_vulkan", "pipeline_gate_crowd_d3d12", "crowd_distinct_100_vulkan", "crowd_real_25_vulkan", "crowd_real_negative_vulkan", "crowd_real_held_twice_negative_vulkan", "crowd_real_keep_pixels_negative_vulkan", "crowd_real_same_seed_vulkan", "arrival_25_vulkan", "arrival_50_vulkan", "arrival_100_vulkan", "lifecycle_avatars_vulkan", "lifecycle_avatars_negative_vulkan", "lifecycle_avatars_slowdetach_vulkan")) { Add-Case $c "SKIP" $avatarSkip 0 }
 } else {
     foreach ($be in $Backends) {
         $r = Invoke-AvatarRender $be "avatarprep-$be" "--tr-avatars=prep"
@@ -2870,6 +2870,37 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
         if ($n.Exit -eq 1 -and $n.Json.diff -and -not $n.Json.diff.pass -and $n.Json.backend.driver -eq "vulkan") { Add-Case "avatars_live_negative_vulkan" "PASS" "the walker standing still, with no velocity or animation, rejected: $($n.Json.diff.summary)" $n.Seconds }
         else { Add-Case "avatars_live_negative_vulkan" "FAIL" "the walker standing still, with no velocity or animation, NOT rejected (exit $($n.Exit)): $($n.Json.diff.summary)" $n.Seconds }
     } else { Add-Case "avatars_live_negative_vulkan" "FAIL" "no local golden $golden" 0 }
+    # avatars_camera_offsets: the live case with the official camera settings given (camera offset, focus offset, offset scale).
+    # default: the official defaults (-3, 0, 0.75; 1, 0, 1; 1) against the live case's own golden, so the picture must be the one without them;
+    # john: a camera offset of -3, 0, 1.35 and a focus offset of 1, 0, 1.3 against its own golden (PROPOSED until approved);
+    # negative: those same values against the default golden, the diff MUST fail.
+    foreach ($be in $Backends) {
+        $golden = Join-Path $localGoldens "golden-avatars-live-$be.png"
+        if (Test-Path -LiteralPath $golden) {
+            $r = Invoke-AvatarRender $be "avatars-camera-offsets-default-$be" "--tr-avatars=live `"--tr-camoffset=-3,0,0.75;1,0,1;1`" `"--tr-golden=$golden`""
+            $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be -and $r.Json.avatars_live.camera.offset_scale -eq 1
+            Add-Case "avatars_camera_offsets_default_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) default offsets against the live golden: $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+        } else { Add-Case "avatars_camera_offsets_default_$be" "FAIL" "no local golden $golden" 0 }
+        $johnGolden = Join-Path $localGoldens "golden-avatars-camera-offsets-$be.png"
+        if (-not (Test-Path -LiteralPath $johnGolden)) {
+            $r = Invoke-AvatarRender $be "proposal-avatars-camera-offsets-$be" "--tr-avatars=live `"--tr-camoffset=-3,0,1.35;1,0,1.3;1`""
+            if ($Propose -and $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be) {
+                New-Item -ItemType Directory -Force -Path $localGoldens | Out-Null
+                Copy-Item -LiteralPath (Join-Path $out "proposal-avatars-camera-offsets-$be.png") -Destination (Get-ProposalTarget $johnGolden)
+                Add-Case "avatars_camera_offsets_$be" "FAIL" "no local golden: PROPOSED $(Get-ProposalTarget $johnGolden)" $r.Seconds
+            } else { Add-Case "avatars_camera_offsets_$be" "FAIL" "no local golden $johnGolden (render exit $($r.Exit): $($r.Json.failures -join ' | '))" $r.Seconds }
+        } else {
+            $r = Invoke-AvatarRender $be "avatars-camera-offsets-$be" "--tr-avatars=live `"--tr-camoffset=-3,0,1.35;1,0,1.3;1`" `"--tr-golden=$johnGolden`""
+            $ok = $r.Exit -eq 0 -and $r.Json.diff.pass -and $r.Json.backend.driver -eq $be
+            Add-Case "avatars_camera_offsets_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) camera -3, 0, 1.35 and focus 1, 0, 1.3: $($r.Json.diff.summary)$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+        }
+    }
+    $golden = Join-Path $localGoldens "golden-avatars-live-vulkan.png"
+    if (Test-Path -LiteralPath $golden) {
+        $n = Invoke-AvatarRender "vulkan" "avatars-camera-offsets-negative-vulkan" "--tr-avatars=live `"--tr-camoffset=-3,0,1.35;1,0,1.3;1`" `"--tr-golden=$golden`""
+        if ($n.Exit -eq 1 -and $n.Json.diff -and -not $n.Json.diff.pass -and $n.Json.backend.driver -eq "vulkan") { Add-Case "avatars_camera_offsets_negative_vulkan" "PASS" "the camera at -3, 0, 1.35 rejected by the default golden: $($n.Json.diff.summary)" $n.Seconds }
+        else { Add-Case "avatars_camera_offsets_negative_vulkan" "FAIL" "the camera at -3, 0, 1.35 NOT rejected by the default golden (exit $($n.Exit)): $($n.Json.diff.summary)" $n.Seconds }
+    } else { Add-Case "avatars_camera_offsets_negative_vulkan" "FAIL" "no local golden $golden" 0 }
     Invoke-EditLookCases
     Invoke-LiveRepeatCases
     # avatars_attach: a standing and a walking avatar each wearing ten boxes on seven points (two on one point, a turned offset,

@@ -72,7 +72,7 @@ public partial class TestRender
             "editlook" => await AvatarEditLook(body, surfaces, dir, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
             "bakelook" => await AvatarBakeLook(body, surfaces, Arg(args, "--tr-textures="), Arg(args, "--tr-alter=")),
             "capturelook" => await AvatarCaptureLook(body, surfaces, assets, args),
-            "live" => await AvatarLive(body, surfaces, assets, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=")),
+            "live" => await AvatarLive(body, surfaces, assets, Arg(args, "--tr-golden="), Arg(args, "--tr-alter="), Arg(args, "--tr-camoffset=")),
             "attach" => await AvatarAttach(body, surfaces, assets, Arg(args, "--tr-golden="), Arg(args, "--tr-golden-back="), Arg(args, "--tr-alter=")),
             "attachcrowd" => await AvatarAttachCrowd(body, surfaces, assets, args),
             "attachroute" => await AvatarAttachRoute(body, assets, args),
@@ -426,7 +426,7 @@ public partial class TestRender
     /// the walker, so it stands where it began (0.6 m behind the walker of the golden: the walk pose 0.6 s in is close to a stand, so the
     /// missing animation alone changes a handful of pixels, below the diff tolerance, and would not tell the two cases apart); the diff must fail.
     /// </summary>
-    private async Task<int> AvatarLive(AvatarBody body, PreparedSkinnedSurface[] surfaces, string? assets, string? golden, string? alter)
+    private async Task<int> AvatarLive(AvatarBody body, PreparedSkinnedSurface[] surfaces, string? assets, string? golden, string? alter, string? camoffset)
     {
         var rig = MakeRig();
         var scenario = rig.Scenario;
@@ -460,6 +460,15 @@ public partial class TestRender
         world.ApplyAnimations(FixtureSim, LiveSelf, [new(StandId, 1)]);
         world.ApplyAnimations(FixtureSim, LiveOther, alter == "still" ? [] : [new(WalkId, 2)]);
         var follow = new FollowCamera { ThirdPersonHeadOffset = default };   // the camera as the golden was taken: no head offset
+        // --tr-camoffset=cx,cy,cz;fx,fy,fz;scale: the official camera settings (camera offset, focus offset, offset scale) of this picture
+        if (camoffset is not null)
+        {
+            var parts = camoffset.Split(';');
+            float[] n(string t) => t.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            float[] co = n(parts[0]), fo = n(parts[1]);
+            follow.ApplyView(new System.Numerics.Vector3(co[0], co[1], co[2]), new System.Numerics.Vector3(fo[0], fo[1], fo[2]),
+                float.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture));
+        }
         follow.SetOrbit(35 * MathF.PI / 180, 0);
         var cam = rig.Camera;
         cam.Fov = 60f; cam.Near = 0.1f; cam.Far = 200f;
@@ -508,7 +517,7 @@ public partial class TestRender
         _result["avatars_live"] = new
         {
             drawn = avatars.Drawn, bake_textures = avatars.BakeTextures, body_bake_slots = bodySlots, animations_ready = animations.Ready,
-            presenter = avatars.Describe(), camera = new { orbit_yaw_deg = 35, zoom = follow.Zoom, distance = follow.Distance }, altered = alter, png = Path.GetFileName(png),
+            presenter = avatars.Describe(), camera = new { orbit_yaw_deg = 35, zoom = follow.Zoom, distance = follow.Distance, offset_scale = follow.OffsetScale }, altered = alter, png = Path.GetFileName(png),
         };
         if (golden is not null) DiffGolden(img, golden);
         presenter.Dispose();
