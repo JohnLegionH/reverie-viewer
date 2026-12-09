@@ -143,6 +143,28 @@ public class AgentCamera
 
     private float _smoothing = 1f;
 
+    /// <summary>The CameraOffsetScale setting (1 by default; the official floater allows -3 to 5): the rear-view camera offset is multiplied by
+    /// it (llagentcamera.cpp 1827-1828), and the wheel's zoom fraction is measured against the scaled length (989, 2105-2108). A negative scale
+    /// puts the camera on the other side of the avatar. The camera eases to a new distance as it does after a wheel click.</summary>
+    public float OffsetScale
+    {
+        get => _offsetScale;
+        set => _offsetScale = float.IsFinite(value) ? value : 1f;
+    }
+
+    private float _offsetScale = 1f;
+
+    /// <summary>The picked view's camera offset and focus offset, before the scale (the official CameraOffsetRearView and FocusOffsetRearView).</summary>
+    public Vector3 ViewOffset => _viewOffset;
+    public Vector3 ViewFocus => _viewFocus;
+
+    /// <summary>The picked view's camera offset with the scale in it: the offset at a zoom fraction of 1 (llagentcamera.cpp 1827).</summary>
+    private Vector3 ScaledOffset => _viewOffset * (_offsetScale == 0f ? 0.001f : _offsetScale);   // (a scale of 0 keeps a direction)
+    /// <summary>The scale's size, at least 0.001 so a scale of 0 divides nothing by zero (cameraOrbitIn takes the length with llmax 0.001, 989).</summary>
+    private float SafeScale => MathF.Max(MathF.Abs(_offsetScale), 0.001f);
+    /// <summary>The scaled offset's length (llagentcamera.cpp 989).</summary>
+    private float ScaledLength => _viewOffset.Length() * MathF.Abs(_offsetScale);
+
     /// <summary>The offset added to the avatar's position for the third-person camera (official: (0, 0, 1)).</summary>
     public Vector3 ThirdPersonHeadOffset { get; set; } = DefaultHeadOffset;
     /// <summary>The avatar's height (its eye and head are placed from it).</summary>
@@ -218,7 +240,7 @@ public class AgentCamera
 
     /// <summary>The distance the camera eases towards. The rear view is held to <see cref="MaxDistance"/> unless the constraints are off
     /// (the official offset is the zoom fraction times the rear offset, with no cap of its own: llagentcamera.cpp 1827-1828).</summary>
-    public float TargetDistance => ConstraintsOff ? _viewOffset.Length() * Zoom : MathF.Min(_viewOffset.Length() * Zoom, MaxDistance);
+    public float TargetDistance => ConstraintsOff ? ScaledLength * Zoom : MathF.Min(ScaledLength * Zoom, MaxDistance);
     public float Distance => _distance < 0 ? TargetDistance : _distance;
 
     /// <summary>The preset orbit of the rear view (automation and tests): turns the rear view by <paramref name="yaw"/> (about up) and
@@ -228,9 +250,10 @@ public class AgentCamera
     public void SetOrbit(float yaw, float pitch)
     {
         OrbitYaw = MathF.IEEERemainder(yaw, 2 * MathF.PI);
-        float baseElevation = MathF.Atan2(_viewOffset.Z, MathF.Sqrt(_viewOffset.X * _viewOffset.X + _viewOffset.Y * _viewOffset.Y));
+        var seen = ScaledOffset;
+        float baseElevation = MathF.Atan2(seen.Z, MathF.Sqrt(seen.X * seen.X + seen.Y * seen.Y));
         // the tilt is about the avatar's side axis, so for a camera ahead of the avatar a positive pitch lowers it
-        OrbitPitch = _viewOffset.X > 0f
+        OrbitPitch = seen.X > 0f
             ? Math.Clamp(pitch, baseElevation - MaxPitch, baseElevation + MaxPitch)
             : Math.Clamp(pitch, -MaxPitch - baseElevation, MaxPitch - baseElevation);
     }
@@ -260,8 +283,9 @@ public class AgentCamera
 
     /// <summary>Takes a camera view (where the camera stands and what it looks at, both from the avatar, x forward) as the view the
     /// camera returns to, and goes to it: the turn and the zoom clear and the focus is back on the avatar.</summary>
-    public void ApplyView(Vector3 offset, Vector3 focus)
+    public void ApplyView(Vector3 offset, Vector3 focus, float? scale = null)
     {
+        if (scale is { } s) OffsetScale = s;
         _viewOffset = offset;
         _viewFocus = focus;
         Zoom = 1f;
@@ -283,13 +307,15 @@ public class AgentCamera
             var agent = AvatarFrame(_heading);
             if (SeatRotation is null && AvatarPitch != 0f) agent *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, AvatarPitch);
             var back = Quaternion.Conjugate(agent);
-            return (Vector3.Transform(_lastEye - anchor - ThirdPersonHeadOffset, back), Vector3.Transform(_lastTarget - anchor, back));
+            // (the view is applied with the scale again, so the scale is taken out here; the official save keeps the offset as drawn
+            // and leaves the scale as it is, which only agrees while the scale is 1: llfloatersavecamerapreset.cpp 113-114)
+            return (Vector3.Transform(_lastEye - anchor - ThirdPersonHeadOffset, back) / (SafeScale * MathF.Sign(_offsetScale == 0f ? 1f : _offsetScale)), Vector3.Transform(_lastTarget - anchor, back));
         }
         // the agent's own tilt (from a drag on the avatar) is not part of a saved view: the official viewer saves the picked view's
         // offset times the zoom (llfloatersavecamerapreset.cpp, lines 118-122). With the tilt taken in, a steep one put the offset
         // ahead of the avatar, so that a later press read the view as a front view and spun the avatar round
         var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, OrbitYaw);
-        var offset = Vector3.Transform(Vector3.Normalize(_viewOffset), yaw * Quaternion.CreateFromAxisAngle(Vector3.UnitY, OrbitPitch)) * TargetDistance;
+        var offset = Vector3.Transform(Vector3.Normalize(_viewOffset), yaw * Quaternion.CreateFromAxisAngle(Vector3.UnitY, OrbitPitch)) * (TargetDistance / SafeScale);
         return (offset, Vector3.Transform(_viewFocus, yaw));
     }
 
@@ -501,7 +527,7 @@ public class AgentCamera
     {
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, pitch);
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, orbit ? OrbitPitch : 0f);
-        var eye = ThirdPersonHeadOffset + Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt) * distance;
+        var eye = ThirdPersonHeadOffset + Vector3.Transform(Vector3.Normalize(ScaledOffset), turn * tilt) * distance;
         // for the limits (not for which way the picked view looks), the camera held up by the ground, as it is drawn
         if (orbit && LandHeight is { } land && _anchor is { } anchor)
         {
@@ -572,7 +598,7 @@ public class AgentCamera
     {
         if (FocusOnAvatar && Mode == CameraViewMode.ThirdPerson)
         {
-            float offsetDistance = MathF.Max(0.001f, _viewOffset.Length());
+            float offsetDistance = MathF.Max(0.001f, ScaledLength);
             float zoom = (_targetDistance - meters) / offsetDistance;
             bool enter = zoom < MinZoom && meters > 0f && MouselookAllowed;
             if (!ConstraintsOff) zoom = Math.Clamp(zoom, MinZoom, MaxZoom);
@@ -604,7 +630,7 @@ public class AgentCamera
         if (Mode == CameraViewMode.Mouselook) return false;
         if (FocusOnAvatar)
         {
-            float offsetMagnitude = _viewOffset.Length();
+            float offsetMagnitude = MathF.Max(0.001f, ScaledLength);
             float fraction = _targetDistance / offsetMagnitude;
             fraction *= 1f - MathF.Pow(RootRootTwo, clicks);
             return OrbitIn(fraction * offsetMagnitude);
@@ -747,7 +773,7 @@ public class AgentCamera
         if (SeatRotation is null && AvatarPitch != 0f) turn *= Quaternion.CreateFromAxisAngle(Vector3.UnitY, AvatarPitch);
         // the preset pitch tilts about the avatar's own side axis (Y in its frame): positive raises the camera behind it
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitY, OrbitPitch);
-        var direction = Vector3.Transform(Vector3.Normalize(_viewOffset), turn * tilt);
+        var direction = Vector3.Transform(Vector3.Normalize(ScaledOffset), turn * tilt);
 
         // the distance asked for, shortened where the region's plane would put the camera behind a wall
         float target = TargetDistance;
@@ -756,7 +782,7 @@ public class AgentCamera
         {
             var normal = new Vector3(CollidePlane.X, CollidePlane.Y, CollidePlane.Z);
             float w = CollidePlane.W;
-            float full = MathF.Min(_viewOffset.Length() * Zoom, MaxDistance);
+            float full = MathF.Min(ScaledLength * Zoom, MaxDistance);
             float offsetDotNormal = Vector3.Dot(direction * full, normal);
             if (MathF.Abs(offsetDotNormal) < 0.001f) offsetDotNormal = 0.001f;
             float positionDotNormal = Vector3.Dot(baseAt, normal);

@@ -162,6 +162,7 @@ public partial class Main
         else if (key == Settings.DoubleTapRun.Key || key == Settings.AutomaticFly.Key) ApplyMovement(s);
         else if (key == Settings.ArrowKeysAlwaysMove.Key) ApplyArrowKeys(s);
         else if (key == Settings.CameraSmoothing.Key) _follow.Smoothing = (float)s.Get(Settings.CameraSmoothing);
+        else if (key == Settings.CameraOffsetScale.Key) CameraScaleSettingChanged();
         else if (key == Settings.DisableCameraConstraints.Key) _follow.ConstraintsOff = s.Get(Settings.DisableCameraConstraints);
         else if (key is "mouse_sensitivity" or "invert_mouse" or "enable_mouselook" or "show_crosshairs" or "mouse_smooth") ApplyMouseLook();
         else if (key == Settings.LoginStartLocationKey) { if (Model is { } m) m.StartLocation = StartLocationChoice(s); }
@@ -328,6 +329,9 @@ public partial class Main
                 double_tap_run = _driver?.Input.AllowDoubleTapRun,
                 automatic_fly = _driver?.Input.AutomaticFly,
                 camera_smoothing = _follow.Smoothing,
+                camera_offset_scale = _follow.OffsetScale,
+                camera_offset = new[] { _follow.ViewOffset.X, _follow.ViewOffset.Y, _follow.ViewOffset.Z },
+                focus_offset = new[] { _follow.ViewFocus.X, _follow.ViewFocus.Y, _follow.ViewFocus.Z },
                 disable_camera_constraints = _follow.ConstraintsOff,
                 overlay_lines = _nearbyLines?.ShownCount,
                 overlay_font_px = _nearbyLines?.GetThemeFontSize("normal_font_size"),

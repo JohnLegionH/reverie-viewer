@@ -49,6 +49,7 @@ public static class PreferencePageLayout
         PrefPage.MoveView =>
         [
             S("movement", Settings.DoubleTapRun.Key, Settings.AutomaticFly.Key, Settings.ArrowKeysAlwaysMove.Key),
+            S("camera", Settings.CameraOffsetScale.Key),
             S("mouselook", Settings.MouseSensitivity.Key, Settings.InvertMouse.Key, Settings.EnableMouselook.Key, Settings.ShowCrosshairs.Key),
             More(Settings.MouseSmooth.Key, Settings.CameraSmoothing.Key, Settings.DisableCameraConstraints.Key),
         ],

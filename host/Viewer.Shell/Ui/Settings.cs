@@ -155,6 +155,24 @@ public static class Settings
     /// <summary>How much the follow camera smooths its position (0 turns it off; 1 is the official default; up to 4).</summary>
     public static readonly Setting<double> CameraSmoothing = new("camera_smoothing", 1.0, v => double.IsFinite(v) ? Math.Clamp(v, 0, 4) : null);
 
+    /// <summary>The rear view's camera offset from the avatar (the official CameraOffsetRearView, default -3, 0, 0.75; x is forward), one number
+    /// per setting.</summary>
+    public static readonly Setting<double> CameraOffsetX = new("camera_offset_x", -3.0, FiniteOffset);
+    public static readonly Setting<double> CameraOffsetY = new("camera_offset_y", 0.0, FiniteOffset);
+    public static readonly Setting<double> CameraOffsetZ = new("camera_offset_z", 0.75, FiniteOffset);
+
+    /// <summary>The point the rear view looks at, from the avatar (the official FocusOffsetRearView, default 1, 0, 1).</summary>
+    public static readonly Setting<double> FocusOffsetX = new("focus_offset_x", 1.0, FiniteOffset);
+    public static readonly Setting<double> FocusOffsetY = new("focus_offset_y", 0.0, FiniteOffset);
+    public static readonly Setting<double> FocusOffsetZ = new("focus_offset_z", 1.0, FiniteOffset);
+
+    /// <summary>The scale that multiplies the camera offset (the official CameraOffsetScale, default 1). Kept to 0.5 to 3, the range of the official Preferences slider
+    /// (panel_preferences_move.xml); the official camera position window allows -3 to 5, which is not offered here.</summary>
+    public static readonly Setting<double> CameraOffsetScale = new("camera_offset_scale", 1.0, v => double.IsFinite(v) ? Math.Clamp(v, 0.5, 3) : null);
+
+    // the official spinners run from -1e7 to 1e7 (floater_preferences_view_advanced.xml)
+    private static double? FiniteOffset(double v) => double.IsFinite(v) ? Math.Clamp(v, -1e7, 1e7) : null;
+
     /// <summary>Lets the camera go beyond its normal bounds: past the draw distance, without a zoom limit, and far under the land (the
     /// official viewer's DisableCameraConstraints, off by default).</summary>
     public static readonly Setting<bool> DisableCameraConstraints = new("disable_camera_constraints", false, v => v);

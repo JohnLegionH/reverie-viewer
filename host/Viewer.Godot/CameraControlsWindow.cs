@@ -19,6 +19,10 @@ public static class CameraControlsFeature
         var window = new CameraControlsWindow(s.Strings, settings, apply, current);
         shell.AddFloater(new FloaterSpec(FloaterId, "camera.title", new UiSize(360, 240), new UiSize(320, 220)), window);
         s.Commands.Register("floater.camera_controls", () => s.Floaters.Toggle(FloaterId));
+        // the official CAMERA POSITION floater (floater_preferences_view_advanced.xml): the two offsets and the scale as numbers
+        shell.AddFloater(new FloaterSpec(CameraPositionWindow.FloaterId, "camera.position.title", new UiSize(300, 230), new UiSize(280, 210)), new CameraPositionWindow(s.Strings, settings, window));
+        s.Commands.Register("floater.camera_position", () => s.Floaters.Toggle(CameraPositionWindow.FloaterId));
+        s.Menus.AddEntry("me", new MenuEntry("me.camera_position", "menu.me.camera_position", "floater.camera_position", Order: 7, Checked: () => s.Floaters.IsOpen(CameraPositionWindow.FloaterId)));
         s.Menus.AddEntry("me", new MenuEntry("me.camera", "menu.me.camera", "floater.camera_controls", Order: 6, Checked: () => s.Floaters.IsOpen(FloaterId)));
         return window;
     }
@@ -98,6 +102,10 @@ public sealed partial class CameraControlsWindow : VBoxContainer
         Fill();
     }
 
+    /// <summary>The view a new session starts with: the three official settings when any is kept in the file (the official viewer's own
+    /// state), else the view picked last.</summary>
+    public CameraPreset StartView => CameraViewSettings.AnyStored(_settings) ? CameraViewSettings.Read(_settings) : Picked;
+
     /// <summary>The view picked last (the rear view until another is picked, and when the picked one is gone).</summary>
     public CameraPreset Picked
     {
@@ -128,12 +136,29 @@ public sealed partial class CameraControlsWindow : VBoxContainer
             if (_choices[i] == picked) Use.Select(i);
         }
         DeleteButton.Disabled = Presets.Find(picked.Name) is null;
+        // after the numbers were typed no preset is the active one (llpresetsmanager.cpp settingChanged clears PresetCameraActive)
+        if (_settings.GetText(PickedKey) == "" && CameraViewSettings.AnyStored(_settings))
+        {
+            Use.Select(-1);
+            DeleteButton.Disabled = true;
+        }
+    }
+
+    /// <summary>The numbers were changed by hand: they become the three settings and the camera's view, and no preset is the picked one any
+    /// more (the list says so).</summary>
+    public void SetByHand(CameraPreset view)
+    {
+        CameraViewSettings.Write(_settings, view);
+        _settings.SetText(PickedKey, "");
+        _apply(view);
+        Fill();
     }
 
     /// <summary>Goes to a view and keeps it as the picked one.</summary>
     public void Pick(CameraPreset view)
     {
         _settings.SetText(PickedKey, view.Name);
+        CameraViewSettings.Write(_settings, view);   // a preset loads its three values into the settings (llpresetsmanager.cpp loadPreset)
         _apply(view);
         _status.Text = string.Empty;
         Fill();
@@ -147,7 +172,8 @@ public sealed partial class CameraControlsWindow : VBoxContainer
             return;
         }
         var (offset, focus) = _current();
-        if (!Presets.Save(PresetName.Text, offset, focus))
+        // the scale in force is stored with the offsets (the three controls of a camera preset file)
+        if (!Presets.Save(PresetName.Text, offset, focus, (float)_settings.Get(Settings.CameraOffsetScale)))
         {
             _status.Text = _strings.Get("camera.not-saved");
             return;

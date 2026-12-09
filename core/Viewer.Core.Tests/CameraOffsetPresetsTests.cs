@@ -1,0 +1,90 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Numerics;
+using Viewer.Shell;
+using Xunit;
+
+namespace Viewer.Core.Tests;
+
+/// <summary>The three official camera settings, kept with the camera presets as the official preset files keep them (CameraOffsetRearView,
+/// FocusOffsetRearView, CameraOffsetScale; llpresetsmanager.cpp getControlNames).</summary>
+public class CameraOffsetPresetsTests
+{
+    private sealed class MemoryStore : ISettingsStore
+    {
+        public string? Text;
+        public string? Read() => Text;
+        public bool Write(string text) { Text = text; return true; }
+    }
+
+    [Fact]
+    public void The_defaults_are_the_official_ones_and_nothing_is_stored()
+    {
+        var s = new SettingsService(new MemoryStore());
+        Assert.False(CameraViewSettings.AnyStored(s));
+        var view = CameraViewSettings.Read(s);
+        Assert.Equal((CameraPresets.Rear.Offset, CameraPresets.Rear.Focus, 1f), (view.Offset, view.Focus, view.Scale));
+    }
+
+    [Fact]
+    public void The_three_official_views_have_a_scale_of_one()
+    {
+        foreach (var view in CameraPresets.BuiltIn)
+            Assert.Equal(1f, view.Scale);
+    }
+
+    [Fact]
+    public void Written_values_are_read_back_and_survive_a_new_session()
+    {
+        var store = new MemoryStore();
+        var s = new SettingsService(store);
+        CameraViewSettings.Write(s, new CameraPreset("", new Vector3(-3f, 0f, 1.35f), new Vector3(1f, 0f, 1.3f), 1.5f));
+        Assert.True(CameraViewSettings.AnyStored(s));
+        var again = CameraViewSettings.Read(new SettingsService(store));
+        Assert.Equal((new Vector3(-3f, 0f, 1.35f), new Vector3(1f, 0f, 1.3f), 1.5f), (again.Offset, again.Focus, again.Scale));
+    }
+
+    [Fact]
+    public void The_scale_is_kept_within_the_official_preferences_range_and_a_number_that_is_not_one_is_refused()
+    {
+        var s = new SettingsService(new MemoryStore());
+        Assert.True(s.Store(Settings.CameraOffsetScale, 9.0));
+        Assert.Equal(3.0, s.Get(Settings.CameraOffsetScale));
+        Assert.True(s.Store(Settings.CameraOffsetScale, -9.0));
+        Assert.Equal(0.5, s.Get(Settings.CameraOffsetScale));
+        Assert.False(s.Store(Settings.CameraOffsetScale, double.NaN));
+    }
+
+    [Fact]
+    public void A_saved_view_keeps_its_scale_through_writing_and_reading()
+    {
+        var list = new CameraPresets();
+        Assert.True(list.Save("wide", new Vector3(-3f, 0f, 1.35f), new Vector3(1f, 0f, 1.3f), 2f));
+        Assert.Equal(2f, list.Find("wide")!.Scale);
+        Assert.Equal(2f, CameraPresets.FromText(list.ToText()).Find("wide")!.Scale);
+    }
+
+    [Fact]
+    public void A_view_saved_before_the_scale_existed_reads_with_a_scale_of_one()
+    {
+        var read = CameraPresets.FromText("[{\"name\":\"old\",\"offset\":[-2,0,1],\"focus\":[1,0,1]}]");
+        Assert.Equal(1f, read.Find("old")!.Scale);
+    }
+
+    [Fact]
+    public void A_view_with_a_scale_that_is_not_a_number_is_not_saved()
+    {
+        var list = new CameraPresets();
+        Assert.False(list.Save("bad", new Vector3(-3f, 0f, 1f), default, float.NaN));
+        Assert.False(list.Save("bad", new Vector3(-3f, 0f, 1f), default, float.PositiveInfinity));
+    }
+
+    [Fact]
+    public void Only_the_three_settings_count_as_camera_view_keys()
+    {
+        Assert.True(CameraViewSettings.IsKey(Settings.CameraOffsetScale.Key));
+        Assert.True(CameraViewSettings.IsKey(Settings.FocusOffsetZ.Key));
+        Assert.False(CameraViewSettings.IsKey(Settings.CameraSmoothing.Key));
+    }
+}

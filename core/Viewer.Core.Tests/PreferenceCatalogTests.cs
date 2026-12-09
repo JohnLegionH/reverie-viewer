@@ -80,6 +80,7 @@ public class PreferenceCatalogTests
         new("show_crosshairs", PrefPage.MoveView, PrefKind.Switch, Live, PrefScope.Global, true),
         new("mouse_smooth", PrefPage.MoveView, PrefKind.Switch, Live, PrefScope.Global, false),
         new("camera_smoothing", PrefPage.MoveView, PrefKind.Real, Live, PrefScope.Global, 1.0, 0, 4),
+        new("camera_offset_scale", PrefPage.MoveView, PrefKind.Real, Live, PrefScope.Global, 1.0, 0.5, 3),
         new("disable_camera_constraints", PrefPage.MoveView, PrefKind.Switch, Live, PrefScope.Global, false),
 
         new("login_remember_name", PrefPage.Privacy, PrefKind.Switch, Live, PrefScope.Global, false),
