@@ -815,8 +815,9 @@ public sealed class AvatarLayer : IDisposable
     /// ascending type, the avatar pool before both alpha pools (LLPipeline::compare_pools, pipeline.h 918-937; pool types in lldrawpool.h 71-78). So the avatar's
     /// blended parts come before every blended prim and particle whatever the distance, and are not sorted against them. The parts are surfaces of one mesh, so the
     /// engine sees them at the same depth and would otherwise draw them in whatever order it keeps them in; the priority gives the official order among them.
-    /// The band is the same for every avatar (the official viewer goes avatar by avatar, here all skirts come first, then all eyelashes, then all hair), and the
-    /// water (priority -100 and -127) is drawn before it, where the official viewer draws the avatar pool first.</summary>
+    /// The band is the same for every avatar (the official viewer goes avatar by avatar, here all skirts come first, then all eyelashes, then all hair). The water
+    /// is placed with the world's blended faces once the view has placed it (EnvironmentLayer.OrderWater, every frame), so it is drawn after the band, as the
+    /// official avatar pool comes before the water pools.</summary>
     internal static ShaderMaterial MeshMaterial(string meshType, Texture2D tex, Color tint, bool small, List<Material>? chain)
     {
         if (meshType != "eyelashMesh" && !TransparentMeshDraw.IsTransparent(meshType)) return BodyPassMaterial(null, tex, tint);
