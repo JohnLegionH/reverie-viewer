@@ -80,18 +80,18 @@ public partial class TestRender
         "music-ask", "music-ask-150", "music-ask-200",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
-        "camera", "camera-150", "camera-200",
+        "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
     ];
 
     /// <summary>The Camera controls window with two saved views, one of them picked, so every control is in its working state.</summary>
-    private static void ExampleCameraControls(ShellRoot shell, SettingsService settings)
+    private static CameraControlsWindow ExampleCameraControls(ShellRoot shell, SettingsService settings)
     {
         var saved = new CameraPresets();
         saved.Save("Close up", new System.Numerics.Vector3(-1.2f, 0f, 0.4f), new System.Numerics.Vector3(0.5f, 0f, 0.8f));
         saved.Save("A view with a much longer name than usual", new System.Numerics.Vector3(-4f, 1f, 2f), new System.Numerics.Vector3(1f, 0f, 1f));
         settings.SetText(CameraControlsWindow.SavedKey, saved.ToText());
         settings.SetText(CameraControlsWindow.PickedKey, "A view with a much longer name than usual");
-        CameraControlsFeature.Install(shell, settings, _ => { }, () => (CameraPresets.Rear.Offset, CameraPresets.Rear.Focus));
+        return CameraControlsFeature.Install(shell, settings, _ => { }, () => (CameraPresets.Rear.Offset, CameraPresets.Rear.Focus));
     }
 
     /// <summary>A question box is as tall as what it holds: every line of its words shown, its buttons inside it, and no more than two lines'
@@ -455,6 +455,7 @@ public partial class TestRender
         FolderPickPanel? takeFolder = null;
         AcceptDialog? askShown = null;
         HoverHeightWindow? hoverShown = null;
+        CameraControlsWindow? cameraShown = null;
         switch (scene)
         {
             case "login":
@@ -595,8 +596,8 @@ public partial class TestRender
                     ExampleCommandList(shell, settings, prefs, scene);
                 if (scene.StartsWith("hover", StringComparison.Ordinal))
                     hoverShown = HoverHeightFeature.Install(shell);
-                if (scene == "camera")
-                    ExampleCameraControls(shell, settings);
+                if (scene is "camera" or "camera-position")
+                    cameraShown = ExampleCameraControls(shell, settings);
                 open = scene switch
                 {
                     "inworld" => "",
@@ -605,7 +606,7 @@ public partial class TestRender
                     "outfits" => OutfitFeature.FloaterId,
                     "people" or "people-nearby" or "people-rows" => PeopleFeature.PeopleId,
                     "hover" or "hover-off" => HoverHeightFeature.FloaterId,
-                    "camera" => CameraControlsFeature.FloaterId,
+                    "camera" or "camera-position" => CameraControlsFeature.FloaterId,
                     "conversations" => ChatFeature.ConversationsId,
                     "map" => TravelFeature.MapId,
                     "minimap" => TravelFeature.MiniMapId,
@@ -650,6 +651,11 @@ public partial class TestRender
         }
         else if (open.Length > 0)
             shell.Shell.Floaters.Open(open);
+        if (scene == "camera-position")
+        {
+            await Frames(4);
+            cameraShown?.PreciseButton.EmitSignal(BaseButton.SignalName.Pressed);   // the person's click on "Use precise controls"
+        }
         await Frames(10);
         if (hoverShown is not null)
         {

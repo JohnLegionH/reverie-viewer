@@ -65,6 +65,32 @@ public class PreferencePageLayoutTests
     }
 
     [Fact]
+    public void Move_and_view_is_laid_out_as_the_official_move_panel_is_camera_first_and_sensitivity_with_invert_on_one_row()
+    {
+        // panel_preferences_move.xml: the camera block at the top, then the keyboard, then the mouse; the mouse-look sensitivity slider and
+        // the Invert tick box share one row (the XML puts Invert left_pad 2, top_delta 0 beside the slider)
+        var sections = PreferencePageLayout.For(PrefPage.MoveView);
+        Assert.Equal(["camera", "movement", "mouselook", "more"], sections.Select(s => s.Id));
+        var mouse = sections.Single(s => s.Id == "mouselook");
+        Assert.Equal(Settings.InvertMouse.Key, mouse.Beside![Settings.MouseSensitivity.Key]);
+        Assert.Equal(Settings.ShowCrosshairs.Key, mouse.Beside[Settings.EnableMouselook.Key]);   // not in the official page: kept short so the page fits the window
+        Assert.Equal([Settings.InvertMouse.Key, Settings.ShowCrosshairs.Key], mouse.InRowOfAnother);
+    }
+
+    [Fact]
+    public void A_tick_box_drawn_in_another_settings_row_is_a_switch_and_both_are_settings_of_the_same_section()
+    {
+        foreach (var page in LaidOutPages)
+            foreach (var section in PreferencePageLayout.For(page).Where(s => s.Beside is not null))
+                foreach (var (host, other) in section.Beside!)
+                {
+                    Assert.Contains(host, section.Keys);
+                    Assert.Contains(other, section.Keys);
+                    Assert.Equal(PrefKind.Switch, PreferenceCatalog.Find(other)!.Kind);
+                }
+    }
+
+    [Fact]
     public void Every_setting_label_fits_the_label_column_on_one_line()
     {
         var strings = StringTable.English();

@@ -4,9 +4,13 @@
 namespace Viewer.Shell;
 
 /// <summary>One group of settings on a Preferences page: a flat header over its rows. A collapsed group (the page's "More") holds what few
-/// people change; it is closed until opened and says in one line what it holds while it is closed.</summary>
-public sealed record PrefSection(string Id, bool Collapsed, IReadOnlyList<string> Keys)
+/// people change; it is closed until opened and says in one line what it holds while it is closed. <paramref name="Beside"/> names a tick box
+/// that shares the row of another setting of the section (the setting's key, then the tick box's key) instead of having a row of its own.</summary>
+public sealed record PrefSection(string Id, bool Collapsed, IReadOnlyList<string> Keys, IReadOnlyDictionary<string, string>? Beside = null)
 {
+    /// <summary>The settings that are drawn in another setting's row, not in a row of their own.</summary>
+    public IReadOnlyCollection<string> InRowOfAnother => Beside?.Values.ToArray() ?? [];
+
     /// <summary>The string key of the section's header text.</summary>
     public string TitleKey(PrefPage page) => "prefs.section." + page.ToString().ToLowerInvariant() + "." + Id;
 
@@ -22,6 +26,7 @@ public sealed record PrefSection(string Id, bool Collapsed, IReadOnlyList<string
 public static class PreferencePageLayout
 {
     private static PrefSection S(string id, params string[] keys) => new(id, false, keys);
+    private static PrefSection Paired(string id, IReadOnlyDictionary<string, string> beside, params string[] keys) => new(id, false, keys, beside);
     private static PrefSection More(params string[] keys) => new("more", true, keys);
 
     /// <summary>The sections of a page, top to bottom; empty for a page drawn by its own code.</summary>
@@ -46,11 +51,14 @@ public static class PreferencePageLayout
             S("text", Settings.ChatFontSize.Key, Settings.ChatOverlaySeconds.Key, Settings.ChatTimestamps.Key),
             S("notices", Settings.FriendOnlineNotices.Key, Settings.FriendOnlineInChat.Key),
         ],
+        // panel_preferences_move.xml order: the camera first, then the keyboard, then the mouse; its mouse-look sensitivity and Invert share a row.
+        // The official page has no mouse-look switch or crosshair; those two share a row too, so the page fits the default window whole.
         PrefPage.MoveView =>
         [
-            S("movement", Settings.DoubleTapRun.Key, Settings.AutomaticFly.Key, Settings.ArrowKeysAlwaysMove.Key),
             S("camera", Settings.CameraOffsetScale.Key),
-            S("mouselook", Settings.MouseSensitivity.Key, Settings.InvertMouse.Key, Settings.EnableMouselook.Key, Settings.ShowCrosshairs.Key),
+            S("movement", Settings.DoubleTapRun.Key, Settings.AutomaticFly.Key, Settings.ArrowKeysAlwaysMove.Key),
+            Paired("mouselook", new Dictionary<string, string> { [Settings.MouseSensitivity.Key] = Settings.InvertMouse.Key, [Settings.EnableMouselook.Key] = Settings.ShowCrosshairs.Key },
+                Settings.MouseSensitivity.Key, Settings.InvertMouse.Key, Settings.EnableMouselook.Key, Settings.ShowCrosshairs.Key),
             More(Settings.MouseSmooth.Key, Settings.CameraSmoothing.Key, Settings.DisableCameraConstraints.Key),
         ],
         PrefPage.Privacy =>

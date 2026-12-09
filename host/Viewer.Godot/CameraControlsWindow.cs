@@ -23,7 +23,7 @@ public static class CameraControlsFeature
         // the "Use precise controls" button of the Camera controls window (llfloatercamera.cpp 485 shows "prefs_view_advanced"); the official
         // Me menu has no entry for it (menu_viewer.xml does not name it).
         shell.AddFloater(new FloaterSpec(CameraPositionWindow.FloaterId, "camera.position.title", new UiSize(300, 230), new UiSize(280, 210)), new CameraPositionWindow(s.Strings, settings, window));
-        window.OpenPrecise = () => s.Floaters.Open(CameraPositionWindow.FloaterId);
+        window.OpenPrecise = () => s.Floaters.OpenBeside(CameraPositionWindow.FloaterId, FloaterId);   // beside Camera controls, not over its buttons
         s.Menus.AddEntry("me", new MenuEntry("me.camera", "menu.me.camera", "floater.camera_controls", Order: 6, Checked: () => s.Floaters.IsOpen(FloaterId)));
         return window;
     }

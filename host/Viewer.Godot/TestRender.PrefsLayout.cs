@@ -57,6 +57,10 @@ public partial class TestRender
                     if (prefs.FindChild("page_" + category, true, false) is not Control page || !page.IsVisibleInTree())
                         continue;   // the Interface page is its own scroll area; it has no page_ node
                     var found = PrefsPageProblems(page, category);
+                    // the Move & View page fits the default window whole at 100 %, with its Camera section (it has no scrollbar); at larger
+                    // interface sizes a page may scroll, and what the layout checks above hold is that nothing on it is cut off
+                    if (category == "moveview" && pct == 100 && factor == 1f && ScrollOf(page) is { } scroll && scroll.GetVScrollBar() is { } bar && bar.Visible && bar.MaxValue - bar.Page > 0.5)
+                        found.Add($"the page scrolls (content {bar.MaxValue:F0} high in a view {bar.Page:F0} high)");
                     table.Add($"at {pct} %, width {w:F0}, page {category}: {found.Count} problems");
                     problems.AddRange(found.Select(p => $"at {pct} %, width {w:F0}, page {category}: {p}"));
                 }
@@ -82,6 +86,14 @@ public partial class TestRender
             _failures.Add("preferences layout: " + line);
         if (problems.Count > 12)
             _failures.Add($"preferences layout: {problems.Count - 12} more (preferences_layout in the result)");
+    }
+
+    private static ScrollContainer? ScrollOf(Control page)
+    {
+        for (var node = page.GetParent(); node is not null; node = node.GetParent())
+            if (node is ScrollContainer scroll)
+                return scroll;
+        return null;
     }
 
     /// <summary>A sentence under a setting or a section header (a note, a summary, a status): it may take the room it needs and wrap; the checks on row labels leave it.</summary>

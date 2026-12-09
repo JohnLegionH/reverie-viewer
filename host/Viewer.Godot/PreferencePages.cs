@@ -142,8 +142,10 @@ public sealed partial class PrefPageView : ScrollContainer
             var shared = defs.Select(NoteKeyOf).Where(n => n is not null && n != "prefs.backend.notice").GroupBy(n => n).FirstOrDefault(g => g.Count() >= 2)?.Key;
             if (shared is not null)
                 body.AddChild(Caption(_strings.Get(shared), "note_" + defs.First(d => NoteKeyOf(d) == shared).Key));
-            foreach (var def in defs)
-                AddSetting(body, def, noteSuppressed: shared is not null && NoteKeyOf(def) == shared);
+            var inRow = section.InRowOfAnother;
+            foreach (var def in defs.Where(d => !inRow.Contains(d.Key)))
+                AddSetting(body, def, noteSuppressed: shared is not null && NoteKeyOf(def) == shared,
+                    beside: section.Beside is { } pairs && pairs.TryGetValue(def.Key, out var other) ? PreferenceCatalog.Find(other) : null);
         }
         return bodies;
     }
@@ -185,21 +187,42 @@ public sealed partial class PrefPageView : ScrollContainer
         };
     }
 
-    private void AddSetting(Node box, PrefDef def, bool noteSuppressed = false)
+    /// <summary>A tick box for a switch setting: it follows the model and writes to it.</summary>
+    private CheckBox MakeSwitch(PrefDef def, string label)
+    {
+        var check = new CheckBox { Name = "pref_" + def.Key, Text = label };
+        check.AccessibilityName = label;
+        check.Toggled += on => Edit(def, on);
+        _sync[def.Key] = () =>
+        {
+            check.SetPressedNoSignal(_model().Value(def) is true);
+            DisabledTip.Set(check, !_model().Enabled(def), def.Scope == PrefScope.PerAccount ? _strings.Get("prefs.note.account") : null);
+        };
+        return check;
+    }
+
+    /// <summary>One setting's row. <paramref name="beside"/> is a tick box drawn at the end of the same row (the official Move page puts
+    /// the mouse-look sensitivity and Invert on one row, panel_preferences_move.xml).</summary>
+    private void AddSetting(Node box, PrefDef def, bool noteSuppressed = false, PrefDef? beside = null)
     {
         string label = _strings.Get(def.LabelKey);
         Control control;
         if (def.Kind == PrefKind.Switch)
         {
-            var check = new CheckBox { Name = "pref_" + def.Key, Text = label };
-            check.AccessibilityName = label;
-            check.Toggled += on => Edit(def, on);
-            _sync[def.Key] = () =>
+            var check = MakeSwitch(def, label);
+            if (beside is null)
+                box.AddChild(check);
+            else
             {
-                check.SetPressedNoSignal(_model().Value(def) is true);
-                DisabledTip.Set(check, !_model().Enabled(def), def.Scope == PrefScope.PerAccount ? _strings.Get("prefs.note.account") : null);
-            };
-            box.AddChild(check);
+                // two tick boxes on one row
+                var pair = new HBoxContainer { Name = "pair_" + def.Key };
+                pair.AddThemeConstantOverride("separation", 24);
+                pair.AddChild(check);
+                var extra = MakeSwitch(beside, _strings.Get(beside.LabelKey));
+                pair.AddChild(extra);
+                _controls[beside.Key] = extra;
+                box.AddChild(pair);
+            }
             control = check;
         }
         else
@@ -218,6 +241,13 @@ public sealed partial class PrefPageView : ScrollContainer
                 control.TooltipText = caption.TooltipText;
             }
             row.AddChild(control);
+            if (beside is not null)
+            {
+                string besideLabel = _strings.Get(beside.LabelKey);
+                var extra = MakeSwitch(beside, besideLabel);
+                row.AddChild(extra);
+                _controls[beside.Key] = extra;
+            }
             if (def.Kind == PrefKind.Folder)
                 AddChooseFolder(row, def);
             box.AddChild(row);

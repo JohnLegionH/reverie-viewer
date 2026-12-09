@@ -106,6 +106,54 @@ public sealed class FloaterManager
 {
     private const float FirstOffset = 40, CascadeStep = 28;
 
+    /// <summary>The space left between a window and the window it opens beside (the official viewer's UIFloaterOffset, 16).</summary>
+    public const float BesideGap = 16;
+
+    /// <summary>
+    /// Opens a window that belongs to another one (a window opened from a button in the other) next to it and not over it: to its right with
+    /// the top edges level, else below it, else to its left, else above it; the first that fits whole in the main view. Where none fits the
+    /// one that covers the other least is used. A place the person gave the window before (it was moved and closed), a window that is already
+    /// open and a missing or minimized anchor leave the place as <see cref="Open"/> gives it. The official viewer keeps each window's last
+    /// place (save_rect in the window's XML) and stacks a window that has none, among windows that cascade, a UIFloaterOffset (16) from
+    /// the other (LLFloater::stackWith, indra/llui/llfloater.cpp); that stacking lands on top of the other window, and its XML names no
+    /// place for the Camera position window (floater_preferences_view_advanced.xml), so this keeps the 16 gap and moves along the side.
+    /// </summary>
+    public bool OpenBeside(string id, string anchorId, float gap = BesideGap)
+    {
+        if (!_specs.ContainsKey(id))
+            return false;
+        bool placed = IsOpen(id) || _places.Get(id) is not null;
+        if (!Open(id) || placed || RectOf(anchorId) is not { } anchor || IsMinimized(anchorId))
+            return IsOpen(id);
+        var size = RectOf(id)!.Value;
+        var candidates = new[]
+        {
+            size with { X = anchor.X + anchor.W + gap, Y = anchor.Y },
+            size with { X = anchor.X, Y = anchor.Y + anchor.H + gap },
+            size with { X = anchor.X - size.W - gap, Y = anchor.Y },
+            size with { X = anchor.X, Y = anchor.Y - size.H - gap },
+        };
+        UiRect? best = null;
+        float bestOverlap = float.MaxValue;
+        foreach (var c in candidates)
+        {
+            var fitted = Clamp(_specs[id], c);
+            float overlap = OverlapArea(fitted, anchor);
+            if (overlap < bestOverlap)
+                (best, bestOverlap) = (fitted, overlap);
+            if (overlap == 0)
+                break;   // clear of the anchor: the first such side wins
+        }
+        Move(id, best!.Value.X, best.Value.Y);
+        return true;
+    }
+
+    private static float OverlapArea(UiRect a, UiRect b)
+    {
+        float w = Math.Min(a.X + a.W, b.X + b.W) - Math.Max(a.X, b.X), h = Math.Min(a.Y + a.H, b.Y + b.H) - Math.Max(a.Y, b.Y);
+        return w > 0 && h > 0 ? w * h : 0;
+    }
+
     private readonly IFloaterPlaces _places;
     private readonly Dictionary<string, FloaterSpec> _specs = new();
     private readonly List<FloaterSpec> _specOrder = new();
