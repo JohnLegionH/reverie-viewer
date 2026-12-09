@@ -809,14 +809,19 @@ public sealed class AvatarLayer : IDisposable
     /// <summary>The material of a body mesh type. An opaque part has one shader; the eyelash and the transparent hair and skirt are blended and drawn in the passes the
     /// official viewer draws them in (<see cref="TransparentMeshDraw.Passes"/>), the first pass being the returned material and each later one its next pass:
     /// those later materials are added to <paramref name="chain"/> (the caller frees them with the others). <paramref name="small"/>: the avatar covers no more than 64 by 64 pixels.
-    /// The blended parts carry a draw priority that follows the official order of the alpha pass (skirt, eyelash, hair: <see cref="TransparentMeshDraw.AlphaPassOrder"/>),
-    /// and below the world's other blended faces (the official viewer draws those after the avatars' alpha pass). The parts are surfaces of one mesh, so the engine
-    /// sees them at the same depth and would otherwise draw them in whatever order it keeps them in.</summary>
+    /// The blended parts carry a draw priority, -3 for the skirt, -2 for the eyelash and -1 for the hair (<see cref="TransparentMeshDraw.AlphaPassOrder"/>), which is
+    /// below the priority 0 of every other blended thing in the world (prim faces, particles, worn blended attachments). The reason is the official viewer's order:
+    /// it draws every avatar's skirt, then eyelash, then hair in the avatar pool (LLVOAvatar::renderTransparent, llvoavatar.cpp 5384-5431), and the pools are drawn in
+    /// ascending type, the avatar pool before both alpha pools (LLPipeline::compare_pools, pipeline.h 918-937; pool types in lldrawpool.h 71-78). So the avatar's
+    /// blended parts come before every blended prim and particle whatever the distance, and are not sorted against them. The parts are surfaces of one mesh, so the
+    /// engine sees them at the same depth and would otherwise draw them in whatever order it keeps them in; the priority gives the official order among them.
+    /// The band is the same for every avatar (the official viewer goes avatar by avatar, here all skirts come first, then all eyelashes, then all hair), and the
+    /// water (priority -100 and -127) is drawn before it, where the official viewer draws the avatar pool first.</summary>
     internal static ShaderMaterial MeshMaterial(string meshType, Texture2D tex, Color tint, bool small, List<Material>? chain)
     {
         if (meshType != "eyelashMesh" && !TransparentMeshDraw.IsTransparent(meshType)) return BodyPassMaterial(null, tex, tint);
         var passes = TransparentMeshDraw.Passes(meshType, small ? 0 : TransparentMeshDraw.ThreePassMinPixelArea + 1);
-        int priority = TransparentMeshDraw.AlphaPassOrder.ToList().IndexOf(meshType) - TransparentMeshDraw.AlphaPassOrder.Count;   // -3, -2, -1: before the world's own blended faces (priority 0), as the official avatar pass is
+        int priority = TransparentMeshDraw.AlphaPassOrder.ToList().IndexOf(meshType) - TransparentMeshDraw.AlphaPassOrder.Count;   // -3, -2, -1: the avatar pool comes before the alpha pools (priority 0), llvoavatar.cpp 5384-5431, pipeline.h 918-937
         var first = BodyPassMaterial(passes[0], tex, tint);
         first.RenderPriority = priority;
         var last = first;

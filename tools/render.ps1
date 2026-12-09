@@ -2786,6 +2786,19 @@ if ($env:NV_CHARACTER_DIR -and -not (Test-Path -LiteralPath $env:NV_CHARACTER_DI
     $n = Invoke-AvatarRender "vulkan" "avatars-tie-negative-vulkan" "--tr-avatars=tielook --tr-alter=nopriority"
     if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq "vulkan" -and ($n.Json.failures -join ' ') -match 'are not drawn in that order') { Add-Case "avatars_tie_negative_vulkan" "PASS" "no draw priority, caught: $(($n.Json.avatar_system_tie.cases | ForEach-Object { $_.arrangement + ' R/G/B ' + $_.red + '/' + $_.green + '/' + $_.blue }) -join '; ')" $n.Seconds }
     else { Add-Case "avatars_tie_negative_vulkan" "FAIL" "parts without a draw priority were NOT caught (exit $($n.Exit))" $n.Seconds }
+    # the band of the blended body parts against the world's blended faces (the official avatar pool is drawn before both alpha pools): a blended prim face and a
+    # particle BEHIND the hair are cut by the hair's depth (the colour is the hair's alone), the same IN FRONT are blended over it; avatars_band_negative: the
+    # hair's draw priority removed, the square behind shows through, the check MUST fail
+    foreach ($be in $Backends) {
+        $r = Invoke-AvatarRender $be "avatars-band-$be" "--tr-avatars=bandlook"
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be
+        Add-Case "avatars_band_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) hair alone $($r.Json.avatar_system_band.hair_alone -join '/'); $(($r.Json.avatar_system_band.cases | ForEach-Object { $_.other + ' ' + $_.where + ' R/G/B ' + $_.red + '/' + $_.green + '/' + $_.blue }) -join '; '); soft edge (observed) alone $($r.Json.avatar_system_band.soft_edge_observed.hair_alone -join '/') prim behind $($r.Json.avatar_system_band.soft_edge_observed.prim_behind -join '/')$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + ($r.Json.failures -join ' | ') })" $r.Seconds
+    }
+    foreach ($be in $Backends) {
+        $n = Invoke-AvatarRender $be "avatars-band-negative-$be" "--tr-avatars=bandlook --tr-alter=noband"
+        if ($n.Exit -eq 1 -and $n.Json.backend.driver -eq $be -and ($n.Json.failures -join ' ') -match 'behind the hair shows through it') { Add-Case "avatars_band_negative_$be" "PASS" "no draw priority, caught: $(($n.Json.avatar_system_band.cases | ForEach-Object { $_.other + ' ' + $_.where + ' R/G/B ' + $_.red + '/' + $_.green + '/' + $_.blue }) -join '; ')" $n.Seconds }
+        else { Add-Case "avatars_band_negative_$be" "FAIL" "a hair without a draw priority was NOT caught (exit $($n.Exit))" $n.Seconds }
+    }
     # the lighting of a back face in the front-cull pass equals a front face's with the same normal (the official avatar shader does not turn the normal round)
     foreach ($be in $Backends) {
         $r = Invoke-AvatarRender $be "avatars-backlight-$be" "--tr-avatars=backlight"
