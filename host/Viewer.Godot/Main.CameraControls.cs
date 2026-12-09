@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+using Viewer.Shell;
+
 namespace Viewer.Godot;
 
 /// <summary>The Camera controls window and the picked camera view. Nothing here runs from frame to frame.</summary>

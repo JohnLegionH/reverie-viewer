@@ -464,8 +464,8 @@ public partial class TestRender
         if (camoffset is not null)
         {
             var parts = camoffset.Split(';');
-            float[] n(string t) => t.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-            float[] co = n(parts[0]), fo = n(parts[1]);
+            float[] numbers(string t) => t.Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            float[] co = numbers(parts[0]), fo = numbers(parts[1]);
             follow.ApplyView(new System.Numerics.Vector3(co[0], co[1], co[2]), new System.Numerics.Vector3(fo[0], fo[1], fo[2]),
                 float.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture));
         }

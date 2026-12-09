@@ -25,7 +25,7 @@ public sealed partial class CameraPositionWindow : VBoxContainer
 
     public SpinBox[] Offset => _offset;
     public SpinBox[] Focus => _focus;
-    public SpinBox Scale => _scale;
+    public SpinBox ScaleBox => _scale;
 
     public CameraPositionWindow(StringTable strings, SettingsService settings, CameraControlsWindow controls)
     {
