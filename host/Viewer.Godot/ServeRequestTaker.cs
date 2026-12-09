@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Viewer.Godot;
@@ -64,25 +67,45 @@ internal static class ServeRequestTaker
     /// <summary>The case's tag as the launcher names its request file: "&lt;tag&gt;.request".</summary>
     internal static string TagOf(string request) => Path.GetFileName(request)[..^".request".Length];
 
+    /// <summary>Identifies one version of a request file (its path and write time), so a request that could not be moved aside is not offered twice.</summary>
+    internal static string StuckKey(string request) => request + "|" + File.GetLastWriteTimeUtc(request).Ticks.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The oldest request waiting in the folder, or null. A request in <paramref name="stuck"/> (failed, and still in place because it could
+    /// not be moved aside) is skipped until the launcher replaces it with a new file.
+    /// </summary>
+    internal static string? NextRequest(string folder, HashSet<string> stuck) =>
+        Directory.EnumerateFiles(folder, "*.request").Where(f => !stuck.Contains(StuckKey(f)))
+            .OrderBy(File.GetLastWriteTimeUtc).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
+
+    /// <summary>Runs a file operation, retrying a sharing error or a delete-pending refusal with the same backoff as the take; the last failure is thrown.</summary>
+    private static async Task WithRetryAsync(Action op, Func<int, Task> pause)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { op(); return; }
+            catch (Exception e) when ((IsSharingError(e) || e is UnauthorizedAccessException) && i < BackoffMs.Length) { await pause(BackoffMs[i]); }
+        }
+    }
+
     /// <summary>
     /// Fails one case whose request could not be taken, and leaves the worker serving: writes "&lt;tag&gt;.harness-error" (the step, the
     /// number of attempts and the exception) and then "&lt;tag&gt;.done" with <see cref="HarnessErrorExit"/>, each written beside and renamed
-    /// into place. The request is moved to "&lt;request&gt;.failed" if that works; the return value is false when it stayed where it was,
-    /// so the loop must not pick it up again.
+    /// into place (each step retried like the take, since the same other process may still have the folder's files open). The request is
+    /// moved to "&lt;request&gt;.failed" if that works; the return value is false when it stayed where it was, so the loop must not
+    /// pick it up again.
     /// </summary>
-    internal static bool FailCase(string folder, string request, TakeResult failed)
+    internal static async Task<bool> FailCaseAsync(string folder, string request, TakeResult failed, Func<int, Task> pause)
     {
         string tag = TagOf(request);
         string text = $"step={failed.FailedStep.ToString().ToLowerInvariant()}\nattempts={failed.Attempts}\nexception={failed.Error?.GetType().Name}: {failed.Error?.Message}\n";
         string error = Path.Combine(folder, tag + ".harness-error");
-        File.WriteAllText(error + ".tmp", text);
-        File.Move(error + ".tmp", error, true);
+        await WithRetryAsync(() => { File.WriteAllText(error + ".tmp", text); File.Move(error + ".tmp", error, true); }, pause);
         bool moved = true;
-        try { File.Move(request, request + ".failed", true); }
-        catch (IOException) { moved = false; }
+        try { await WithRetryAsync(() => File.Move(request, request + ".failed", true), pause); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { moved = false; }
         string done = Path.Combine(folder, tag + ".done");
-        File.WriteAllText(done + ".tmp", HarnessErrorExit.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        File.Move(done + ".tmp", done, true);
+        await WithRetryAsync(() => { File.WriteAllText(done + ".tmp", HarnessErrorExit.ToString(CultureInfo.InvariantCulture)); File.Move(done + ".tmp", done, true); }, pause);
         return moved;
     }
 }

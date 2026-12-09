@@ -341,11 +341,10 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 $cases = New-Object System.Collections.Generic.List[object]
 function Add-Case([string]$name, [string]$status, [string]$detail, [double]$seconds) {
-    if ($script:HarnessError -and $status -ne "PASS" -and $status -ne "SKIP") {   # the serving process could not take the request (twice): the harness failed, not the viewer
+    if ($script:HarnessError -and $status -ne "SKIP") {   # the last render's serving process could not take the request (twice): the harness failed, not the viewer
         $status = "NO RESULT"
         $detail = "HARNESS ERROR, not a viewer failure: $script:HarnessError"
     }
-    $script:HarnessError = $null
     if ($script:SkipPending) {   # the render this case reads was left out (-SkipTiming / -OnlyTiming): a real skip with its reason, never a pass or a fail
         $status = "SKIP"
         $detail = if ($PlanOnly) { "planned only: nothing was rendered (-PlanOnly)" } elseif ($OnlyCases) { "left out by -OnlyCases" } elseif ($OnlyTiming) { "not a timing case: left out by -OnlyTiming" } else { "timing case: left out by -SkipTiming (run it alone with -OnlyTiming)" }
@@ -440,6 +439,7 @@ function Invoke-CaseProcess([string]$driver, [string]$tag, [string]$extra, [int]
         return @{ Exit = -1; Json = $null; Seconds = 0; Skipped = $true }
     }
     $script:SkipPending = $false
+    $script:HarnessError = $null   # set again below when this render is a harness error; it stays until the next render, so every case read from this render reports it
     if (-not $serveOff -and -not $script:Serve.Disabled) {
         $d = Test-CaseServable $driver $tag $extra $script:Measuring $noDump
         if ($d.Serve) {

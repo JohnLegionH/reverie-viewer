@@ -166,7 +166,19 @@ function Invoke-ServedCase([string]$driver, [string]$tag, [string]$extra, [int]$
     $lines = @("timeout=$timeout", "--test-render", "--tr-out=$outDir", "--tr-tag=$tag") + (ConvertTo-CaseArgs $extra)
     $req = Join-Path $dir "$tag.request"
     [System.IO.File]::WriteAllLines("$req.tmp", [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
-    Move-Item -LiteralPath "$req.tmp" -Destination $req -Force   # -Force: a request the worker could not move aside is replaced
+    # -Force: a request the worker could not move aside is replaced. If the file is still locked, the move is tried again for about two
+    # seconds, and then the case is reported as a harness error (the launcher could not hand it over), not left to end the whole run.
+    $handedOver = $false
+    $handOverError = ""
+    for ($try = 0; $try -lt 20 -and -not $handedOver; $try++) {
+        try { Move-Item -LiteralPath "$req.tmp" -Destination $req -Force -ErrorAction Stop; $handedOver = $true }
+        catch { $handOverError = $_.Exception.Message; Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $handedOver) {
+        $detail = "the launcher could not put the request in place: $handOverError"
+        Set-Content -LiteralPath (Join-Path $outDir "$tag.log") -Value @("HARNESS ERROR: $detail") -Encoding utf8
+        return @{ Exit = $script:HarnessErrorExit; Json = $null; Seconds = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); Served = $true; WorkerDied = $false; HarnessError = $true; HarnessDetail = $detail; Reran = $isRerun }
+    }
     $w.Cases++
     $hardStop = $t0.AddSeconds($timeout + 180)
     while (-not (Test-Path -LiteralPath $done)) {

@@ -125,15 +125,6 @@ public partial class TestRender
 
     // ---------------- the loop ----------------
 
-    private static string? ReadyOrder(string folder, HashSet<string> stuck)
-    {
-        // oldest request first; a request still being written has another name until it is whole;
-        // a request the worker failed but could not move aside is not offered again (the same file, the same write time)
-        return Directory.EnumerateFiles(folder, "*.request").Where(f => !stuck.Contains(StuckKey(f)))
-            .OrderBy(File.GetLastWriteTimeUtc).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
-    }
-
-    private static string StuckKey(string request) => request + "|" + File.GetLastWriteTimeUtc(request).Ticks.ToString(CultureInfo.InvariantCulture);
 
     private async Task ServeLoop(string folder, string[] launchArgs)
     {
@@ -144,23 +135,24 @@ public partial class TestRender
             var defaults = CaptureProcessDefaults();
             Console.Error.WriteLine($"TEST-RENDER serve: waiting for cases in {folder}");
             File.WriteAllText(Path.Combine(folder, "ready"), System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            Func<int, Task> pause = async ms => await ToSignal(GetTree().CreateTimer(ms / 1000.0), SceneTreeTimer.SignalName.Timeout);
             int served = 0;
             int failedCases = 0;
             var stuck = new HashSet<string>(StringComparer.Ordinal);
             while (true)
             {
-                string? request = ReadyOrder(folder, stuck);
+                string? request = ServeRequestTaker.NextRequest(folder, stuck);
                 if (request is null) { await ToSignal(GetTree().CreateTimer(0.02), SceneTreeTimer.SignalName.Timeout); continue; }
                 if (Path.GetFileName(request) == "quit.request") break;
                 // Another process can have the request open for a moment (a scanner, an indexer): a sharing error is retried with a short
                 // backoff (about two seconds in all). If the file stays locked only this case fails, with a harness-error result, and the
                 // worker goes on; any other exception still ends the worker (the catch below).
-                var take = await ServeRequestTaker.TakeAsync(request, async ms => await ToSignal(GetTree().CreateTimer(ms / 1000.0), SceneTreeTimer.SignalName.Timeout));
+                var take = await ServeRequestTaker.TakeAsync(request, pause);
                 if (!take.Taken)
                 {
                     Console.Error.WriteLine($"TEST-RENDER serve: take failed for {Path.GetFileName(request)} at step {take.FailedStep.ToString().ToLowerInvariant()} after {take.Attempts} attempts: " +
                         take.Error!.GetType().Name + ": " + take.Error.Message + " (this case fails as a harness error; the worker keeps serving)");
-                    if (!ServeRequestTaker.FailCase(folder, request, take)) stuck.Add(StuckKey(request));
+                    if (!await ServeRequestTaker.FailCaseAsync(folder, request, take, pause)) stuck.Add(ServeRequestTaker.StuckKey(request));
                     failedCases++;
                     continue;
                 }

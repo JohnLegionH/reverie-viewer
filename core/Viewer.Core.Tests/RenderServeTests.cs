@@ -231,6 +231,30 @@ exit 0
         Assert.Contains(Directory.GetFiles(r.OutDir, "proposal-avatars-edit-height-vulkan.log"), f => File.ReadAllText(f).Contains("HARNESS ERROR"));
     }
 
+    [Fact]
+    public void A_request_the_launcher_cannot_replace_is_a_harness_error_and_does_not_end_the_run()
+    {
+        string root = TestTemp.NewFolder("render-serve-locked");
+        string dir = Path.Combine(root, "serve-vulkan-1");
+        Directory.CreateDirectory(dir);
+        string request = Path.Combine(dir, "case-x-vulkan.request");
+        File.WriteAllText(request, "old");
+        using var hold = new FileStream(request, FileMode.Open, FileAccess.Read, FileShare.None);   // the file a stuck worker left in place, held by another process
+        string script = "$ErrorActionPreference = 'Stop'\r\n. '" + Path.Combine(TestPaths.RepoRoot, "tools", "render-serve.ps1").Replace("'", "''") + "'\r\n" +
+            "if ($env:NV_RENDER_TOOLS_UNDER_TEST) { . (Join-Path $env:NV_RENDER_TOOLS_UNDER_TEST 'render-serve.ps1') }\r\n" +
+            "$p = Start-Process -FilePath (Get-Command powershell.exe).Source -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 60' -PassThru -WindowStyle Hidden\r\n" +
+            $"$script:Serve.Workers['vulkan'] = @{{ Dir = '{dir}'; Process = $p; Cases = 0; Driver = 'vulkan' }}\r\n" +
+            $"$r = Invoke-ServedCase 'vulkan' 'case-x-vulkan' '--tr-fixture=x' 30 '{root}' {{ }}\r\n" +
+            "Stop-Process -Id $p.Id -Force\r\n" +
+            "Write-Output ('HARNESS=' + $r.HarnessError + ' EXIT=' + $r.Exit + ' DETAIL=' + $r.HarnessDetail)\r\n";
+        string path = Path.Combine(root, "fn.ps1");
+        File.WriteAllText(path, script);
+        var (_, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], TimeSpan.FromMinutes(1));
+        _out.WriteLine(output);
+        Assert.Contains("HARNESS=True EXIT=97", output);
+        Assert.Contains("could not put the request in place", output);
+    }
+
     [Theory]
     [InlineData("vulkan", "zoo-vulkan", "\"--tr-fixture=C:\\a b\\zoo.json\" \"--tr-golden=C:\\a b\\g.png\"", true)]
     [InlineData("d3d12", "avatars-vulkan", "--tr-avatars=render --tr-alter=still", true)]

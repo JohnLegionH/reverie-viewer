@@ -86,11 +86,11 @@ public sealed class ServeRequestTakerTests
     }
 
     [Fact]
-    public void Failing_a_case_writes_the_harness_error_and_a_done_file_with_the_harness_exit_code()
+    public async Task Failing_a_case_writes_the_harness_error_and_a_done_file_with_the_harness_exit_code()
     {
         string request = NewRequest(out string folder, "case-b-d3d12");
         var failed = new TakeResult(null, TakeStep.Move, new IOException("The process cannot access the file because it is being used by another process."), 8);
-        bool moved = ServeRequestTaker.FailCase(folder, request, failed);
+        bool moved = await ServeRequestTaker.FailCaseAsync(folder, request, failed, _ => Task.CompletedTask);
         Assert.True(moved);
         Assert.Equal(ServeRequestTaker.HarnessErrorExit.ToString(), File.ReadAllText(Path.Combine(folder, "case-b-d3d12.done")));
         string text = File.ReadAllText(Path.Combine(folder, "case-b-d3d12.harness-error"));
@@ -102,14 +102,55 @@ public sealed class ServeRequestTakerTests
     }
 
     [Fact]
-    public void Failing_a_case_whose_request_cannot_be_moved_says_so_and_still_writes_the_result()
+    public async Task Failing_a_case_whose_request_cannot_be_moved_says_so_and_still_writes_the_result()
     {
         string request = NewRequest(out string folder, "case-c-vulkan");
         using var hold = new FileStream(request, FileMode.Open, FileAccess.Read, FileShare.None);
-        bool moved = ServeRequestTaker.FailCase(folder, request, new TakeResult(null, TakeStep.Read, new IOException("in use"), 8));
+        bool moved = await ServeRequestTaker.FailCaseAsync(folder, request, new TakeResult(null, TakeStep.Read, new IOException("in use"), 8), _ => Task.CompletedTask);
         Assert.False(moved);   // the loop must not pick this request up again
         Assert.True(File.Exists(Path.Combine(folder, "case-c-vulkan.done")));
         Assert.True(File.Exists(Path.Combine(folder, "case-c-vulkan.harness-error")));
+    }
+
+    [Fact]
+    public async Task A_request_that_stays_unmovable_fails_at_the_move_step()
+    {
+        string request = NewRequest(out _);
+        using var hold = new FileStream(request, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);   // readable, not movable
+        var r = await ServeRequestTaker.TakeAsync(request, _ => Task.CompletedTask);
+        Assert.False(r.Taken);
+        Assert.Equal(TakeStep.Move, r.FailedStep);
+        Assert.Equal(ServeRequestTaker.BackoffMs.Length + 1, r.Attempts);
+    }
+
+    [Fact]
+    public async Task The_files_a_failed_case_writes_are_retried_when_they_are_locked_too()
+    {
+        string request = NewRequest(out string folder, "case-d-vulkan");
+        string done = Path.Combine(folder, "case-d-vulkan.done.tmp");
+        var hold = new FileStream(done, FileMode.Create, FileAccess.Write, FileShare.None);   // the scanner has the done file's temporary open
+        var waits = new List<int>();
+        try
+        {
+            bool moved = await ServeRequestTaker.FailCaseAsync(folder, request, new TakeResult(null, TakeStep.Read, new IOException("in use"), 8), Pauses(waits, n => { if (n == 2) hold.Dispose(); }));
+            Assert.True(moved);
+            Assert.Equal(2, waits.Count);
+            Assert.Equal("97", File.ReadAllText(Path.Combine(folder, "case-d-vulkan.done")));
+        }
+        finally { hold.Dispose(); }
+    }
+
+    [Fact]
+    public void A_request_that_could_not_be_moved_aside_is_not_offered_again_until_it_is_replaced()
+    {
+        string request = NewRequest(out string folder, "case-e-vulkan");
+        var stuck = new HashSet<string>();
+        Assert.Equal(request, ServeRequestTaker.NextRequest(folder, stuck));
+        stuck.Add(ServeRequestTaker.StuckKey(request));
+        Assert.Null(ServeRequestTaker.NextRequest(folder, stuck));
+        File.WriteAllLines(request, new[] { "timeout=60", "--tr-tag=case-e-vulkan" });
+        File.SetLastWriteTimeUtc(request, DateTime.UtcNow.AddMinutes(1));   // the launcher wrote a new request of the same name
+        Assert.Equal(request, ServeRequestTaker.NextRequest(folder, stuck));
     }
 
     // ---- the serving loop itself (it needs the engine, so it is checked by what its source does) ----
@@ -137,7 +178,8 @@ public sealed class ServeRequestTakerTests
     public void The_serving_loop_fails_only_the_case_when_the_take_fails_and_logs_the_step_and_the_exception()
     {
         string loop = ServeLoopSource();
-        Assert.Contains("ServeRequestTaker.FailCase(", loop);
+        Assert.Matches(new Regex(@"FailCaseAsync\([^;]*stuck\.Add\([^;]*;\s*failedCases\+\+;\s*continue;", RegexOptions.Singleline), loop);   // a failed case that stays in place is remembered, and the loop moves on
+        Assert.Contains("NextRequest(folder, stuck)", loop);
         Assert.Contains("take failed", loop);
         Assert.Matches(new Regex(@"take failed.*FailedStep.*Error", RegexOptions.Singleline), loop);
     }
