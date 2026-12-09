@@ -140,9 +140,15 @@ function Read-DoneCode([string]$done) {
     }
 }
 
-# Runs one case in the worker of its backend. Returns @{ Exit; Json; Seconds; Served = $true; WorkerDied }, or $null when no worker could be had
+# The exit code the worker writes in a case's done file when it could not take the case's request file (TestRender.Serve.cs, ServeRequestTaker):
+# a fault of the harness, not a result of the viewer. The worker also writes <tag>.harness-error (the step and the exception).
+$script:HarnessErrorExit = 97
+
+# Runs one case in the worker of its backend. Returns @{ Exit; Json; Seconds; Served = $true; WorkerDied; HarnessError; HarnessDetail; Reran }, or $null when no worker could be had
 # (the caller then runs the case the old way). $launcher: see Start-ServeWorker.
-function Invoke-ServedCase([string]$driver, [string]$tag, [string]$extra, [int]$timeout, [string]$outDir, [scriptblock]$launcher) {
+# A harness error (the worker could not take the request) is run once more, automatically; if it happens again the result says so
+# (HarnessError = $true, HarnessDetail = the worker's text) so the caller reports it as the harness's fault and not as a failure of the viewer.
+function Invoke-ServedCase([string]$driver, [string]$tag, [string]$extra, [int]$timeout, [string]$outDir, [scriptblock]$launcher, [bool]$isRerun = $false) {
     $t0 = Get-Date
     $w = $script:Serve.Workers[$driver]
     if ($w -and $w.Process.HasExited) { $script:Serve.Workers.Remove($driver); $w = $null }
@@ -160,7 +166,19 @@ function Invoke-ServedCase([string]$driver, [string]$tag, [string]$extra, [int]$
     $lines = @("timeout=$timeout", "--test-render", "--tr-out=$outDir", "--tr-tag=$tag") + (ConvertTo-CaseArgs $extra)
     $req = Join-Path $dir "$tag.request"
     [System.IO.File]::WriteAllLines("$req.tmp", [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
-    Move-Item -LiteralPath "$req.tmp" -Destination $req
+    # -Force: a request the worker could not move aside is replaced. If the file is still locked, the move is tried again for about two
+    # seconds, and then the case is reported as a harness error (the launcher could not hand it over), not left to end the whole run.
+    $handedOver = $false
+    $handOverError = ""
+    for ($try = 0; $try -lt 20 -and -not $handedOver; $try++) {
+        try { Move-Item -LiteralPath "$req.tmp" -Destination $req -Force -ErrorAction Stop; $handedOver = $true }
+        catch { $handOverError = $_.Exception.Message; Start-Sleep -Milliseconds 100 }
+    }
+    if (-not $handedOver) {
+        $detail = "the launcher could not put the request in place: $handOverError"
+        Set-Content -LiteralPath (Join-Path $outDir "$tag.log") -Value @("HARNESS ERROR: $detail") -Encoding utf8
+        return @{ Exit = $script:HarnessErrorExit; Json = $null; Seconds = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); Served = $true; WorkerDied = $false; HarnessError = $true; HarnessDetail = $detail; Reran = $isRerun }
+    }
     $w.Cases++
     $hardStop = $t0.AddSeconds($timeout + 180)
     while (-not (Test-Path -LiteralPath $done)) {
@@ -174,7 +192,15 @@ function Invoke-ServedCase([string]$driver, [string]$tag, [string]$extra, [int]$
     }
     $code = 2
     $died = $false
-    if (Test-Path -LiteralPath $done) { $code = Read-DoneCode $done }
+    $harness = $null
+    if (Test-Path -LiteralPath $done) {
+        $code = Read-DoneCode $done
+        if ($code -eq $script:HarnessErrorExit) {
+            $he = Join-Path $dir "$tag.harness-error"
+            $harness = if (Test-Path -LiteralPath $he) { ((Get-Content -LiteralPath $he) -join "; ") } else { "the worker wrote no detail" }
+            if (Test-Path -LiteralPath $he) { Move-Item -LiteralPath $he -Destination ("$he." + [guid]::NewGuid().ToString("N").Substring(0, 8)) }   # kept as evidence, out of the rerun's way
+        }
+    }
     else {
         $died = $true
         $w.Process.WaitForExit(15000) | Out-Null
@@ -185,8 +211,18 @@ function Invoke-ServedCase([string]$driver, [string]$tag, [string]$extra, [int]$
         if (Test-Path -LiteralPath $workerLog) { Set-Content -LiteralPath (Join-Path $outDir "$tag.log") -Value (@("the process serving this case ended with exit $code before the case finished; its log follows") + (Get-Content -LiteralPath $workerLog -Tail 40)) -Encoding utf8 }
     }
     $j = if ((Test-Path -LiteralPath $json) -and (Get-Item -LiteralPath $json).LastWriteTime -ge $t0.AddSeconds(-1)) { Get-Content -Raw -LiteralPath $json | ConvertFrom-Json } else { $null }
+    if ($harness) {
+        if (-not $isRerun) {
+            Write-Host "harness error on $tag (the serving process could not take the request: $harness); running it once more"
+            $again = Invoke-ServedCase $driver $tag $extra $timeout $outDir $launcher $true
+            if ($again) { $again.Reran = $true }
+            return $again
+        }
+        Set-Content -LiteralPath (Join-Path $outDir "$tag.log") -Value @("HARNESS ERROR: the serving process could not take this case's request file, twice; the viewer did not run the case", $harness) -Encoding utf8
+        return @{ Exit = $code; Json = $null; Seconds = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); Served = $true; WorkerDied = $false; HarnessError = $true; HarnessDetail = $harness; Reran = $true }
+    }
     if (-not $died) { Set-Content -LiteralPath (Join-Path $outDir "$tag.log") -Value "served by process $($w.Process.Id) as case $($w.Cases) of its batch; exit $code" -Encoding utf8 }
-    return @{ Exit = $code; Json = $j; Seconds = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); Served = $true; WorkerDied = $died }
+    return @{ Exit = $code; Json = $j; Seconds = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); Served = $true; WorkerDied = $died; HarnessError = $false; Reran = $isRerun }
 }
 
 # Asks every worker to leave and waits for it; a worker that does not leave within the time is stopped (its process tree).

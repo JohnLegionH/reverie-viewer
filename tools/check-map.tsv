@@ -44,7 +44,7 @@
 \.(gdshader|gdshaderinc|glsl)$|/Shaders?/	full
 # The engine side: what every picture goes through.
 # full because: the render harness and the engine start-up, window and diagnostics code run in every render case.
-^host/Viewer\.Godot/(TestRender\.cs|TestRender\.Serve\.cs|TestRender\.FrameFigures\.cs|StartupCheck\.cs|TestWindow\.cs|GraphicsBackendInfo\.cs|PresentDiagnostics\.cs|FrameSentinel\.cs|EngineLogger\.cs|MemorySplit\.cs)$	full
+^host/Viewer\.Godot/(TestRender\.cs|TestRender\.Serve\.cs|ServeRequestTaker\.cs|TestRender\.FrameFigures\.cs|StartupCheck\.cs|TestWindow\.cs|GraphicsBackendInfo\.cs|PresentDiagnostics\.cs|FrameSentinel\.cs|EngineLogger\.cs|MemorySplit\.cs)$	full
 # full because: the world presenter, texture hub, warm-up and engine-resource bookkeeping draw or free everything every case shows.
 ^host/Viewer\.Godot/Presentation/(WorldPresenter|Rids|KeptCollections|PipelineWarmup|JitWarmup|PreparedUpload|VideoMemory|LoggedErrorReleases|HeldValues|FrameProbe|TextureHub)[.A-Za-z]*\.cs$	full
 # full because: the camera, the capture replay and the platform paths and settings are read by every render run (the replay feeds the world model as the session does).
