@@ -303,7 +303,7 @@ public sealed class EnvironmentLayer(Rid scenario, WorldEnvironment world, Direc
     /// probe ambiance. The map is made again when the sky frame changes (the official viewer refreshes its default probe every two seconds; the sky is applied about that often).
     /// Under any other sky the ambiance is 0 and the shaders keep the classic ambient.
     /// </summary>
-    private void SetProbe(bool hdr, SkyFrame f)
+    private void SetProbe(bool hdr, SkyFrame f, SkyTables? tables)
     {
         _probeHdr = hdr;
         if (!hdr) { RenderingServer.GlobalShaderParameterSet(ProbeAmbianceName, 0f); return; }
@@ -312,26 +312,18 @@ public sealed class EnvironmentLayer(Rid scenario, WorldEnvironment world, Direc
         RenderingServer.GlobalShaderParameterSet(ProbeSunName, new Vector3(passSun.X, passSun.Y, passSun.Z));
         if (_probeAtlas is null || _probeFrame != f)
         {
-            BuildProbeAtlas(f);
+            BuildProbeAtlas(f, tables);
             _captureWanted = true;   // the world under the new sky is lit by a new sun
         }
         RenderingServer.GlobalShaderParameterSet(ProbeAmbianceName, f.ProbeAmbiance);
     }
 
     /// <summary>Makes the irradiance map of the sky probe (the sky and, when a capture is held, the world drawn over it) and puts it in the picture the shaders read.</summary>
-    private void BuildProbeAtlas(SkyFrame f)
+    private void BuildProbeAtlas(SkyFrame f, SkyTables? tables = null)
     {
         // the irradiance map as one picture (SkyProbe.Atlas); no engine collection is needed for it
-        _probeIrradiance = SkyProbe.Irradiance(f, 1f, _probeWorld);
-        var rgb = SkyProbe.Atlas(_probeIrradiance);
-        var bytes = new byte[SkyProbe.AtlasWidth * SkyProbe.AtlasHeight * 16];
-        for (int k = 0; k < SkyProbe.AtlasWidth * SkyProbe.AtlasHeight; k++)
-        {
-            System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16, 4), rgb[k * 3]);
-            System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16 + 4, 4), rgb[k * 3 + 1]);
-            System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16 + 8, 4), rgb[k * 3 + 2]);
-            System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16 + 12, 4), 1f);
-        }
+        _probeIrradiance = tables?.Irradiance ?? SkyProbe.Irradiance(f, 1f, _probeWorld);
+        var bytes = tables?.ProbeAtlas ?? SkyTables.AtlasBytes(_probeIrradiance);
         if (_probeAtlasImage is null)
         {
             _probeAtlasImage = Image.CreateFromData(SkyProbe.AtlasWidth, SkyProbe.AtlasHeight, false, Image.Format.Rgbaf, bytes);
@@ -950,6 +942,45 @@ void fragment() {
 
     public void Apply(RegionEnvironment env, SkyFrame f, float? waterHeight, int regionSizeX, int regionSizeY, float timeSeconds = 0f)
     {
+        _step.Cancel();   // what is applied now supersedes a day step still being built
+        Apply(env, f, waterHeight, regionSizeX, regionSizeY, timeSeconds, null);
+    }
+
+    // The day cycle's own steps: the textures' contents take tens of milliseconds to work out, so they are built on a worker
+    // and the whole step is applied when they are ready. The official viewer has no such step on its drawing thread (its
+    // sky is worked out in the shaders: llenvironment.cpp LLEnvironment::update).
+    private readonly SkyStepBuild<SkyTables> _step = new();
+    private RegionEnvironment? _stepEnv;
+
+    /// <summary>The day steps applied by every layer of this process (the full frame log writes it down).</summary>
+    public static int StepsApplied { get; private set; }
+
+    /// <summary>A day step is being built and not yet applied.</summary>
+    public bool StepPending => _step.Pending;
+
+    /// <summary>Whether a step to <paramref name="f"/> has textures to build: a sky that does not change over its day (one keyframe, a fixed sky) has none.</summary>
+    public bool NeedsBuild(SkyFrame f) => _profileFrame != f;
+
+    /// <summary>Begins a step of the day cycle to <paramref name="f"/>; nothing on screen changes until <see cref="TryApplyStep"/> takes it.</summary>
+    public void StartStep(RegionEnvironment env, SkyFrame f)
+    {
+        _stepEnv = env;
+        bool hdr = HdrEnabled && ColourPath.IsHdr(f.ProbeAmbiance), clouds = CloudsEnabled;
+        var seen = _probeWorld;
+        _step.Start(() => SkyTables.Build(f, hdr, clouds, seen));
+    }
+
+    /// <summary>Applies the step begun by <see cref="StartStep"/> once it has been built.</summary>
+    public bool TryApplyStep(float? waterHeight, int regionSizeX, int regionSizeY, float timeSeconds)
+    {
+        if (!_step.TryTake(out var tables)) return false;
+        Apply(_stepEnv!, tables.Frame, waterHeight, regionSizeX, regionSizeY, timeSeconds, tables);
+        StepsApplied++;
+        return true;
+    }
+
+    private void Apply(RegionEnvironment env, SkyFrame f, float? waterHeight, int regionSizeX, int regionSizeY, float timeSeconds, SkyTables? tables)
+    {
         Frame = f;
         // light: the sun, or the moon when the sun is below the horizon (spec 2)
         bool night = f.SunDirection.Z < 0;
@@ -976,16 +1007,9 @@ void fragment() {
         var horizon = Display(SkyLighting.ToDisplay(SkyLighting.Horizon(f)));
         if (_skyProfile is null || _profileFrame != f || _profileHdr != hdr)
         {
-            var profile = hdr ? SkyLighting.DomeProfileHdr(f) : SkyLighting.DomeProfile(f);
+            using var domeProbe = FrameProbe.Begin(FrameProbe.EnvDome);
             const int pw = SkyLighting.DomeElevations, ph = SkyLighting.DomeAzimuths;
-            var bytes = new byte[profile.Length * 16];
-            for (int k = 0; k < profile.Length; k++)
-            {
-                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16, 4), profile[k].X);
-                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16 + 4, 4), profile[k].Y);
-                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16 + 8, 4), profile[k].Z);
-                System.BitConverter.TryWriteBytes(new System.Span<byte>(bytes, k * 16 + 12, 4), 1f);
-            }
+            var bytes = tables is { } built && built.Hdr == hdr ? built.Dome : SkyTables.DomeBytes(f, hdr);
             if (_skyProfile is null)
             {
                 _skyProfileImage = Image.CreateFromData(pw, ph, false, Image.Format.Rgbaf, bytes);
@@ -1022,7 +1046,7 @@ void fragment() {
         SetHdrPass(hdr, f);
         // the light's direction, for the angle between a view ray and the light (the official glow term)
         _skyMaterial.SetShaderParameter(EngineNames.LightDir, toLight);
-        ApplyClouds(f);
+        using (FrameProbe.Begin(FrameProbe.EnvClouds)) ApplyClouds(f, tables);
         e.BackgroundMode = global::Godot.Environment.BGMode.Sky;
         e.Sky = _sky;
         _skyInstalled = true;
@@ -1049,7 +1073,7 @@ void fragment() {
         // what the engine adds as ambient to every face, taken off again by the shaders so the sum they work out is the official one
         RenderingServer.GlobalShaderParameterSet(ClassicAmbientAdded, new Vector3(System.Math.Clamp(engineAmbient.X, 0f, 1f), System.Math.Clamp(engineAmbient.Y, 0f, 1f), System.Math.Clamp(engineAmbient.Z, 0f, 1f)));
         RenderingServer.GlobalShaderParameterSet(ClassicOn, hdr ? 2f : 1f);
-        SetProbe(hdr, f);
+        using (FrameProbe.Begin(FrameProbe.EnvProbe)) SetProbe(hdr, f, tables);
         ApplyGamma(e);
         // a sky that takes the tone-mapped path is hazed by the official haze pass (HdrTonemapEffect), not by the engine's fog; every other sky keeps the engine's fog
         e.FogEnabled = !hdr;
@@ -1060,6 +1084,7 @@ void fragment() {
         // water
         if (waterHeight is { } wh)
         {
+            using var waterProbe = FrameProbe.Begin(FrameProbe.EnvWater);
             if (!_waterInstance.IsValid) CreateWater(regionSizeX, regionSizeY);
             _waterOrigin = new Vector3(regionSizeX / 2f, wh, -regionSizeY / 2f);
             RenderingServer.InstanceSetTransform(_waterInstance, new Transform3D(Basis.Identity, _waterOrigin));
@@ -1135,7 +1160,7 @@ void fragment() {
     }
 
     /// <summary>The cloud layer's profiles, noise picture and parameters for a frame (nothing is made while <see cref="CloudsEnabled"/> is off).</summary>
-    private void ApplyClouds(SkyFrame f)
+    private void ApplyClouds(SkyFrame f, SkyTables? tables)
     {
         if (!CloudsEnabled)
         {
@@ -1145,16 +1170,7 @@ void fragment() {
         if (_cloudSun is null || _cloudProfileFrame != f)
         {
             const int pw = SkyLighting.DomeElevations, ph = SkyLighting.DomeAzimuths;
-            var sunBytes = new byte[pw * ph * 16];
-            var ambBytes = new byte[pw * ph * 16];
-            for (int j = 0; j < ph; j++)
-                for (int k = 0; k < pw; k++)
-                {
-                    var t = CloudLighting.VertexTerms(f, SkyLighting.DomeElevation(k, pw), SkyLighting.DomeAzimuth(j, ph));
-                    int o = (j * pw + k) * 16;
-                    Put(sunBytes, o, t.Sun.X, t.Sun.Y, t.Sun.Z, t.AltitudeBlend);
-                    Put(ambBytes, o, t.Ambient.X, t.Ambient.Y, t.Ambient.Z, 1f);
-                }
+            var (sunBytes, ambBytes) = tables is { CloudSun: { } sunMade, CloudAmbient: { } ambMade } ? (sunMade, ambMade) : SkyTables.CloudBytes(f);
             if (_cloudSun is null)
             {
                 _cloudSunImage = Image.CreateFromData(pw, ph, false, Image.Format.Rgbaf, sunBytes);
@@ -1189,14 +1205,6 @@ void fragment() {
         m.SetShaderParameter(CloudShiftName, new Vector2(-l.Y * 0.0125f, -l.X * 0.0125f));
         SetCloudScroll(_cloudScroll);
         if (!_cloudOn) { m.SetShaderParameter(CloudOnName, 1f); _cloudOn = true; }
-    }
-
-    private static void Put(byte[] b, int o, float x, float y, float z, float w)
-    {
-        System.BitConverter.TryWriteBytes(new System.Span<byte>(b, o, 4), x);
-        System.BitConverter.TryWriteBytes(new System.Span<byte>(b, o + 4, 4), y);
-        System.BitConverter.TryWriteBytes(new System.Span<byte>(b, o + 8, 4), z);
-        System.BitConverter.TryWriteBytes(new System.Span<byte>(b, o + 12, 4), w);
     }
 
     /// <summary>Moves the clouds: the scroll the large texture's offset is shifted by (<see cref="CloudScroll"/>). Cheap; called every frame.</summary>
@@ -1350,7 +1358,7 @@ void fragment() {
         _cloudSunImage?.Dispose(); _cloudSunImage = null; _cloudAmbImage?.Dispose(); _cloudAmbImage = null; _cloudNoiseImage?.Dispose(); _cloudNoiseImage = null;
         _cloudProfileFrame = null; _cloudApplied = null; _cloudOn = false;
         _skyProfileImage?.Dispose(); _skyProfileImage = null;
-        _profileFrame = null; _profileHdr = false;
+        _profileFrame = null; _profileHdr = false; _step.Cancel();
         if (_hdrSet) { world.Compositor = null; _hdrSet = false; }
         _hdrCompositor?.Dispose(); _hdrCompositor = null; _hdrEffect?.Dispose(); _hdrEffect = null;
         _capture?.Dispose(); _capture = null; _probeWorld = null; _captureWanted = false; _captureWorldVersion = -1; _probeHdr = false;

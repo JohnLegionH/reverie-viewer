@@ -53,6 +53,10 @@ public static class FrameProbe
     public static readonly int WpFrame = Register("wp.frame (rest)");
     public static readonly int WpDetails = Register("wp.details");
     public static readonly int WpEnvironment = Register("wp.environment");
+    public static readonly int EnvDome = Register("env.sky profile");
+    public static readonly int EnvClouds = Register("env.cloud profiles");
+    public static readonly int EnvProbe = Register("env.sky probe map");
+    public static readonly int EnvWater = Register("env.water");
     public static readonly int WpDisposal = Register("wp.disposal");
     public static readonly int WpApply = Register("wp.apply (queue, bookkeeping)");
     public static readonly int WpTerrain = Register("wp.terrain");
