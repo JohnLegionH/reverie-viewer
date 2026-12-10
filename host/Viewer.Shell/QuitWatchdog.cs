@@ -24,6 +24,8 @@ public sealed class QuitWatchdog
     /// <summary>The exit code of a process ended by the watchdog (a clean quit exits 0).</summary>
     public const int ExitCode = 70;
 
+    private static readonly TimeSpan LogWait = TimeSpan.FromSeconds(1);
+
     private readonly CoreLog _log;
     private readonly Action<int> _terminate;
     private readonly TimeSpan _limit;
@@ -71,19 +73,26 @@ public sealed class QuitWatchdog
         string[] names;
         try { names = _holding?.Invoke().ToArray() ?? []; }
         catch (Exception) { names = ["(the thread list could not be read)"]; }
-        try
+        // on its own thread: a console nobody reads would hold the line, and the process must still end
+        var line = new Thread(() =>
         {
-            _log.Error("quit.stalled", null, CoreLog.F("stage", stage), CoreLog.F("limit-seconds", _limit.TotalSeconds),
-                CoreLog.F("threads-still-running", names.Length == 0 ? "none of the viewer's own" : string.Join(",", names)));
-        }
-        catch (Exception) { /* the log is a convenience; the process still ends */ }
+            try
+            {
+                _log.Error("quit.stalled", null, CoreLog.F("stage", stage), CoreLog.F("limit-seconds", _limit.TotalSeconds),
+                    CoreLog.F("threads-still-running", names.Length == 0 ? "none of the viewer's own" : string.Join(",", names)));
+            }
+            catch (Exception) { /* the log is a convenience; the process still ends */ }
+        }) { IsBackground = true, Name = "quit-watchdog-log" };
+        line.Start();
+        line.Join(LogWait);
         _terminate(ExitCode);
     }
 
     /// <summary>Ends this process at once, without running the engine's shutdown (the stalled part).</summary>
     public static void TerminateThisProcess(int exitCode)
     {
-        try { Console.Out.Flush(); Console.Error.Flush(); } catch (Exception) { /* nothing more to flush */ }
+        // the error stream is not flushed: it flushes after every write, and a flush here would wait behind a write that cannot finish
+        try { Console.Out.Flush(); } catch (Exception) { /* nothing more to flush */ }
         if (OperatingSystem.IsWindows())
             TerminateProcess(GetCurrentProcess(), (uint)exitCode);
         Environment.Exit(exitCode);

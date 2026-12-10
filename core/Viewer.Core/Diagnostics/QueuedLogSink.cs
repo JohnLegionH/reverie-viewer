@@ -8,10 +8,10 @@ namespace Viewer.Core.Diagnostics;
 /// <summary>
 /// A writer thread in front of the log's outputs, for lines written every frame. An output can stop taking writes (a console pipe
 /// nobody reads, a busy disk); a line given to <see cref="Deferred"/> is only put in a bounded queue, so the caller never waits for
-/// that. A line given to <see cref="Write"/> is written on the calling thread as without a queue, unless queued lines are still
-/// waiting: then it goes behind them, which keeps the lines in order and keeps its caller from waiting for the writer. A full queue
-/// drops the line and counts it; the count is written after the next line that gets through. The thread starts with the first
-/// deferred line, so a session that never defers one writes everything directly.
+/// that. The thread starts with the first deferred line. From then on every line goes through the queue, those given to
+/// <see cref="Write"/> too: lines stay in order, and no caller is the one that meets a stopped output. A session that never defers a
+/// line writes everything directly. A full queue drops the line and counts it; the count is written after the next line that gets
+/// through.
 /// </summary>
 public sealed class QueuedLogSink : ILogSink
 {
@@ -28,10 +28,8 @@ public sealed class QueuedLogSink : ILogSink
     private readonly object _sync = new();
     private readonly Queue<LogEntry> _queue = new();
     private Thread? _thread;
-    private bool _writing;      // the writer holds a line it took from the queue
     private bool _closing;      // quit: the writer ends once the queue is empty
     private bool _closed;       // the writer has ended; every line is written directly
-    private bool _abandoned;    // quit gave up on a stuck output: nothing more is written by a caller
     private long _dropped;
 
     public QueuedLogSink(ILogSink inner, int capacity = DefaultCapacity)
@@ -48,8 +46,7 @@ public sealed class QueuedLogSink : ILogSink
     {
         lock (_sync)
         {
-            if (_abandoned) return;
-            if (!_closed && (_writing || _queue.Count > 0))
+            if (_thread is not null && !_closed)
             {
                 Enqueue(entry);
                 return;
@@ -62,7 +59,6 @@ public sealed class QueuedLogSink : ILogSink
     {
         lock (_sync)
         {
-            if (_abandoned) return;
             if (!_closed)
             {
                 if (_thread is null)
@@ -95,7 +91,6 @@ public sealed class QueuedLogSink : ILogSink
             LogEntry? entry;
             lock (_sync)
             {
-                _writing = false;
                 while (_queue.Count == 0 && !_closing)
                     Monitor.Wait(_sync);
                 if (!_queue.TryDequeue(out entry) && _dropped == 0)
@@ -103,7 +98,6 @@ public sealed class QueuedLogSink : ILogSink
                     _closed = true;
                     return;
                 }
-                _writing = true;
             }
             if (entry is not null)
                 Output(entry);
@@ -129,8 +123,8 @@ public sealed class QueuedLogSink : ILogSink
     }
 
     /// <summary>For the quit: writes what is queued, waiting at most <paramref name="limit"/>. Lines written afterwards go directly to
-    /// the outputs. False when the limit ran out because an output is not taking writes: the lines still queued are given up, and so
-    /// is every later line, so that no caller is held by that output while the viewer shuts down.</summary>
+    /// the outputs. False when the limit ran out first: the writer goes on with what is left for as long as the process lasts, and
+    /// later lines still join the queue, so no caller is held by a stopped output while the viewer shuts down.</summary>
     public bool Close(TimeSpan limit)
     {
         Thread? thread;
@@ -145,14 +139,7 @@ public sealed class QueuedLogSink : ILogSink
             }
             Monitor.PulseAll(_sync);
         }
-        if (thread.Join(limit))
-            return true;
-        lock (_sync)
-        {
-            if (_closed) return true;
-            _abandoned = true;
-            return false;
-        }
+        return thread.Join(limit);
     }
 
     private sealed class DeferredSink(QueuedLogSink owner) : ILogSink

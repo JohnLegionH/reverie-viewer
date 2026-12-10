@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using Viewer.Core.Diagnostics;
+using Viewer.Shell;
 using Xunit;
 
 namespace Viewer.Core.Tests;
@@ -27,6 +28,7 @@ public class QueuedLogSinkTests
         private readonly List<LogEntry> _written = [];
         public readonly ManualResetEventSlim Entered = new(false);
         public void Release() => _open.Set();
+        public void Stop() { _open.Reset(); Entered.Reset(); }
         public void Write(LogEntry entry)
         {
             Entered.Set();
@@ -146,6 +148,7 @@ public class QueuedLogSinkTests
         bool returned = post.Join(Cap);
         bool closed = false;
         var close = Run(() => closed = queue.Close(TimeSpan.FromSeconds(30)));
+        Assert.False(close.Join(200), "close returned with lines still pending");
         sink.Release();
         Assert.True(close.Join(Cap));
         post.Join(Cap);
@@ -202,6 +205,58 @@ public class QueuedLogSinkTests
         Assert.Equal(Environment.CurrentManagedThreadId, writer);
     }
 
+    [Fact]
+    public void Once_the_frame_log_has_written_no_line_waits_for_a_stopped_output_even_with_nothing_queued()
+    {
+        var sink = new GateSink();
+        sink.Release();
+        var queue = new QueuedLogSink(sink);
+        queue.Deferred.Write(Entry("frame1"));
+        Assert.True(SpinWait.SpinUntil(() => sink.Written.Count == 1, Cap));
+        Thread.Sleep(100);   // the writer is idle again
+        sink.Stop();         // the output stops taking writes
+        var other = Run(() => queue.Write(Entry("other")));
+        bool returned = other.Join(Cap);
+        sink.Release();
+        other.Join(Cap);
+        Assert.True(queue.Close(Cap));
+        Assert.True(returned, "a line outside the frame log waited for the stopped output");
+        Assert.Equal(["frame1", "other"], sink.Events);
+    }
+
+    [Fact]
+    public void A_slow_output_that_outlasts_the_quit_limit_still_gets_the_later_lines()
+    {
+        var sink = new GateSink();
+        var queue = new QueuedLogSink(sink);
+        queue.Deferred.Write(Entry("frame1"));
+        Assert.True(sink.Entered.Wait(Cap));
+        Assert.False(queue.Close(TimeSpan.FromMilliseconds(50)));
+        queue.Write(Entry("quit.stage"));
+        sink.Release();
+        Assert.True(queue.Close(Cap));
+        Assert.Equal(["frame1", "quit.stage"], sink.Events);
+    }
+
+    [Fact]
+    public void The_quit_watchdog_ends_the_process_when_its_own_log_line_cannot_be_written()
+    {
+        var sink = new GateSink();
+        var ended = new ManualResetEventSlim(false);
+        new QuitWatchdog(new CoreLog(sink, "viewer"), _ => ended.Set(), TimeSpan.FromMilliseconds(50)).Arm();
+        bool terminated = ended.Wait(Cap);
+        sink.Release();
+        Assert.True(terminated, "the watchdog waited for its log line");
+    }
+
+    [Fact]
+    public void Ending_the_process_does_not_flush_the_console_error_stream()
+    {
+        // that flush waits for the lock a write to an unread pipe holds; the stream flushes itself after every write
+        var source = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "QuitWatchdog.cs"));
+        Assert.DoesNotContain("Console.Error.Flush", source);
+    }
+
     private sealed class ThreadSink(Action seen) : ILogSink
     {
         public void Write(LogEntry entry) => seen();
@@ -220,7 +275,9 @@ public class QueuedLogSinkTests
     {
         var main = Host("Main.cs");
         Assert.Contains("new QueuedLogSink(", main);
-        Assert.Contains("_logQueue.Deferred", Host("Main.FrameTime.cs"));
+        var hooks = Host("Main.FrameTime.cs");
+        Assert.Contains("new CoreLog(_logQueue.Deferred", hooks);
+        Assert.Contains("new FrameTimeLog((evt, fields) => lines.Info(evt, fields), mode)", hooks);
         int exit = main.IndexOf("public override void _ExitTree()", StringComparison.Ordinal);
         int close = main.IndexOf("_logQueue?.Close(", exit, StringComparison.Ordinal);
         int firstStage = main.IndexOf("_quitWatchdog.Enter(", exit, StringComparison.Ordinal);
