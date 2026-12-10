@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Viewer.Core.Diagnostics;
 using Viewer.Core.Protocol;
 using Viewer.Core.World;
 using Viewer.Godot.Presentation;
@@ -33,6 +34,10 @@ public partial class TestRender
     ///            viewer's main loop makes for each neighbour each frame; where the offset would not have put it the background shows.
     ///   lit:     particles that are not fullbright in the add, premultiplied-alpha and multiply modes: a lit square drawn with alpha 1 gives the lit colour of the picture's colour
     ///            (the same lighting for every square, which all face the camera), and each mode's square must be what that colour gives under the mode's arithmetic.
+    ///   prepared: the texture picture again, with the texture source set up as the viewer sets it up (the engine image made with the decode, the level handed
+    ///            back with no pixels of its own).
+    ///   failed:  a level that comes back with neither pixels nor an engine image: the particle is drawn as the flat grey the official viewer binds for a texture
+    ///            it cannot have (llrender.cpp:254-259, llviewertexture.cpp:383-409), and the failure is logged once however many frames are drawn.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
     /// </summary>
     private async Task<int> ParticlesRun(string kind, string? golden, string? alter)
@@ -55,6 +60,10 @@ public partial class TestRender
             [quarters] = LmvTexture.EncodeLossless(16, 16, QuarterPixels(16)),
             [faint] = LmvTexture.EncodeUpload(8, 8, SolidPixels(8, 8, 255, 255, 255, FaintAlpha), true)   /* with the alpha plane; at this size stored losslessly */,
         });
+        var logged = new ParticleLogSink();
+        textures.Log = new CoreLog(logged, "test-render");
+        if (kind == "prepared") textures.Prepare = d => d.Mips is null ? null : PreparedUpload.Make(d);   // as PrimLayer does
+        if (kind == "failed") textures.Prepare = _ => new object();
         var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
         ParticleHost? host = null;
         NeighbourStack? stack = null;
@@ -67,6 +76,8 @@ public partial class TestRender
         {
             case "blend": extra = BuildBlendScene(frame, white, rig.Camera, probes); break;
             case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
+            case "prepared": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
+            case "failed": extra = BuildFailedScene(frame, white, rig.Camera, probes); break;
             case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
             case "fade": extra = BuildFadeScene(frame, faint, rig.Camera, probes); break;
             case "lit": extra = BuildLitScene(frame, white, rig.Camera, probes); break;
@@ -87,7 +98,7 @@ public partial class TestRender
                 layer.Dispose();
                 layer = host.Layer;
                 break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, lit, world or neighbour");
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, lit, world, neighbour, prepared or failed");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
@@ -141,6 +152,9 @@ public partial class TestRender
         };
         if (failed > 0)
             _failures.Add($"particles {kind}: {failed} of {probes.Count} probes off (first: {probes.Zip(rows, (p, r) => (p, r)).First(t => !(bool)t.r.GetType().GetProperty("ok")!.GetValue(t.r)!).p.Name})");
+        int failureLines = logged.Entries.Count(e => e.Event == "particles.texture.failed");
+        if (kind is "prepared" or "failed" && failureLines != (kind == "failed" ? 1 : 0))
+            _failures.Add($"particles {kind}: {failureLines} failure lines logged");
         if (waited >= 400)
             _failures.Add("particles: a batch still waits for its texture after 400 frames");
         if (golden is not null)
@@ -272,6 +286,26 @@ public partial class TestRender
             probes.Add(new Probe("outside " + name, px, py, i => i.GetPixel(2, 2), 0.01));
         }
         return new { square = "6 m wide, 3 m high, 10 m away" };
+    }
+
+    private object BuildFailedScene(ParticleDrawFrame frame, Guid texture, Camera3D cam, List<Probe> probes)
+    {
+        var key = new ParticleBatchKey(texture, ParticleFlags.BlendSourceAlpha, ParticleFlags.BlendOneMinusSourceAlpha, true, false);
+        var at = new System.Numerics.Vector3(0, 10, 0);
+        Single(frame, key).Add(QuadFacing(at, new System.Numerics.Vector2(4f, 4f), System.Numerics.Vector4.One));
+        var grey = new Color(127f / 255f, 127f / 255f, 127f / 255f);
+        foreach (var (name, dx, dz) in new[] { ("centre", 0f, 0f), ("near a corner", 1.7f, 1.7f) })
+        {
+            var (px, py) = PixelOf(cam, at + new System.Numerics.Vector3(dx, 0, dz));
+            probes.Add(new Probe("grey " + name, px, py, _ => grey, 0.02));
+        }
+        return new { square = "4 m, 10 m away, its texture has no pixels" };
+    }
+
+    private sealed class ParticleLogSink : ILogSink
+    {
+        public List<LogEntry> Entries { get; } = new();
+        public void Write(LogEntry entry) { lock (Entries) Entries.Add(entry); }
     }
 
     // ---- fade: the alpha cut-off -------------------------------------------------------------------------------------------------------

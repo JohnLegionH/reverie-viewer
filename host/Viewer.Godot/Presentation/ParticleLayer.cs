@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Viewer.Core.Diagnostics;
 using Viewer.Core.World;
 using Viewer.Shell;
 
@@ -16,7 +17,8 @@ namespace Viewer.Godot.Presentation;
 /// mapping: the engine's blend mode, and what the shader writes for it.
 /// <para>
 /// Textures come through the viewer's texture source, one engine texture per asset, kept while a batch uses it and a while after. The empty id is the default
-/// particle picture (<see cref="ParticleDefaultTexture"/>). A texture still being fetched draws nothing for its batch.
+/// particle picture (<see cref="ParticleDefaultTexture"/>). A texture still being fetched draws nothing for its batch. A texture that cannot be had, or cannot be
+/// uploaded, is given up (<see cref="ParticleTextureAttempts"/>), logged once and drawn as the official viewer's flat grey.
 /// </para>
 /// </summary>
 public sealed class ParticleLayer : IDisposable
@@ -37,6 +39,8 @@ public sealed class ParticleLayer : IDisposable
     private readonly Dictionary<string, Shader> _shaders = new();
     private readonly Dictionary<Guid, TextureEntry> _entries = new();
     private ImageTexture? _default;
+    private ImageTexture? _grey;
+    private readonly ParticleTextureAttempts _attempts = new();
     private long _frame;
 
     private sealed class Batch
@@ -53,7 +57,6 @@ public sealed class ParticleLayer : IDisposable
     private sealed class TextureEntry
     {
         public ImageTexture? Texture;
-        public bool Failed;
         public long LastUsed;
     }
 
@@ -61,6 +64,7 @@ public sealed class ParticleLayer : IDisposable
     {
         _scenario = scenario;
         _textures = textures;
+        _attempts.Failed = (id, why) => _textures?.Log?.Warn("particles.texture.failed", CoreLog.F("asset", id), CoreLog.F("reason", why));
     }
 
     /// <summary>Test only (--tr-alter=noparticles): the layer draws nothing, the negative control of the render cases.</summary>
@@ -258,7 +262,7 @@ void fragment() {
 
     // ---- textures ------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>The engine texture for an asset, or null while it is still being fetched. A texture that cannot be had is drawn as the default particle picture.</summary>
+    /// <summary>The engine texture for an asset, or null while it is still being fetched. A texture given up is drawn as <see cref="FailedTexture"/>.</summary>
     private Texture2D? TextureOf(Guid id)
     {
         if (id == Guid.Empty) return DefaultTexture();
@@ -266,34 +270,52 @@ void fragment() {
             _entries[id] = e = new TextureEntry();
         e.LastUsed = _frame;
         if (e.Texture is not null) return e.Texture;
-        if (e.Failed) return DefaultTexture();
-        if (_textures is null) { e.Failed = true; return DefaultTexture(); }
+        if (_attempts.GaveUp(id)) return FailedTexture();
+        if (_textures is null) return DefaultTexture();
         if (_uploadsThisFrame >= UploadsPerFrame) return null;
-        var availability = _textures.TryGetLevel(id, 0, out var d);
+        var availability = _textures.TryGetLevel(id, 0, out var d, out var prepared);
         if (availability == MeshAvailability.Pending) return null;
         if (availability == MeshAvailability.Unavailable || d is null)
         {
-            e.Failed = true;
-            return DefaultTexture();
+            _attempts.GiveUp(id, _textures.WhyUnavailable(id, 0) ?? "unavailable");
+            return FailedTexture();
         }
-        e.Texture = Upload(d, MaxTextureSize);
+        e.Texture = _attempts.Upload(id, () => Upload(d, prepared as PreparedUpload, MaxTextureSize));
         _uploadsThisFrame++;
         _textures.ReleaseLevel(id, 0);   // the CPU keeps no copy of what is on the GPU (as the prim layer does)
-        return e.Texture;
+        return e.Texture ?? FailedTexture();
     }
 
-    private static ImageTexture Upload(Viewer.Core.Imaging.DecodedTexture d, int maxSide = 0)
+    /// <summary>
+    /// The engine texture of a decoded level, or null when there is nothing to make it from. A level prepared off the main thread (<see cref="PreparedUpload"/>)
+    /// has no pixels of its own: its engine image, which the texture source owns, holds them.
+    /// </summary>
+    private static ImageTexture? Upload(Viewer.Core.Imaging.DecodedTexture d, PreparedUpload? prepared, int maxSide)
     {
-        var img = Image.CreateFromData(d.Width, d.Height, false, Image.Format.Rgba8, d.Rgba);
-        if (maxSide > 0 && Math.Max(d.Width, d.Height) > maxSide)
+        bool over = maxSide > 0 && Math.Max(d.Width, d.Height) > maxSide;
+        if (prepared is not null && !over) return ImageTexture.CreateFromImage(prepared.Image);
+        // asked of the engine without the pixels, it would print errors of its own
+        if (prepared is null && d.Rgba.Length != (long)d.Width * d.Height * 4) return null;
+        using var img = prepared is not null ? (Image)prepared.Image.Duplicate() : Image.CreateFromData(d.Width, d.Height, false, Image.Format.Rgba8, d.Rgba);
+        if (over)
         {
+            img.ClearMipmaps();
             float k = (float)maxSide / Math.Max(d.Width, d.Height);
             img.Resize(Math.Max(1, (int)(d.Width * k)), Math.Max(1, (int)(d.Height * k)), Image.Interpolation.Lanczos);
         }
         img.GenerateMipmaps();
-        var tex = ImageTexture.CreateFromImage(img);
-        img.Dispose();
-        return tex;
+        return ImageTexture.CreateFromImage(img);
+    }
+
+    /// <summary>What a particle whose texture cannot be had is drawn with: the official viewer binds its default image for a texture with nothing on the card
+    /// (llrender.cpp:254-259), a flat grey of 0x7f (llviewertexture.cpp:383-409).</summary>
+    private Texture2D FailedTexture()
+    {
+        if (_grey is not null) return _grey;
+        using var img = Image.CreateEmpty(8, 8, false, Image.Format.Rgb8);
+        img.Fill(Color.Color8(0x7f, 0x7f, 0x7f));
+        img.GenerateMipmaps();
+        return _grey = ImageTexture.CreateFromImage(img);
     }
 
     private Texture2D DefaultTexture()
@@ -302,7 +324,7 @@ void fragment() {
         Viewer.Core.Imaging.DecodedTexture? d = null;
         try { d = ParticleDefaultTexture.Decoded(); }
         catch (Exception) { /* a damaged build: the stand-in below is drawn instead */ }
-        if (d is not null) return _default = Upload(d);
+        if (d is not null && Upload(d, null, 0) is { } made) return _default = made;
         // the bundled picture will not decode (a damaged build): a soft white dot stands in, so particles still show. Temporary, and not the official look.
         var img = Image.CreateEmpty(32, 32, true, Image.Format.Rgba8);
         for (int y = 0; y < 32; y++)
@@ -354,6 +376,7 @@ void fragment() {
     {
         foreach (var e in _entries.Values) if (e.Texture is not null) yield return ("particle texture", e.Texture);
         if (_default is not null) yield return ("default particle texture", _default);
+        if (_grey is not null) yield return ("failed particle texture", _grey);
         foreach (var b in _batches.Values) yield return ("particle material", b.Material);
         foreach (var s in _shaders.Values) yield return ("particle shader", s);
     }
@@ -369,6 +392,8 @@ void fragment() {
         _entries.Clear();
         _default?.Dispose();
         _default = null;
+        _grey?.Dispose();
+        _grey = null;
         if (_quad.IsValid) { Rids.Free(_quad); _quad = default; }
         foreach (var s in _shaders.Values) s.Dispose();
         _shaders.Clear();
