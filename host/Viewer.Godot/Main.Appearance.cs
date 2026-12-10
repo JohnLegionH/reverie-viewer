@@ -29,6 +29,8 @@ public partial class Main
     private int _saveCount;     // saves that have finished in this session (read by the development command)
 
     /// <summary>The editor's parameter catalog, read once from the character folder's avatar definition (null without one).</summary>
+    private readonly PreparedFile<EditParamCatalog> _editCatalogFile = new(path => EditParamCatalog.Parse(File.ReadAllBytes(path)));
+
     private EditParamCatalog? EditCatalog()
     {
         var folder = CharacterFolder();
@@ -38,7 +40,7 @@ public partial class Main
             return _editCatalog;
         try
         {
-            _editCatalog = EditParamCatalog.Parse(File.ReadAllBytes(Path.Combine(folder, "avatar_lad.xml")));
+            _editCatalog = _editCatalogFile.Get(Path.Combine(folder, "avatar_lad.xml"));
             _editCatalogFolder = folder;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidDataException)

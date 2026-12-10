@@ -35,12 +35,28 @@ public partial class Main
         ("ModelFeature", EnsureModelWindows),
         ("NotificationFeature", EnsureNotePanels));
 
+    private bool _arrivalDataPrepared;
+
+    /// <summary>What the first world frames would otherwise work out on the main thread, started on workers once, during the login:
+    /// the water's normal map and the avatar definition the appearance panel is bound with.</summary>
+    private void PrepareArrivalData()
+    {
+        if (_arrivalDataPrepared)
+            return;
+        _arrivalDataPrepared = true;
+        System.Threading.Tasks.Task.Run(() => Viewer.Core.World.WaterNormalMap.Default);
+        if (CharacterFolder() is { } folder)
+            _editCatalogFile.Prepare(System.IO.Path.Combine(folder, "avatar_lad.xml"));
+    }
+
     /// <summary>One window a frame while a login is in progress.</summary>
     private void PrebuildFrame()
     {
         if (_shell is null || Model is not { } model)
             return;
         _prebuild ??= NewPrebuild();
+        if (model.Busy)
+            PrepareArrivalData();
         if (model.Busy && !_prebuild.Done)
             _shell.HoldMenus();   // the login screen's menu bar stays as it was; the new entries come with the world
         long from = Stopwatch.GetTimestamp();

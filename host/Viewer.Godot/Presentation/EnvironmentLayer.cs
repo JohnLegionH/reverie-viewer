@@ -1104,8 +1104,8 @@ void fragment() {
             _waterMaterial.SetShaderParameter(EngineNames.TimeS, (float)WaterWaves.Phase(timeSeconds + WaterTimeOffset));
             if (_waterBump is null)
             {
-                const int bumpSize = 256;
-                using var bumpImage = Image.CreateFromData(bumpSize, bumpSize, false, Image.Format.Rgba8, WaterNormalMap.Generate(bumpSize));
+                const int bumpSize = WaterNormalMap.DefaultSize;
+                using var bumpImage = Image.CreateFromData(bumpSize, bumpSize, false, Image.Format.Rgba8, WaterNormalMap.Default);
                 bumpImage.GenerateMipmaps();
                 _waterBump = ImageTexture.CreateFromImage(bumpImage);
             }

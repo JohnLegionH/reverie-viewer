@@ -68,6 +68,13 @@ public static class WaterNormalMap
 {
     private const double TargetSlope = 0.18;
 
+    public const int DefaultSize = 256;
+
+    /// <summary>The map the water uses, made once; the host asks for it on a worker while the login is in progress.</summary>
+    public static byte[] Default => s_default.Value;
+
+    private static readonly Lazy<byte[]> s_default = new(() => Generate(DefaultSize));
+
     public static byte[] Generate(int size)
     {
         var waves = Waves(size);
