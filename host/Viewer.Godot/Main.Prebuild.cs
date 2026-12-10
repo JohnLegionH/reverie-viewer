@@ -57,7 +57,7 @@ public partial class Main
         _prebuild ??= NewPrebuild();
         if (model.Busy)
             PrepareArrivalData();
-        if (model.Busy && !_prebuild.Done)
+        if (_prebuild.HoldsMenus(model.Busy, model.Session is { IsEnded: false }))
             _shell.HoldMenus();   // the login screen's menu bar stays as it was; the new entries come with the world
         long from = Stopwatch.GetTimestamp();
         if (_prebuild.Frame(model.Busy) is { } window)

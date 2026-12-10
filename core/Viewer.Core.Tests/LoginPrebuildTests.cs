@@ -25,6 +25,16 @@ public class LoginPrebuildTests
     }
 
     [Fact]
+    public void The_menus_are_held_only_while_a_login_is_in_progress_and_the_world_has_not_shown()
+    {
+        var (prebuild, _) = Make("a", "b");
+        Assert.True(prebuild.HoldsMenus(loginInProgress: true, inWorld: false));
+        Assert.False(prebuild.HoldsMenus(loginInProgress: false, inWorld: false));
+        // the session is there before the login stops being busy: a hold taken then would never be released
+        Assert.False(prebuild.HoldsMenus(loginInProgress: true, inWorld: true));
+    }
+
+    [Fact]
     public void At_most_one_window_is_built_in_a_frame()
     {
         var (prebuild, built) = Make("a", "b");

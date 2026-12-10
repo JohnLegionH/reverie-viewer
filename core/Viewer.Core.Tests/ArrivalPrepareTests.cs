@@ -55,7 +55,7 @@ public class ArrivalPrepareTests
     {
         var root = HostRoot();
         var prebuild = File.ReadAllText(Path.Combine(root, "Main.Prebuild.cs"));
-        Assert.Contains("PrepareArrivalData()", prebuild);
+        Assert.Matches(@"if \(model\.Busy\)\s+PrepareArrivalData\(\);", prebuild);   // the call, not only the method
         Assert.Contains("WaterNormalMap.Default", prebuild);
         Assert.Contains(".Prepare(", prebuild);
         Assert.Contains("WaterNormalMap.Default", File.ReadAllText(Path.Combine(root, "Presentation", "EnvironmentLayer.cs")));

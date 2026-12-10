@@ -24,4 +24,7 @@ public sealed class LoginPrebuild
         build();
         return name;
     }
+
+    /// <summary>Whether the login screen's menus are held as they are this frame.</summary>
+    public bool HoldsMenus(bool loginInProgress, bool inWorld) => loginInProgress && !inWorld && !Done;
 }
