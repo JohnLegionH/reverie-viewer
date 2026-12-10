@@ -119,25 +119,32 @@ public partial class Main : Node
     public static System.Collections.Generic.Dictionary<string, object?>? TestWindowInfo { get; private set; }
 
     private SessionLogFile? _sessionLog;
+    // in front of both outputs: the frame log's lines go through its writer thread (Main.FrameTime.cs)
+    private QueuedLogSink? _logQueue;
 
     /// <summary>The log goes to the console and to a file in the user's log folder, the current session's log and the one before it, at the
     /// console's level (NV_LOG_LEVEL). A restart within one run goes on in the same file. A folder that cannot be used leaves the console log alone.</summary>
     private void OpenSessionLog()
     {
+        ILogSink output = new ConsoleLogSink();
         try
         {
             var file = SessionLogFile.Open(Viewer.Core.Platform.DataDirectories.LogsFolder(System.Environment.GetEnvironmentVariable, Viewer.Core.Platform.DataDirectories.ForCurrentUser().Logs), BackendRelaunch.Tried(OS.GetCmdlineUserArgs()).Count > 0);
-            if (file.Path is null)
-                return;
-            _sessionLog = file;
-            var minimum = LevelFilterSink.Parse(System.Environment.GetEnvironmentVariable("NV_LOG_LEVEL"));
-            Log = new CoreLog(new TeeLogSink(new ConsoleLogSink(), new LevelFilterSink(file, minimum)), "viewer");
-            Log.Info("log.file", CoreLog.F("name", SessionLogFile.CurrentName));
+            if (file.Path is not null)
+            {
+                _sessionLog = file;
+                var minimum = LevelFilterSink.Parse(System.Environment.GetEnvironmentVariable("NV_LOG_LEVEL"));
+                output = new TeeLogSink(output, new LevelFilterSink(file, minimum));
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
             // no user folder to write to: the console log is all there is
         }
+        _logQueue = new QueuedLogSink(output);
+        Log = new CoreLog(_logQueue, "viewer");
+        if (_sessionLog is not null)
+            Log.Info("log.file", CoreLog.F("name", SessionLogFile.CurrentName));
     }
 
     /// <summary>The first start under the viewer's name takes the settings kept under its previous data-folder name (once; the old
@@ -1696,6 +1703,9 @@ public partial class Main : Node
         _quitWatchdog = new QuitWatchdog(Log, QuitWatchdog.TerminateThisProcess, QuitWatchdog.Limit,
             () => JitWarmup.Running ? ["jit-warmup"] : []);
         _quitWatchdog.Arm();
+        // no more frames: the frame log's queued lines go out first, ahead of the quit's own. A stuck output holds the quit no longer
+        // than the limit.
+        _logQueue?.Close(QueuedLogSink.QuitLimit);
         _quitWatchdog.Enter("settings");
         try { RecordInventoryLogout(); } catch (Exception) { /* the settings file is a convenience; shutdown goes on */ }
         try { _shell?.Shell.Floaters.SavePlaces(); } catch (Exception) { /* the windows' places are a convenience; shutdown goes on */ }

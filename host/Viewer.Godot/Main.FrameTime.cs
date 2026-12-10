@@ -30,7 +30,9 @@ public partial class Main
         if (mode == FrameTimeLogMode.Off) return;
         Viewer.Godot.Presentation.FrameProbe.Enabled = true;     // the presentation steps are timed (wall clock) while the log is on
         Viewer.Godot.Presentation.FrameProbe.ThreadCpu = false;
-        _frameLog = new FrameTimeLog((evt, fields) => Log.Info(evt, fields), mode);
+        // the frame's lines are only queued here: an output that stops taking writes must not stop the frame
+        var lines = _logQueue is null ? Log : new CoreLog(_logQueue.Deferred, "viewer");
+        _frameLog = new FrameTimeLog((evt, fields) => lines.Info(evt, fields), mode);
         _frameGcs = System.GC.CollectionCount(0);
         _frameGcPause = System.GC.GetTotalPauseDuration();
         _sentinelFirst = new FrameSentinel { ProcessPriority = int.MinValue };   // processed before every other node
