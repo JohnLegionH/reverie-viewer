@@ -15,8 +15,10 @@
 #      running, and copies nothing while one is; a viewer whose program is anywhere else is listed and ignored
 #   2. moves aside every file in -Destination that the export lacks (the export's own run state, appdata\ and s1-result*, is not part of
 #      the export, so the same files in -Destination are among them)
-#   3. copies every export file that is missing or different, then compares the SHA-256 of every export file with its copy
-# Exit: 0 all files match; 1 a file differs, a move failed, a tool is missing or the destination holds a dev\ folder; 2 a viewer from -Destination was still running.
+#   3. copies every export file that is missing or different, then compares the SHA-256 of every export file with its copy. A file is
+#      never written into: the export's copy is written beside it under a .ship-new name and renamed over it, so a hard link made to
+#      the old file elsewhere (a launch folder of tools\test-launch.ps1, a kept copy) keeps the old contents
+# Exit: 0 all files match; 1 a file differs, a file could not be replaced, a move failed, a tool is missing or the destination holds a dev\ folder; 2 a viewer from -Destination was still running.
 # =====================================================================================
 param(
     [Parameter(Mandatory = $true)][string]$Source,
@@ -88,7 +90,21 @@ foreach ($f in $srcFiles) {
     $same = (Test-Path -LiteralPath $to) -and ((Get-Item -LiteralPath $to).Length -eq $f.Length) -and ((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash)
     if ($same) { continue }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
-    Copy-Item -LiteralPath $f.FullName -Destination $to -Force
+    $new = "$to.ship-new"
+    try {
+        Copy-Item -LiteralPath $f.FullName -Destination $new -Force
+        if (Test-Path -LiteralPath $to) {
+            $old = Get-Item -LiteralPath $to -Force
+            if ($old.IsReadOnly) { $old.IsReadOnly = $false }
+            [IO.File]::Replace($new, $to, [NullString]::Value)
+        } else {
+            [IO.File]::Move($new, $to)
+        }
+    } catch {
+        Write-Output "ship-export: FAILED, could not replace $rel ($($_.Exception.Message))"
+        if (Test-Path -LiteralPath $new) { & powershell -NoProfile -ExecutionPolicy Bypass -File $MoveAsideTool -Label "unfinished copy, ship-export" $new | Out-Null }
+        exit 1
+    }
     $copied++
 }
 $bad = 0

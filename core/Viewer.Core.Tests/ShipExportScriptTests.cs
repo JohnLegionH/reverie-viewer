@@ -202,4 +202,60 @@ public sealed class ShipExportScriptTests
         Assert.True(File.Exists(Path.Combine(r.Dst, "dev", "Reverie.exe")));
         Assert.False(Directory.Exists(r.Aside));
     }
+
+    [Fact]
+    public void A_hard_linked_copy_of_a_shipping_file_keeps_its_old_contents()
+    {
+        var r = new Rig();
+        r.Write(r.Src, "Reverie.pck", "new pck");
+        r.Write(r.Src, "data/Viewer.Core.dll", "new core");
+        r.Write(r.Dst, "Reverie.pck", "old pck");
+        r.Write(r.Dst, "data/Viewer.Core.dll", "old core");
+        string kept = Path.Combine(r.Root, "kept");
+        Directory.CreateDirectory(Path.Combine(kept, "data"));
+        Link(Path.Combine(kept, "Reverie.pck"), Path.Combine(r.Dst, "Reverie.pck"));
+        Link(Path.Combine(kept, "data", "Viewer.Core.dll"), Path.Combine(r.Dst, "data", "Viewer.Core.dll"));
+        var run = r.Ship();
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal("new pck", File.ReadAllText(Path.Combine(r.Dst, "Reverie.pck")));
+        Assert.Equal("new core", File.ReadAllText(Path.Combine(r.Dst, "data", "Viewer.Core.dll")));
+        Assert.Equal("old pck", File.ReadAllText(Path.Combine(kept, "Reverie.pck")));
+        Assert.Equal("old core", File.ReadAllText(Path.Combine(kept, "data", "Viewer.Core.dll")));
+    }
+
+    [Fact]
+    public void A_read_only_file_in_the_destination_is_replaced()
+    {
+        var r = new Rig();
+        r.Write(r.Src, "Reverie.pck", "new pck");
+        r.Write(r.Dst, "Reverie.pck", "old pck");
+        string to = Path.Combine(r.Dst, "Reverie.pck");
+        File.SetAttributes(to, FileAttributes.ReadOnly);
+        var run = r.Ship();
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal("new pck", File.ReadAllText(to));
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_replaced_fails_the_copy_and_leaves_no_unfinished_file_in_the_destination()
+    {
+        var r = new Rig();
+        r.Write(r.Src, "Reverie.pck", "new pck");
+        r.Write(r.Dst, "Reverie.pck", "old pck");
+        string to = Path.Combine(r.Dst, "Reverie.pck");
+        (int ExitCode, string Output) run;
+        using (new FileStream(to, FileMode.Open, FileAccess.Read, FileShare.Read))
+            run = r.Ship();
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("could not replace Reverie.pck", run.Output);
+        Assert.Equal("old pck", File.ReadAllText(to));
+        Assert.Equal(new[] { to }, Directory.GetFiles(r.Dst));
+        Assert.Single(Directory.GetFiles(r.Aside, "Reverie.pck.ship-new", SearchOption.AllDirectories));
+    }
+
+    private static void Link(string link, string target)
+    {
+        var run = ChildProcess.Run("cmd.exe", new[] { "/c", "mklink", "/H", link, target }, TimeSpan.FromMinutes(1), new Dictionary<string, string?>());
+        Assert.True(run.ExitCode == 0, run.Output);
+    }
 }
