@@ -64,9 +64,10 @@ public class RelogCleanStateTests
     {
         // the buttons outlive a session; a second connection of the same handler is refused by the engine with an error at every login
         string text = File.ReadAllText(Path.Combine(Host, "Main.Interact.cs")).Replace("\r\n", "\n");
-        int onceAt = text.IndexOf("if (_interactUi is null)", StringComparison.Ordinal);
+        // the once-only code is the method that makes the windows: it leaves at once when they are there
+        int onceAt = text.IndexOf("void EnsureInteractUi()\n    {\n        if (_interactUi is not null)\n            return;\n", StringComparison.Ordinal);
         Assert.True(onceAt >= 0, "the once-only block of the interaction windows was not found");
-        int onceEnd = text.IndexOf("\n                }\n", onceAt, StringComparison.Ordinal);   // the block's closing brace, at its own indent
+        int onceEnd = text.IndexOf("\n    }\n", onceAt, StringComparison.Ordinal);   // the method's closing brace
         string once = onceEnd < 0 ? "" : text[onceAt..onceEnd];
         foreach (var wiring in new[] { "_interactUi.Stand.Pressed +=", "_interactUi.StopFlying.Pressed +=" })
         {
