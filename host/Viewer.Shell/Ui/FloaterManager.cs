@@ -266,6 +266,21 @@ public sealed class FloaterManager
 
     public bool Close(string id) => Close(id, force: false);
 
+    /// <summary>True while <see cref="CloseAll"/> closes the windows: a put-away of everything, not a person closing one.</summary>
+    public bool ClosingAll { get; private set; }
+
+    /// <summary>Closes every open window, past its close guard. <see cref="Closed"/> is raised for each as for any close.</summary>
+    public void CloseAll()
+    {
+        ClosingAll = true;
+        try
+        {
+            foreach (var spec in Specs)
+                Close(spec.Id, force: true);
+        }
+        finally { ClosingAll = false; }
+    }
+
     /// <summary>Closes a floater; <paramref name="force"/> skips its close guard.</summary>
     public bool Close(string id, bool force)
     {

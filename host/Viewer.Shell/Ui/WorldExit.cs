@@ -12,12 +12,12 @@ public sealed class WorldExit
     /// that same hold, since by then the bar has every menu the windows added.</summary>
     public MenuHold LoginMenus(IReadOnlyList<TopMenuView> now) => _loginMenus ??= MenuHold.Of(now);
 
-    /// <summary>Leaves the world: every open window closes, past a window's close guard (the session it would save to has ended). Returns
-    /// the menus to hold for the login screen, or null when no login was seen.</summary>
+    /// <summary>Leaves the world: every open window closes, past a window's close guard (the session it would save to has ended) and
+    /// without a close sound, as the official viewer hides them. Returns the menus to hold for the login screen, or null when no login
+    /// was seen.</summary>
     public MenuHold? Leave(FloaterManager floaters)
     {
-        foreach (var spec in floaters.Specs)
-            floaters.Close(spec.Id, force: true);
+        floaters.CloseAll();
         return _loginMenus;
     }
 }

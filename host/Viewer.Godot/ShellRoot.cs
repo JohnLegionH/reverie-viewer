@@ -155,7 +155,7 @@ public partial class ShellRoot : Control
         if (_inWorld && !inWorld)
         {
             // as the official viewer goes back to its login screen (llstartup.cpp, reset_login): the in-world menus and every window go
-            ClosePopupMenus();
+            CloseEngineWindows();
             _menuHold = _worldExit.Leave(Shell.Floaters);
             RebuildMenus();
         }
@@ -359,13 +359,13 @@ public partial class ShellRoot : Control
                 _openPopups.Add((p, new Rect2(p.Position, p.Size)));
     }
 
-    private void ClosePopupMenus()
+    /// <summary>Hides the popup menus and dialogs drawn over the shell. Hiding answers no question: its owner takes it back itself.</summary>
+    private void CloseEngineWindows()
     {
         if (!IsInsideTree())
             return;
-        NoteOpenPopups();
-        foreach (var (popup, _) in _openPopups)
-            popup.Hide();
+        foreach (var window in GetViewport().GetEmbeddedSubwindows())
+            window.Hide();
         _openPopups.Clear();
     }
 
