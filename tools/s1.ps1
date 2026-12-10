@@ -157,8 +157,9 @@ function Sync-CharacterFolder([string]$target, [bool]$copy) {
     $srcFiles = @(Get-ChildItem -LiteralPath $src -File -Force)
     if ($copy) {
         New-Item -ItemType Directory -Force -Path $dest | Out-Null
-        foreach ($f in $srcFiles) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $dest $f.Name) -Force }
-        Copy-Item -LiteralPath $notice -Destination (Join-Path $dest "NOTICE.txt") -Force
+        . (Join-Path $PSScriptRoot "write-new.ps1")
+        foreach ($f in $srcFiles) { Copy-FileNew $f.FullName (Join-Path $dest $f.Name) }
+        Copy-FileNew $notice (Join-Path $dest "NOTICE.txt")
     }
     if (-not (Test-Path -LiteralPath $dest -PathType Container)) { return "no character folder in $target" }
     $differs = @($srcFiles | Where-Object {

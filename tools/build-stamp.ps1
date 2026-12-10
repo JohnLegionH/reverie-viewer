@@ -5,6 +5,7 @@
 # The exported build carries build-stamp.txt, one line "commit=<full sha>": the commit the export was made from. A render run
 # compares it with the commit under test, so a render never draws a build made from other code.
 
+. (Join-Path $PSScriptRoot "write-new.ps1")
 $BuildStampFile = "build-stamp.txt"
 
 # The commit of the repository's checked-out HEAD, or $null when it cannot be read.
@@ -18,7 +19,7 @@ function Get-HeadCommit([string]$Repo) {
 function Write-BuildStamp([string]$BuildDir, [string]$Repo) {
     $sha = Get-HeadCommit $Repo
     if (-not $sha) { return $null }
-    [IO.File]::WriteAllText((Join-Path $BuildDir $BuildStampFile), "commit=$sha`n")
+    Set-TextNew (Join-Path $BuildDir $BuildStampFile) "commit=$sha`n"
     return $sha
 }
 
