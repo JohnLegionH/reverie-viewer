@@ -115,6 +115,26 @@ public sealed class BuildFolderWriteTests
     }
 
     [Fact]
+    public void A_read_only_avatar_data_source_is_still_copied()
+    {
+        var r = new Rig();
+        var data = r.Plant("character\\a.xml", "old");
+        string source = Path.Combine(r.Characters, "a.xml");
+        File.SetAttributes(source, FileAttributes.ReadOnly);
+        try
+        {
+            var run = Export(r);
+            Assert.Equal(0, run.ExitCode);
+            Assert.Equal("new", File.ReadAllText(data.InBuild));
+            Assert.Equal("old", File.ReadAllText(data.Link));
+            Assert.False(File.Exists(data.InBuild + ".write-new"));
+            Assert.False(File.GetAttributes(data.InBuild).HasFlag(FileAttributes.ReadOnly));
+            Assert.True(File.GetAttributes(source).HasFlag(FileAttributes.ReadOnly));
+        }
+        finally { File.SetAttributes(source, FileAttributes.Normal); }
+    }
+
+    [Fact]
     public void Packaging_an_export_made_before_copies_the_avatar_data_as_new_files()
     {
         var r = new Rig();

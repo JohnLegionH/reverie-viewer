@@ -24,6 +24,7 @@ function Move-IntoPlace([string]$New, [string]$To) {
 function Copy-FileNew([string]$From, [string]$To, [string]$Suffix = ".write-new") {
     $new = "$To$Suffix"
     Copy-Item -LiteralPath $From -Destination $new -Force -ErrorAction Stop
+    (Get-Item -LiteralPath $new -Force).IsReadOnly = $false   # a read-only source passes the attribute to the copy, which then cannot be renamed over a file
     Move-IntoPlace $new $To
 }
 
