@@ -385,11 +385,19 @@ public sealed class WorldPresenter : IPresentationSink, System.IDisposable
         if (UpdateSunTexture(frame)) changed = true;
         if (DayFractionOverride is null) _environment.SetWaterClock((float)(f * _env.DayLength));   // the ripples move every frame, not only when the sky is drawn again
         _environment.TickProbe((_view as ServerTerrainView)?.GlowVersion ?? 0);   // the sky probe's capture of the terrain and water, a face a frame
-        if (!changed && !double.IsNaN(_appliedFraction) && System.Math.Abs(f - _appliedFraction) < 1.0 / 2000)
+        bool settled = !changed && !double.IsNaN(_appliedFraction);   // nothing but the clock can have moved
+        if (settled && _environment.StepPending)
+        {
+            _environment.TryApplyStep(r.WaterHeight, r.SizeX, r.SizeY, (float)(f * _env.DayLength));
+            return;
+        }
+        if (settled && System.Math.Abs(f - _appliedFraction) < 1.0 / 2000)
             return;
         _appliedFraction = f;
         _environment.NeighbourWater = _neighbourWater;
-        _environment.Apply(_env, frame, r.WaterHeight, r.SizeX, r.SizeY, (float)(f * _env.DayLength));
+        // a step of the region's own clock is built away from the drawing thread; everything else shows at once
+        if (settled && DayFractionOverride is null && _environment.NeedsBuild(frame)) _environment.StartStep(_env, frame);
+        else _environment.Apply(_env, frame, r.WaterHeight, r.SizeX, r.SizeY, (float)(f * _env.DayLength));
     }
 
     private System.Guid _waterMapTried;

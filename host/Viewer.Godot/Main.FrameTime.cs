@@ -109,6 +109,7 @@ public partial class Main
             var cam = _camera?.GlobalPosition ?? default;
             var own = OwnAvatars?.SelfDrawnSoles ?? default;   // where the body was moved to this frame, not where it would be placed now
             extra = [.. extra,
+                CoreLog.F("sky_steps", Viewer.Godot.Presentation.EnvironmentLayer.StepsApplied),
                 CoreLog.F("own", $"{own.X:0.####},{own.Y:0.####},{own.Z:0.####}"), CoreLog.F("cam", $"{cam.X:0.####},{cam.Y:0.####},{cam.Z:0.####}")];
         }
         _frameMainEnd = mainEnd;
