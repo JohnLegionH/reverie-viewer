@@ -27,6 +27,7 @@ param(
     [int]$WaitMinutes = 15
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "write-new.ps1")
 $Source = [IO.Path]::GetFullPath($Source).TrimEnd('\')
 $Destination = [IO.Path]::GetFullPath($Destination).TrimEnd('\')
 if (-not $MoveAsideTool -or -not (Test-Path -LiteralPath $MoveAsideTool)) {
@@ -92,14 +93,7 @@ foreach ($f in $srcFiles) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
     $new = "$to.ship-new"
     try {
-        Copy-Item -LiteralPath $f.FullName -Destination $new -Force
-        if (Test-Path -LiteralPath $to) {
-            $old = Get-Item -LiteralPath $to -Force
-            if ($old.IsReadOnly) { $old.IsReadOnly = $false }
-            [IO.File]::Replace($new, $to, [NullString]::Value)
-        } else {
-            [IO.File]::Move($new, $to)
-        }
+        Copy-FileNew $f.FullName $to ".ship-new"
     } catch {
         Write-Output "ship-export: FAILED, could not replace $rel ($($_.Exception.Message))"
         if (Test-Path -LiteralPath $new) { & powershell -NoProfile -ExecutionPolicy Bypass -File $MoveAsideTool -Label "unfinished copy, ship-export" $new | Out-Null }

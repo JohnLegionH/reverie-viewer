@@ -42,6 +42,7 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "job-guard.ps1")
 . (Join-Path $PSScriptRoot "claim-guard.ps1")
+. (Join-Path $PSScriptRoot "write-new.ps1")
 $repo = Split-Path -Parent $PSScriptRoot
 # the avatar data folder: NV_CHARACTER_DIR when it is set, else the copy of it kept in the repository
 if (-not $env:NV_CHARACTER_DIR) { $env:NV_CHARACTER_DIR = Join-Path $repo "vendor\second-life-character" }
@@ -157,8 +158,8 @@ $charFiles = @(Get-ChildItem -LiteralPath $charSrc -File -Force)
 foreach ($p in $Platforms) {
     $dest = Join-Path (Join-Path $Exports $p) "character"
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    foreach ($f in $charFiles) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $dest $f.Name) -Force }
-    Copy-Item -LiteralPath (Join-Path $repo "ThirdPartyLicenses\character-NOTICE.txt") -Destination (Join-Path $dest "NOTICE.txt") -Force
+    foreach ($f in $charFiles) { Copy-FileNew $f.FullName (Join-Path $dest $f.Name) }
+    Copy-FileNew (Join-Path $repo "ThirdPartyLicenses\character-NOTICE.txt") (Join-Path $dest "NOTICE.txt")
     $bad = @($charFiles | Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $dest $_.Name)).Hash })
     $extra = @(Get-ChildItem -LiteralPath $dest -Force | Where-Object { $_.Name -ne "NOTICE.txt" -and -not (Test-Path -LiteralPath (Join-Path $charSrc $_.Name)) })
     if ($bad.Count -gt 0 -or $extra.Count -gt 0) { Write-Output "package: character folder of $p differs from its source"; exit 1 }
