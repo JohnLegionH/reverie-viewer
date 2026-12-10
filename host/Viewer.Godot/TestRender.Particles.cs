@@ -36,6 +36,7 @@ public partial class TestRender
     ///            (the same lighting for every square, which all face the camera), and each mode's square must be what that colour gives under the mode's arithmetic.
     ///   prepared: the texture picture again, with the texture source set up as the viewer sets it up (the engine image made with the decode, the level handed
     ///            back with no pixels of its own).
+    ///   capped:  as prepared, with a texture size cap under the picture's size: the picture uploaded is no larger than the cap.
     ///   failed:  a level that comes back with neither pixels nor an engine image: the particle is drawn as the flat grey the official viewer binds for a texture
     ///            it cannot have (llrender.cpp:254-259, llviewertexture.cpp:383-409), and the failure is logged once however many frames are drawn.
     /// --tr-alter=noparticles draws nothing: the negative control, which must fail the same probes.
@@ -62,9 +63,18 @@ public partial class TestRender
         });
         var logged = new ParticleLogSink();
         textures.Log = new CoreLog(logged, "test-render");
-        if (kind == "prepared") textures.Prepare = d => d.Mips is null ? null : PreparedUpload.Make(d);   // as PrimLayer does
+        int engineImages = 0;
+        if (kind is "prepared" or "capped")
+            textures.Prepare = d =>   // as PrimLayer does
+            {
+                if (d.Mips is null) return null;
+                var made = PreparedUpload.Make(d);
+                System.Threading.Interlocked.Increment(ref engineImages);
+                return made;
+            };
         if (kind == "failed") textures.Prepare = _ => new object();
         var layer = new ParticleLayer(rig.Scenario, textures) { DrawNothing = alter == "noparticles" };
+        if (kind == "capped") layer.MaxTextureSize = 8;
         ParticleHost? host = null;
         NeighbourStack? stack = null;
         int hostFrames = 0;
@@ -76,7 +86,7 @@ public partial class TestRender
         {
             case "blend": extra = BuildBlendScene(frame, white, rig.Camera, probes); break;
             case "texture": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
-            case "prepared": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
+            case "prepared" or "capped": extra = BuildTextureScene(frame, quarters, rig.Camera, probes); break;
             case "failed": extra = BuildFailedScene(frame, white, rig.Camera, probes); break;
             case "sim": extra = BuildSimScene(frame, white, rig.Camera, probes); break;
             case "fade": extra = BuildFadeScene(frame, faint, rig.Camera, probes); break;
@@ -98,7 +108,7 @@ public partial class TestRender
                 layer.Dispose();
                 layer = host.Layer;
                 break;
-            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, lit, world, neighbour, prepared or failed");
+            default: throw new ArgumentException("--tr-particles must be blend, texture, sim, fade, glow, lit, world, neighbour, prepared, capped or failed");
         }
 
         // the textures arrive off the main thread: present until no batch waits, with a cap
@@ -153,7 +163,14 @@ public partial class TestRender
         if (failed > 0)
             _failures.Add($"particles {kind}: {failed} of {probes.Count} probes off (first: {probes.Zip(rows, (p, r) => (p, r)).First(t => !(bool)t.r.GetType().GetProperty("ok")!.GetValue(t.r)!).p.Name})");
         int failureLines = logged.Entries.Count(e => e.Event == "particles.texture.failed");
-        if (kind is "prepared" or "failed" && failureLines != (kind == "failed" ? 1 : 0))
+        if (kind is "prepared" or "capped" && alter is null)
+        {
+            if (engineImages == 0)
+                _failures.Add($"particles {kind}: no level was prepared, so the path under test did not run");
+            if (kind == "capped" && !layer.EngineObjects().Any(o => o.Object is ImageTexture t && t.GetWidth() == 8 && t.GetHeight() == 8))
+                _failures.Add("particles capped: no texture was uploaded at the cap of 8");
+        }
+        if (kind is "prepared" or "capped" or "failed" && failureLines != (kind == "failed" ? 1 : 0))
             _failures.Add($"particles {kind}: {failureLines} failure lines logged");
         if (waited >= 400)
             _failures.Add("particles: a batch still waits for its texture after 400 frames");
