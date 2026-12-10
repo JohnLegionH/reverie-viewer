@@ -152,6 +152,13 @@ public partial class ShellRoot : Control
     /// <summary>Shows the world's parts of the frame (Back, Home, the location field and the chat bar) while a session is in the world.</summary>
     public void ShowWorldRows(bool inWorld)
     {
+        if (_inWorld && !inWorld)
+        {
+            // as the official viewer goes back to its login screen (llstartup.cpp, reset_login): the in-world menus and every window go
+            ClosePopupMenus();
+            _menuHold = _worldExit.Leave(Shell.Floaters);
+            RebuildMenus();
+        }
         if (inWorld && _menuHold is not null)
         {
             _menuHold = null;
@@ -350,6 +357,16 @@ public partial class ShellRoot : Control
         foreach (var w in GetViewport().GetEmbeddedSubwindows())
             if (w is PopupMenu { Visible: true } p)
                 _openPopups.Add((p, new Rect2(p.Position, p.Size)));
+    }
+
+    private void ClosePopupMenus()
+    {
+        if (!IsInsideTree())
+            return;
+        NoteOpenPopups();
+        foreach (var (popup, _) in _openPopups)
+            popup.Hide();
+        _openPopups.Clear();
     }
 
     public override void _Input(InputEvent e)
@@ -608,6 +625,7 @@ public partial class ShellRoot : Control
     }
 
     private MenuHold? _menuHold;
+    private readonly WorldExit _worldExit = new();
 
     private IReadOnlyList<TopMenuView> MenuViews()
     {
@@ -616,7 +634,7 @@ public partial class ShellRoot : Control
     }
 
     /// <summary>The menu bar and its shortcuts keep their present entries, whatever is added, until the world's rows show.</summary>
-    public void HoldMenus() => _menuHold ??= MenuHold.Of(MenuViews());
+    public void HoldMenus() => _menuHold ??= _worldExit.LoginMenus(MenuViews());
 
     /// <summary>Draws the menu bar again from its model (after feature code added a menu or an entry).</summary>
     public void RebuildMenus() => TopBar.SetMenus(TopMenus(), _strings.Get("shell.menubar"));
