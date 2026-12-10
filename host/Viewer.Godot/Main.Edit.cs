@@ -49,6 +49,12 @@ public partial class Main
         ic.BoxCreated += () => _newPrims?.Expect();
         // right-click > Edit: the Build window opens on the Edit tool with that object's linkset selected (its handles follow the selection)
         ic.EditRequested += root => { ChooseTool(BuildTool.Edit); _edit?.EditObject(root); _editPanel?.Refresh(); };
+        EnsureEditPanel();
+    }
+
+    /// <summary>The Build window, its folder picker, its menu entries and the script queue window: made once and kept.</summary>
+    private void EnsureEditPanel()
+    {
         if (_editPanel is not null || _shell is null)
             return;
         var shell = _shell.Shell;

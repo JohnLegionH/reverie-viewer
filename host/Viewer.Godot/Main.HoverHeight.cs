@@ -27,16 +27,20 @@ public partial class Main
 
     private bool HoverOpen => _shell is not null && _shell.Shell.Floaters.IsOpen(HoverHeightFeature.FloaterId);
 
+    private void EnsureHoverWindow()
+    {
+        if (_hover is not null || _shell is null)
+            return;
+        _hover = HoverHeightFeature.Install(_shell);
+        _hover.Opened = ShowHover;
+        _hover.Changed = OnHoverChanged;
+    }
+
     private void AttachHover(ViewerSession session)
     {
         if (_shell is null)
             return;
-        if (_hover is null)
-        {
-            _hover = HoverHeightFeature.Install(_shell);
-            _hover.Opened = ShowHover;
-            _hover.Changed = OnHoverChanged;
-        }
+        EnsureHoverWindow();
         _hoverFor = session;
         var settings = UserSettings(null);
         var setting = Settings.HoverHeightOf(session.AgentId);
@@ -48,7 +52,7 @@ public partial class Main
         if (HoverOpen)
         {
             // left open since an earlier session: nothing opens it again, so it is told of this account's height here
-            _hover.ForgetEntry();
+            _hover!.ForgetEntry();
             ShowHover();
             _hoverNextLook = 0;
         }

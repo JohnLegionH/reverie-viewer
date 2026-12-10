@@ -152,6 +152,11 @@ public partial class ShellRoot : Control
     /// <summary>Shows the world's parts of the frame (Back, Home, the location field and the chat bar) while a session is in the world.</summary>
     public void ShowWorldRows(bool inWorld)
     {
+        if (inWorld && _menuHold is not null)
+        {
+            _menuHold = null;
+            RebuildMenus();
+        }
         _inWorld = inWorld;
         Chat.Visible = inWorld;
         Dock.Visible = inWorld && !_dockHiddenForAlert;
@@ -487,7 +492,7 @@ public partial class ShellRoot : Control
         if (ChordOf(k) is not { } chord)
             return false;
         bool typing = GetViewport().GuiGetFocusOwner() is LineEdit { Editable: true } or TextEdit { Editable: true };
-        if (MenuShortcuts.Route(TopBarMenuMap.Build(Shell.Menus, Shell.Commands), chord, typing) is not { CommandId: { } command })
+        if (MenuShortcuts.Route(MenuViews(), chord, typing) is not { CommandId: { } command })
             return false;
         return Shell.Commands.Execute(command);
     }
@@ -602,19 +607,30 @@ public partial class ShellRoot : Control
         return key;
     }
 
+    private MenuHold? _menuHold;
+
+    private IReadOnlyList<TopMenuView> MenuViews()
+    {
+        var views = TopBarMenuMap.Build(Shell.Menus, Shell.Commands);
+        return _menuHold?.Apply(views) ?? views;
+    }
+
+    /// <summary>The menu bar and its shortcuts keep their present entries, whatever is added, until the world's rows show.</summary>
+    public void HoldMenus() => _menuHold ??= MenuHold.Of(MenuViews());
+
     /// <summary>Draws the menu bar again from its model (after feature code added a menu or an entry).</summary>
     public void RebuildMenus() => TopBar.SetMenus(TopMenus(), _strings.Get("shell.menubar"));
 
     /// <summary>The top bar's menus from the model: the app menu, then the official menus; entries are read each time a menu opens.</summary>
     private IReadOnlyList<RvMenu> TopMenus()
     {
-        var views = TopBarMenuMap.Build(Shell.Menus, Shell.Commands);
+        var views = MenuViews();
         return views.Select(v => new RvMenu(_strings.Get(v.TitleKey), () => Entries(v.Id), v.IsApp, v.Id)).ToArray();
     }
 
     private IReadOnlyList<RvMenuEntry> Entries(string menuId)
     {
-        var view = TopBarMenuMap.Build(Shell.Menus, Shell.Commands).FirstOrDefault(m => m.Id == menuId);
+        var view = MenuViews().FirstOrDefault(m => m.Id == menuId);
         return view is null ? [] : view.Entries.Select(ToEntry).ToArray();
     }
 

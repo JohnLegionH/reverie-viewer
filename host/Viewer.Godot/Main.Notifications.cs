@@ -25,6 +25,16 @@ public partial class Main
     private bool _backendNoticeShown;
 
     /// <summary>Every frame: attaches a hub to a new session once its chat and travel models exist, drops it from an ended one, and pumps it.</summary>
+    private void EnsureNotePanels()
+    {
+        if (_notePanels is not null)
+            return;
+        EnsureChatPanels();
+        _notePanels = NotificationFeature.Install(_shell!);
+        _chatPanels!.Value.Nearby.ObjectClicked += OnObjectClicked;
+        _notePanels.Object.MapRequested += OnObjectMapRequested;
+    }
+
     private void UpdateNotifications()
     {
         var session = Model?.Session;
@@ -42,12 +52,7 @@ public partial class Main
         if (ready)
         {
             var s = session!;
-            if (_notePanels is null)
-            {
-                _notePanels = NotificationFeature.Install(_shell!);
-                _chatPanels!.Value.Nearby.ObjectClicked += OnObjectClicked;
-                _notePanels.Object.MapRequested += OnObjectMapRequested;
-            }
+            EnsureNotePanels();
             var hub = new NotificationHub(s.Actions.Submit, () => global::Godot.Time.GetTicksMsec() / 1000.0, () => $"{Model?.FirstName} {Model?.LastName}".Trim(), id => s.Names.Get(id));
             s.Actions.LocalExecutor = LocalCommands.Executor(url => global::Godot.OS.ShellOpen(url) == global::Godot.Error.Ok);
             hub.Attach(_comms!.Friends, _travel!.Teleport, _travel.Notices, id => s.Names.Get(id) ?? NameCache.Placeholder(id), OpenConversationWith);
@@ -70,7 +75,7 @@ public partial class Main
             s.Communication += hub.Enqueue;
             _notes = hub;
             _notesFor = s;
-            _notePanels.Toasts.Bind(hub);
+            _notePanels!.Toasts.Bind(hub);
             _notePanels.List.Bind(hub);
             if (!_backendNoticeShown && _strings is not null && GraphicsBackendInfo.Status?.NoticeText(_strings) is { } backendNotice)
             {

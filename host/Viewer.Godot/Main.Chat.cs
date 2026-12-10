@@ -40,6 +40,17 @@ public partial class Main
     /// <summary>Every frame: attaches a hub to a new session, drops it from an ended one, and pumps the hub.</summary>
     private PreferencesPanel? _preferences;
 
+    private void EnsureChatPanels() => _chatPanels ??= ChatFeature.Install(_shell!, UserSettings(null), OnNameClicked);
+
+    private void EnsurePeoplePanel()
+    {
+        if (_people is not null)
+            return;
+        EnsureChatPanels();
+        _people = PeopleFeature.Install(_shell!, UserSettings(null), _chatPanels!.Value.Conversations);
+        _people.ConfirmationRequested += question => _notes?.Model.Post(question);   // giving edit rights asks in the one shared dialog
+    }
+
     private void UpdateComms()
     {
         var session = Model?.Session;
@@ -55,14 +66,10 @@ public partial class Main
             _sharing = null;
             if (attach && _shell is not null)
             {
-                _chatPanels ??= ChatFeature.Install(_shell, UserSettings(null), OnNameClicked);
-                if (_people is null)
-                {
-                    _people = PeopleFeature.Install(_shell, UserSettings(null), _chatPanels.Value.Conversations);
-                    _people.ConfirmationRequested += question => _notes?.Model.Post(question);   // giving edit rights asks in the one shared dialog
-                }
+                EnsureChatPanels();
+                EnsurePeoplePanel();
                 var s = session!;
-                _people.Nearby.Source = () => NearbyNow(s);
+                _people!.Nearby.Source = () => NearbyNow(s);
                 _people.Nearby.MenuRequested = OpenNameMenu;
                 _preferences?.Bind(s.AgentId.ToString("N"), null);   // this account's saved look
                 var strings = _shell.Shell.Strings;

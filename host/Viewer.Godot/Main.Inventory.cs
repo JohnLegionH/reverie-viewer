@@ -31,6 +31,24 @@ public partial class Main
     }
 
     /// <summary>Every frame: shows a new session's inventory, or empties the window when its session has ended.</summary>
+    private void EnsureInventoryPanel() => _inventoryPanel ??= InventoryFeature.Install(_shell!, settings: UserSettings(null));
+
+    private void EnsureItemProperties()
+    {
+        if (_itemProperties is not null)
+            return;
+        EnsureInventoryPanel();
+        var properties = _itemProperties = ItemPropertiesFeature.Install(_shell!);
+        var floaters = _shell!.Shell.Floaters;
+        _inventoryPanel!.PropertiesRequested += id =>
+        {
+            if (properties.ShowItem(id))
+                floaters.Open(ItemPropertiesFeature.FloaterId);
+        };
+    }
+
+    private void EnsureOutfitPanel() => _outfitPanel ??= OutfitFeature.Install(_shell!);
+
     private void UpdateInventory()
     {
         var session = Model?.Session;
@@ -54,23 +72,14 @@ public partial class Main
         _inventoryAgent = Guid.Empty;
         if (attach && _shell is not null)
         {
-            _inventoryPanel ??= InventoryFeature.Install(_shell, settings: UserSettings(null));
+            EnsureInventoryPanel();
             var worn = new Viewer.Shell.Outfit.WornObjects(session!.World, session.AgentId, () => System.Environment.TickCount64);
-            if (_itemProperties is null)
-            {
-                var properties = _itemProperties = ItemPropertiesFeature.Install(_shell);
-                var floaters = _shell.Shell.Floaters;
-                _inventoryPanel.PropertiesRequested += id =>
-                {
-                    if (properties.ShowItem(id))
-                        floaters.Open(ItemPropertiesFeature.FloaterId);
-                };
-            }
-            _itemProperties.Bind(session.Inventory, new Viewer.Shell.Inventory.InventoryActions(session.Inventory, session.Actions.Submit), session.Names.Get);
-            _inventoryPanel.CanDetachItem = RlvCanDetach;
+            EnsureItemProperties();
+            _itemProperties!.Bind(session.Inventory, new Viewer.Shell.Inventory.InventoryActions(session.Inventory, session.Actions.Submit), session.Names.Get);
+            _inventoryPanel!.CanDetachItem = RlvCanDetach;
             _inventoryPanel.Bind(session.Inventory, session.Actions.Submit, LogoutTime.Previous(UserSettings(null), session.AgentId), worn.Items);
-            _outfitPanel ??= OutfitFeature.Install(_shell);
-            _outfitPanel.CanDetachItem = RlvCanDetach;
+            EnsureOutfitPanel();
+            _outfitPanel!.CanDetachItem = RlvCanDetach;
             _outfitPanel.Bind(session.Inventory, session.Actions.Submit);
             session.OutfitCommandDone += _outfitPanel.ShowResult;
             AttachAppearance(session);

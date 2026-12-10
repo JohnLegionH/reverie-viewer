@@ -461,6 +461,8 @@ public partial class Main : Node
         long scriptAt = FrameMeter.Begin();
 #endif
         long costAt = FrameStamp();
+        PrebuildFrame();
+        FrameCost("prebuild", costAt); costAt = FrameStamp();
         UpdateComms();
         FrameCost("comms", costAt); costAt = FrameStamp();
         UpdateTravel();

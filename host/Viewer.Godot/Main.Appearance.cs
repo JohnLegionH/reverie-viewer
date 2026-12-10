@@ -49,16 +49,18 @@ public partial class Main
         return _editCatalog;
     }
 
+    private void EnsureAppearancePanel() => _appearancePanel ??= AppearanceFeature.Install(_shell!);
+
     private void AttachAppearance(ViewerSession session)
     {
         if (_shell is null)
             return;
-        _appearancePanel ??= AppearanceFeature.Install(_shell);
+        EnsureAppearancePanel();
         var catalog = EditCatalog();
         var self = session.AgentId;
         _lastPreview = null;
         Interlocked.Exchange(ref _previewHold, 0);
-        _appearancePanel.Bind(session.Inventory, session.Actions.Submit, session.EditItemInfo, session.FetchEditAssetAsync, catalog,
+        _appearancePanel!.Bind(session.Inventory, session.Actions.Submit, session.EditItemInfo, session.FetchEditAssetAsync, catalog,
             () => session.World.Appearance(self)?.Sex == "male", session.TextureAssetOf, weights => ApplyPreview(session, catalog, weights),
             id => session.EditItemInfo(id)?.FullRights == true, FetchSwatchImageAsync);
         session.EditedItemSaveDone += OnEditedItemSaved;

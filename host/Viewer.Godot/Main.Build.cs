@@ -21,6 +21,12 @@ public partial class Main
     {
         ic.PlaySound = slot => _uiSounds?.Play(slot);
         AttachEdit(s, ic);
+        EnsureBuildWindows();
+        EnsureModelWindows();
+    }
+
+    private void EnsureBuildWindows()
+    {
         if (_build is not null || _shell is null)
             return;
         var shell = _shell.Shell;
@@ -38,6 +44,14 @@ public partial class Main
         _build.Bulk.Finished += () => PostUploadNotice(_build.Bulk.Uploaded, Viewer.Shell.Notifications.UploadFolder.Textures);
         shell.Commands.Register(BuildMenu.ImageCommand, () => _build.ImageDialog.PopupCentered());
         shell.Commands.Register(BuildMenu.BulkCommand, () => _build.BulkDialog.PopupCentered());
+        BuildMenu.Install(shell.Menus, InWorld);
+    }
+
+    private void EnsureModelWindows()
+    {
+        if (_models is not null || _shell is null)
+            return;
+        var shell = _shell.Shell;
         _models = ModelFeature.Install(_shell, () => _interactFor?.ModelService,
             () => _interactFor?.Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Object) ?? Guid.Empty,
             () => _interactFor?.Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Texture) ?? Guid.Empty);
@@ -45,7 +59,6 @@ public partial class Main
         _models.Bulk.Finished += () => PostUploadNotice(_models.Bulk.Uploaded, Viewer.Shell.Notifications.UploadFolder.Objects);
         shell.Commands.Register(BuildMenu.ModelCommand, () => _models.ModelDialog.PopupCentered());
         shell.Commands.Register(BuildMenu.BulkModelsCommand, () => _models.BulkDialog.PopupCentered());
-        BuildMenu.Install(shell.Menus, InWorld);
     }
 
     private Viewer.Shell.Notifications.Notification? _lastUploadNotice;

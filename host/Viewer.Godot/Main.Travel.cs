@@ -68,6 +68,8 @@ public partial class Main
     }
 
     /// <summary>Every frame: attaches a hub to a new session, drops it from an ended one, and pumps the hub.</summary>
+    private void EnsureTravelPanels() => _travelPanels ??= TravelFeature.Install(_shell!, UserSettings(null));
+
     private void UpdateTravel()
     {
         var session = Model?.Session;
@@ -83,7 +85,7 @@ public partial class Main
             _mapTiles = null;
             if (attach && _shell is not null)
             {
-                _travelPanels ??= TravelFeature.Install(_shell, UserSettings(null));
+                EnsureTravelPanels();
                 InstallEnvironmentMenu();
                 InstallSnapshot();   // World > Snapshot, made once, in the menu the travel windows make
                 InstallCameraControls();   // Me > Camera controls

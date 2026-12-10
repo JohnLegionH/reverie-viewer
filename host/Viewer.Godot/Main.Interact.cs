@@ -54,6 +54,18 @@ public partial class Main
 
     /// <summary>Every frame: attaches the controller to a new session, drops it from an ended one, and brings the cursor, the highlight,
     /// the floating texts and the windows up to date.</summary>
+    private void EnsureInteractUi()
+    {
+        if (_interactUi is not null)
+            return;
+        _interactUi = InteractFeature.Install(_shell!);
+        WireTradeButtons(_interactUi);   // once: the buttons outlive a session
+        _shell!.Shell.Commands.Register("floater.about_land", () => _interact?.AboutLandHere());   // World > About Land
+        _interactUi.Menu.Dismissed += () => _interact?.CloseMenu();   // Esc: the menu closed with no choice, so its selection goes
+        _interactUi.Stand.Pressed += () => _interact?.Stand();   // once, like the other buttons: they outlive a session and read the current controller
+        _interactUi.StopFlying.Pressed += () => _interact?.StopFlying();
+    }
+
     private void UpdateInteract()
     {
         var session = Model?.Session;
@@ -76,15 +88,7 @@ public partial class Main
             if (attach)
             {
                 var s = session!;
-                if (_interactUi is null)
-                {
-                    _interactUi = InteractFeature.Install(_shell!);
-                    WireTradeButtons(_interactUi);   // once: the buttons outlive a session
-                    _shell!.Shell.Commands.Register("floater.about_land", () => _interact?.AboutLandHere());   // World > About Land
-                    _interactUi.Menu.Dismissed += () => _interact?.CloseMenu();   // Esc: the menu closed with no choice, so its selection goes
-                    _interactUi.Stand.Pressed += () => _interact?.Stand();   // once, like the other buttons: they outlive a session and read the current controller
-                    _interactUi.StopFlying.Pressed += () => _interact?.StopFlying();
-                }
+                EnsureInteractUi();
                 var strings = _shell!.Shell.Strings;
                 var hooks = new SocialHooks(
                     a => { _comms?.Ims.OpenWith(a); _shell.Shell.Floaters.Open(ChatFeature.ConversationsId); },
@@ -129,8 +133,8 @@ public partial class Main
                 _interact.OpenRequested += _ => { _tradeMessage = null; _shell.Shell.Floaters.Open(InteractFeature.ContentsId); RefreshInteractWindows(); };
                 _interact.BuyOffered += _ => { _buyMessage = null; _shell.Shell.Floaters.Open(InteractFeature.BuyId); RefreshInteractWindows(); };
                 _interact.BuyRefused += () => { _buyMessage = "buy.not_for_sale"; _shell.Shell.Floaters.Open(InteractFeature.BuyId); RefreshInteractWindows(); };
-                _interact.PayOffered += o => { _interactUi.Pay.Show(o); _shell.Shell.Floaters.Open(InteractFeature.PayId); };
-                _interact.EntriesChanged += () => { if (_interactUi.Menu.IsOpen) _interactUi.Menu.Update(_interact.Entries); };
+                _interact.PayOffered += o => { _interactUi!.Pay.Show(o); _shell.Shell.Floaters.Open(InteractFeature.PayId); };
+                _interact.EntriesChanged += () => { if (_interactUi!.Menu.IsOpen) _interactUi.Menu.Update(_interact.Entries); };
                 // Copy and Wear: the new folder's items are worn once the whole set has reached the inventory
                 _interact.ItemsInFolder = f => s.Inventory.LoadState(f) == Viewer.Core.Inventory.FolderLoad.Loaded ? s.Inventory.ChildItems(f).Count : (s.Inventory.EnsureLoaded(f) ? 0 : 0);
                 _interact.WearFolder = f => outfitActions.WearOutfit(f);
