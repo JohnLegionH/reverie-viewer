@@ -17,8 +17,8 @@ public static class PreferenceCatalog
     public static IReadOnlyList<string> WindowModes { get; } = ["maximized", "last", "fullscreen"];
     public static IReadOnlyList<string> StartLocations { get; } = ["last", "home"];
 
-    private static TypedPref<T> P<T>(Setting<T> s, PrefPage page, PrefApply apply, double min = 0, double max = 0, PrefScope scope = PrefScope.Global)
-        where T : struct => new(s, page, apply, scope, min, max);
+    private static TypedPref<T> P<T>(Setting<T> s, PrefPage page, PrefApply apply, double min = 0, double max = 0, PrefScope scope = PrefScope.Global, double sliderStep = 0)
+        where T : struct => new(s, page, apply, scope, min, max, sliderStep);
 
     /// <summary>Every setting, page by page.</summary>
     public static IReadOnlyList<PrefDef> All { get; } =
@@ -82,7 +82,7 @@ public static class PreferenceCatalog
         P(Settings.ShowCrosshairs, PrefPage.MoveView, PrefApply.Live),
         P(Settings.MouseSmooth, PrefPage.MoveView, PrefApply.Live),
         P(Settings.CameraSmoothing, PrefPage.MoveView, PrefApply.Live, 0, 4),
-        P(Settings.CameraOffsetScale, PrefPage.MoveView, PrefApply.Live, Settings.CameraScaleSliderMin, Settings.CameraScaleSliderMax),   // panel_preferences_move.xml: the Distance slider, 0.5 to 3
+        P(Settings.CameraOffsetScale, PrefPage.MoveView, PrefApply.Live, Settings.CameraScaleSliderMin, Settings.CameraScaleSliderMax, sliderStep: 0.025),   // panel_preferences_move.xml: the Distance slider, 0.5 to 3 in 0.025 steps
         P(Settings.DisableCameraConstraints, PrefPage.MoveView, PrefApply.Live),
 
         // Privacy

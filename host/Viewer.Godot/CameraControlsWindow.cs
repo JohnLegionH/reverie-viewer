@@ -17,7 +17,8 @@ public static class CameraControlsFeature
     {
         var s = shell.Shell;
         var window = new CameraControlsWindow(s.Strings, settings, apply, current);
-        shell.AddFloater(new FloaterSpec(FloaterId, "camera.title", new UiSize(360, 240), new UiSize(320, 220)), window);
+        // as the official window (floater_camera.xml: right -460, bottom -50, save_rect): there the first time, then where it was left
+        shell.AddFloater(new FloaterSpec(FloaterId, "camera.title", new UiSize(360, 240), new UiSize(320, 220), FromBottomRight: new CornerGap(460, 50)), window);
         s.Commands.Register("floater.camera_controls", () => s.Floaters.Toggle(FloaterId));
         // the official CAMERA POSITION floater (floater_preferences_view_advanced.xml): the two offsets and the scale as numbers. It opens from
         // the "Use precise controls" button of the Camera controls window (llfloatercamera.cpp 485 shows "prefs_view_advanced"); the official
