@@ -22,8 +22,9 @@ public static class CameraControlsFeature
         // the official CAMERA POSITION floater (floater_preferences_view_advanced.xml): the two offsets and the scale as numbers. It opens from
         // the "Use precise controls" button of the Camera controls window (llfloatercamera.cpp 485 shows "prefs_view_advanced"); the official
         // Me menu has no entry for it (menu_viewer.xml does not name it).
-        shell.AddFloater(new FloaterSpec(CameraPositionWindow.FloaterId, "camera.position.title", new UiSize(300, 230), new UiSize(280, 210)), new CameraPositionWindow(s.Strings, settings, window));
-        window.OpenPrecise = () => s.Floaters.OpenBeside(CameraPositionWindow.FloaterId, FloaterId);   // beside Camera controls, not over its buttons
+        shell.AddFloater(new FloaterSpec(CameraPositionWindow.FloaterId, "camera.position.title", new UiSize(300, 230), new UiSize(280, 210), OpensTopLeft: true), new CameraPositionWindow(s.Strings, settings, window));
+        // as the official viewer's window: the top-left corner the first time (its XML names no place), then where it was left (save_rect)
+        window.OpenPrecise = () => s.Floaters.Open(CameraPositionWindow.FloaterId);
         s.Menus.AddEntry("me", new MenuEntry("me.camera", "menu.me.camera", "floater.camera_controls", Order: 6, Checked: () => s.Floaters.IsOpen(FloaterId)));
         return window;
     }
