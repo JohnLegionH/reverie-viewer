@@ -21,9 +21,9 @@
 ^host/Viewer\.Godot/Main\.(Music|MediaPacks|MediaSurfaces)\.cs$	ui,smoke
 ^host/Viewer\.MediaHelper/	smoke
 ^tools/[A-Za-z0-9-]+-live\.ps1$|^tools/live-smoke\.ps1$	none
-^tools/(live-env|live-check|live-takeback|live-driver|te-capture-proof|texture-panel-driver|texture-panel-lib|texture-panel-driver-selftest|other-clients|aim-lib|aim-check|automation|soak-live|login-proof|login-dialogs|prefs-auto-check|ui-checks|ui-sound-check|world-sound-check|window-check|window-record|contact-sheets|close-cycles|crash-trim|package|ship-export|rebuild-corej2k|nupkg-fixed-time|assert-[a-z-]+|boot-logo-check)\.ps1$	none
+^tools/(live-env|live-check|live-takeback|live-driver|te-capture-proof|texture-panel-driver|texture-panel-lib|texture-panel-driver-selftest|other-clients|aim-lib|aim-check|automation|soak-live|login-proof|login-dialogs|prefs-auto-check|ui-checks|ui-sound-check|world-sound-check|window-check|window-record|contact-sheets|close-cycles|crash-trim|package|ship-export|rebuild-corej2k|nupkg-fixed-time|assert-[a-z-]+|boot-logo-check|build-video-pack)\.ps1$	none
 ^tools/(select-checks\.ps1|CheckSelector\.cs|check-map\.tsv|check-areas\.tsv|test\.sh)$	none
-^tools/(capture|laptop-kit|release)/	none
+^tools/(capture|laptop-kit|release|media-pack)/	none
 # The check scripts themselves: a change to how checks run is proven by the full set.
 # full because: these scripts start, drive and guard every render and test run, so a change to one can alter any case and no narrower set shows it.
 ^tools/(render|render-serve|godot|s1|build-stamp|write-new|test|test-launch|claim-guard|job-guard|run-cleanup|login-retry|own-processes|temp-root|fixtures-local|crash-watch|job-guard)\.ps1$	full

@@ -1,0 +1,102 @@
+# Copyright (c) 2026 Legion Builds
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# The VLC plugins the video pack may carry, and the ones it must not (read by tools\build-video-pack.ps1).
+# One row per plugin, tab separated: path under plugins\ (forward slashes), status, licence, note.
+#   include  copied into the pack. The plugin file itself must state the LGPL (checked from its bytes on every build);
+#            a library inside it is named in the note with its published licence, as read from the library's own terms.
+#   exclude  never copied; a row here and an include row for the same file is an error. The note says why.
+# A plugin in the VLC folder that has no row is not copied. A plugin in a pack that has no include row fails the check.
+# Lines starting with @ pin what the list was read against.
+@version	3.0.24
+@source	https://get.videolan.org/vlc/3.0.24/vlc-3.0.24.tar.xz
+@source-sha256	e7cab503d1d7d5849b89d2cf0e1ee60d0ef6d012407791b644b9cfc0cc225fdf
+@archive	https://get.videolan.org/vlc/3.0.24/win64/vlc-3.0.24-win64.zip
+@archive-sha256	fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323
+access/libfilesystem_plugin.dll	include	LGPL-2.1+	opens a local file
+access/libhttp_plugin.dll	include	LGPL-2.1+	plain http; no TLS plugin in this first set
+access/libtcp_plugin.dll	include	LGPL-2.1+	
+demux/libmp4_plugin.dll	include	LGPL-2.1+	
+demux/libmkv_plugin.dll	include	LGPL-2.1+	embeds libebml and libmatroska (LGPL-2.1) and zlib
+demux/libavi_plugin.dll	include	LGPL-2.1+	
+demux/libogg_plugin.dll	include	LGPL-2.1+	embeds libogg and libvorbis (BSD-3-Clause)
+demux/libts_plugin.dll	include	LGPL-2.1+	embeds libdvbpsi (LGPL-2.1)
+demux/libwav_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_h264_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_hevc_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_mpeg4audio_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_mpeg4video_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_mpegaudio_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_mpegvideo_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_flac_plugin.dll	include	LGPL-2.1+	
+packetizer/libpacketizer_copy_plugin.dll	include	LGPL-2.1+	
+codec/libavcodec_plugin.dll	include	LGPL-2.1+	embeds FFmpeg (the contrib recipe in contrib/src/ffmpeg/rules.mak does not pass --enable-gpl; the binary carries no configuration string to confirm it), LAME (LGPL-2.1), OpenJPEG (BSD-2-Clause), libgsm and zlib
+codec/libvorbis_plugin.dll	include	LGPL-2.1+	embeds libvorbis (BSD-3-Clause)
+codec/libopus_plugin.dll	include	LGPL-2.1+	embeds libopus (BSD-3-Clause)
+codec/libflac_plugin.dll	include	LGPL-2.1+	embeds libFLAC (BSD-3-Clause)
+codec/libtheora_plugin.dll	include	LGPL-2.1+	embeds libtheora (BSD-3-Clause)
+codec/libvpx_plugin.dll	include	LGPL-2.1+	embeds libvpx (BSD-3-Clause)
+codec/libdav1d_plugin.dll	include	LGPL-2.1+	embeds dav1d (BSD-2-Clause)
+codec/libmpg123_plugin.dll	include	LGPL-2.1+	embeds libmpg123 (LGPL-2.1)
+codec/libaraw_plugin.dll	include	LGPL-2.1+	
+codec/librawvideo_plugin.dll	include	LGPL-2.1+	
+video_chroma/libchain_plugin.dll	include	LGPL-2.1+	
+video_chroma/libswscale_plugin.dll	include	LGPL-2.1+	embeds FFmpeg libswscale, LGPL build
+video_chroma/libi420_rgb_plugin.dll	include	LGPL-2.1+	
+video_chroma/libi420_rgb_sse2_plugin.dll	include	LGPL-2.1+	
+video_chroma/libi420_yuy2_plugin.dll	include	LGPL-2.1+	
+video_chroma/libi420_yuy2_sse2_plugin.dll	include	LGPL-2.1+	
+video_chroma/libi422_i420_plugin.dll	include	LGPL-2.1+	
+video_chroma/libi422_yuy2_plugin.dll	include	LGPL-2.1+	
+video_chroma/libi422_yuy2_sse2_plugin.dll	include	LGPL-2.1+	
+video_chroma/libyuy2_i420_plugin.dll	include	LGPL-2.1+	
+video_chroma/libyuy2_i422_plugin.dll	include	LGPL-2.1+	
+video_chroma/librv32_plugin.dll	include	LGPL-2.1+	
+video_chroma/libgrey_yuv_plugin.dll	include	LGPL-2.1+	
+video_chroma/libyuvp_plugin.dll	include	LGPL-2.1+	
+video_filter/libdeinterlace_plugin.dll	include	LGPL-2.1+	
+video_filter/libscale_plugin.dll	include	LGPL-2.1+	
+video_output/libvmem_plugin.dll	include	LGPL-2.1+	frames to memory through the callbacks the helper sets
+video_output/libvdummy_plugin.dll	include	LGPL-2.1+	
+audio_output/libamem_plugin.dll	include	LGPL-2.1+	samples to memory through the callbacks the helper sets
+audio_output/libadummy_plugin.dll	include	LGPL-2.1+	
+audio_filter/libaudio_format_plugin.dll	include	LGPL-2.1+	
+audio_filter/libugly_resampler_plugin.dll	include	LGPL-2.1+	
+audio_filter/libspeex_resampler_plugin.dll	include	LGPL-2.1+	embeds the Speex resampler (BSD-3-Clause)
+audio_filter/libtrivial_channel_mixer_plugin.dll	include	LGPL-2.1+	
+audio_filter/libsimple_channel_mixer_plugin.dll	include	LGPL-2.1+	
+audio_mixer/libfloat_mixer_plugin.dll	include	LGPL-2.1+	
+audio_mixer/libinteger_mixer_plugin.dll	include	LGPL-2.1+	
+stream_filter/libcache_read_plugin.dll	include	LGPL-2.1+	
+stream_filter/libcache_block_plugin.dll	include	LGPL-2.1+	
+keystore/libmemory_keystore_plugin.dll	include	LGPL-2.1+	
+codec/libfaad_plugin.dll	exclude	-	embeds FAAD2, which is GPL; AAC is decoded by the avcodec plugin
+codec/libzvbi_plugin.dll	exclude	-	embeds libzvbi, which is GPL
+codec/libx264_plugin.dll	exclude	-	GPL plugin
+access/libdvdread_plugin.dll	exclude	-	embeds libdvdread, which is GPL
+access/libdvdnav_plugin.dll	exclude	-	embeds libdvdnav, which is GPL
+video_filter/libpostproc_plugin.dll	exclude	-	embeds libpostproc, which is GPL
+audio_filter/libmad_plugin.dll	exclude	-	embeds libmad, which is GPL
+demux/libsid_plugin.dll	exclude	-	embeds libsidplay2, which is GPL
+access/libvcd_plugin.dll	exclude	-	disc access, not needed
+access/libcdda_plugin.dll	exclude	-	disc access, not needed
+access/liblibbluray_plugin.dll	exclude	-	disc access, not needed
+misc/libgnutls_plugin.dll	exclude	-	TLS for https: GnuTLS and its parts need a licence reading before they are offered; not in the first set
+access/libhttps_plugin.dll	exclude	-	needs the TLS plugin; not in the first set
+access/libsmb_plugin.dll	exclude	-	network file shares, not needed
+access/libftp_plugin.dll	exclude	-	not needed
+access/libnfs_plugin.dll	exclude	-	not needed
+access/libsftp_plugin.dll	exclude	-	not needed
+access/liblive555_plugin.dll	exclude	-	RTSP; not needed
+access/libscreen_plugin.dll	exclude	-	screen capture; the viewer's media never captures a screen
+access/libshm_plugin.dll	exclude	-	not needed
+access/libdtv_plugin.dll	exclude	-	capture hardware, not needed
+access/libvnc_plugin.dll	exclude	-	remote screens; not needed
+video_output/libdirect3d11_plugin.dll	exclude	-	the helper draws to memory, not to a window
+video_output/libdirect3d9_plugin.dll	exclude	-	the helper draws to memory, not to a window
+audio_output/libdirectsound_plugin.dll	exclude	-	the helper plays through its own sound path
+audio_output/libmmdevice_plugin.dll	exclude	-	the helper plays through its own sound path
+audio_output/libwasapi_plugin.dll	exclude	-	the helper plays through its own sound path
+audio_output/libwaveout_plugin.dll	exclude	-	the helper plays through its own sound path
+demux/libadaptive_plugin.dll	exclude	-	HLS and DASH; links libgcrypt and libgpg-error, whose licences have to be read before it is offered
+misc/libxml_plugin.dll	exclude	-	only needed with the adaptive plugin

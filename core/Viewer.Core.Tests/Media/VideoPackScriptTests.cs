@@ -1,0 +1,549 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Xunit;
+
+namespace Viewer.Core.Tests.Media;
+
+/// <summary>
+/// tools\build-video-pack.ps1 makes the optional video pack from an extracted VLC folder: only the plugins that tools\media-pack\video-plugins.tsv
+/// lists as "include", each one checked from its own bytes to state the LGPL (VLC's plugins carry their licence as a sentence). Anything unlisted,
+/// listed as excluded, stating the GPL or stating nothing stops the build before a file is written. These tests run the script on small stand-in
+/// folders whose plugin files hold only that sentence, and read the checked-in list.
+/// The viewer itself has no part in this: with the pack absent nothing in the viewer refers to the engine (see the last tests).
+/// </summary>
+public sealed class VideoPackScriptTests
+{
+    private const string Lgpl = "Licensed under the terms of the GNU Lesser General Public License, version 2.1 or later.";
+    private const string Gpl = "Licensed under the terms of the GNU General Public License, version 2 or later.";
+    private static string Script => Path.Combine(TestPaths.RepoRoot, "tools", "build-video-pack.ps1");
+    private static string ListFile => Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-plugins.tsv");
+
+    private sealed class Rig
+    {
+        public string Root = TestTemp.NewFolder("video-pack");
+        public string Vlc => Path.Combine(Root, "vlc");
+        public string Source => Path.Combine(Root, "source");
+        public string Out => Path.Combine(Root, "pack");
+        public string List => Path.Combine(Root, "list.tsv");
+        public List<string> Rows = [];
+
+        public Rig()
+        {
+            Directory.CreateDirectory(Path.Combine(Vlc, "plugins"));
+            Directory.CreateDirectory(Source);
+            File.WriteAllText(Path.Combine(Vlc, "libvlc.dll"), "MZ libvlc");
+            File.WriteAllText(Path.Combine(Vlc, "libvlccore.dll"), "MZ libvlccore " + Lgpl);
+            File.WriteAllText(Path.Combine(Source, "COPYING.LIB"), "GNU LESSER GENERAL PUBLIC LICENSE stand-in");
+        }
+
+        /// <summary>A plugin file in the VLC folder whose bytes hold <paramref name="text"/>.</summary>
+        public string Plugin(string path, string text = Lgpl, string root = "")
+        {
+            string full = Path.Combine(root.Length > 0 ? root : Vlc, "plugins", path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllBytes(full, [.. "MZ\0\0"u8.ToArray(), .. Encoding.ASCII.GetBytes(text), 0, 1, 2]);
+            return full;
+        }
+
+        public void Row(string path, string status = "include", string licence = "LGPL-2.1+", string note = "stand-in") => Rows.Add($"{path}\t{status}\t{licence}\t{note}");
+
+        public string WriteList(params string[] extraLines)
+        {
+            var lines = new List<string> { "@version\t3.0.24", "@source\thttps://example.org/vlc.tar.xz", "@source-sha256\t" + new string('a', 64), "@archive\thttps://example.org/vlc.zip", "@archive-sha256\t" + new string('b', 64) };
+            lines.AddRange(Rows);
+            lines.AddRange(extraLines);
+            File.WriteAllText(List, string.Join('\n', lines) + "\n");
+            return List;
+        }
+
+        public (int ExitCode, string Output) Build(string? zip = null, bool writeList = true, string? output = null)
+        {
+            if (writeList) WriteList();
+            var args = Base();
+            args.AddRange(["-VlcFolder", Vlc, "-SourceFolder", Source, "-Output", output ?? Out, "-List", List]);
+            if (zip is not null) { args.Add("-Zip"); args.Add(zip); }
+            return ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2));
+        }
+
+        public (int ExitCode, string Output) Verify(string pack, bool writeList = true)
+        {
+            if (writeList) WriteList();
+            var args = Base();
+            args.AddRange(["-Verify", pack, "-List", List]);
+            return ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2));
+        }
+
+        private static List<string> Base() => ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Script];
+
+        public string[] Files(string folder) => Directory.Exists(folder)
+            ? Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).OrderBy(x => x, StringComparer.Ordinal).ToArray()
+            : [];
+    }
+
+    private static Rig GoodRig()
+    {
+        var r = new Rig();
+        r.Plugin("demux/libmp4_plugin.dll");
+        r.Plugin("codec/libavcodec_plugin.dll");
+        r.Plugin("demux/libunlisted_plugin.dll");          // fine by its own text, but nobody listed it
+        r.Plugin("codec/libx264_plugin.dll", Gpl);         // GPL and listed as excluded
+        r.Row("demux/libmp4_plugin.dll");
+        r.Row("codec/libavcodec_plugin.dll");
+        r.Row("codec/libx264_plugin.dll", "exclude", "-", "GPL plugin");
+        return r;
+    }
+
+    [Fact]
+    public void The_pack_holds_the_two_libraries_the_listed_plugins_and_the_notices_and_nothing_else()
+    {
+        var r = GoodRig();
+        var run = r.Build();
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(
+            new[] { "LICENSES/COPYING.LIB", "NOTICE.txt", "SOURCE.txt", "libvlc.dll", "libvlccore.dll", "plugin-licences.tsv", "plugins/codec/libavcodec_plugin.dll", "plugins/demux/libmp4_plugin.dll" },
+            r.Files(r.Out));
+    }
+
+    [Fact]
+    public void The_notices_name_the_version_the_source_and_each_plugin_with_its_licence()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        string source = File.ReadAllText(Path.Combine(r.Out, "SOURCE.txt"));
+        Assert.Contains("3.0.24", source);
+        Assert.Contains("https://example.org/vlc.tar.xz", source);
+        Assert.Contains(new string('a', 64), source);
+        string notice = File.ReadAllText(Path.Combine(r.Out, "NOTICE.txt"));
+        Assert.Contains("GNU Lesser General Public License", notice);
+        Assert.Contains("SOURCE.txt", notice);
+        string licences = File.ReadAllText(Path.Combine(r.Out, "plugin-licences.tsv"));
+        Assert.Contains("plugins/demux/libmp4_plugin.dll\tLGPL-2.1+", licences);
+        Assert.Contains("plugins/codec/libavcodec_plugin.dll\tLGPL-2.1+", licences);
+        Assert.DoesNotContain("x264", licences);
+        Assert.Equal("GNU LESSER GENERAL PUBLIC LICENSE stand-in", File.ReadAllText(Path.Combine(r.Out, "LICENSES", "COPYING.LIB")));
+    }
+
+    [Fact]
+    public void A_listed_plugin_that_states_the_gpl_stops_the_build_before_any_file_is_written()
+    {
+        var r = GoodRig();
+        r.Plugin("demux/libmp4_plugin.dll", Gpl);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("demux/libmp4_plugin.dll", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_listed_plugin_that_states_no_licence_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Plugin("demux/libmp4_plugin.dll", "nothing about a licence here");
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("demux/libmp4_plugin.dll", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_plugin_that_states_both_licences_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Plugin("demux/libmp4_plugin.dll", Lgpl + " " + Gpl);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Theory]
+    [InlineData("DEMUX/libmp4_plugin.dll")]
+    [InlineData("demux\\libmp4_plugin.dll")]
+    [InlineData("demux/libmp4_plugin.dll.")]
+    [InlineData("demux/libMP4_plugin.dll")]
+    public void A_row_in_another_spelling_stops_the_build(string path)
+    {
+        var r = GoodRig();
+        r.Rows.Clear();
+        r.Row(path);
+        Assert.Equal(2, r.Build().ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Theory]
+    [InlineData("libvlc.dll")]
+    [InlineData("libvlccore.dll")]
+    public void A_vlc_folder_without_one_of_the_two_libraries_stops_the_build(string name)
+    {
+        var r = GoodRig();
+        File.Move(Path.Combine(r.Vlc, name), Path.Combine(r.Root, "moved-" + name));
+        Assert.Equal(3, r.Build().ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_zip_that_already_exists_is_left_alone_and_nothing_is_built()
+    {
+        var r = GoodRig();
+        string zip = Path.Combine(r.Root, "mine.zip");
+        File.WriteAllText(zip, "keep");
+        var run = r.Build(zip);
+        Assert.Equal(64, run.ExitCode);
+        Assert.Equal("keep", File.ReadAllText(zip));
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_zip_whose_folder_is_missing_stops_the_build_before_any_file_is_written()
+    {
+        var r = GoodRig();
+        var run = r.Build(Path.Combine(r.Root, "no-such-folder", "p.zip"));
+        Assert.Equal(64, run.ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_relative_path_means_the_same_to_every_step()
+    {
+        var r = GoodRig();
+        r.WriteList();
+        var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+            $"Set-Location -LiteralPath '{r.Root}'; & '{Script}' -VlcFolder .\\vlc -SourceFolder .\\source -Output .\\relative-pack -List .\\list.tsv -Zip .\\relative.zip; exit $LASTEXITCODE" };
+        var run = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2));
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("plugins/demux/libmp4_plugin.dll", r.Files(Path.Combine(r.Root, "relative-pack")));
+        Assert.Contains("NOTICE.txt", r.Files(Path.Combine(r.Root, "relative-pack")));
+        Assert.True(File.Exists(Path.Combine(r.Root, "relative.zip")), run.Output);
+    }
+
+    [Fact]
+    public void A_vlc_folder_of_another_version_stops_the_build()
+    {
+        var r = GoodRig();
+        string folder = Path.Combine(r.Root, "other");
+        Directory.CreateDirectory(folder);
+        string dll = Path.Combine(Environment.SystemDirectory, "version.dll");   // a real library whose file version is not 3.0.24
+        File.Copy(dll, Path.Combine(r.Vlc, "libvlc.dll"), overwrite: true);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("3.0.24", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_listed_plugin_missing_from_the_vlc_folder_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Row("demux/libmkv_plugin.dll");
+        var run = r.Build();
+        Assert.Equal(3, run.ExitCode);
+        Assert.Contains("demux/libmkv_plugin.dll", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_file_listed_both_to_include_and_to_exclude_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Row("codec/libavcodec_plugin.dll", "exclude", "-", "second thoughts");
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("codec/libavcodec_plugin.dll", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void An_include_row_that_does_not_say_lgpl_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Rows.Clear();
+        r.Row("demux/libmp4_plugin.dll", "include", "GPL-2.0+");
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Theory]
+    [InlineData("../outside.dll")]
+    [InlineData("demux/../../outside.dll")]
+    [InlineData("C:/outside.dll")]
+    [InlineData("/outside.dll")]
+    [InlineData("demux/libmp4_plugin.exe")]
+    [InlineData("libmp4_plugin.dll")]
+    public void A_row_whose_path_could_leave_the_plugins_folder_or_is_not_a_plugin_stops_the_build(string path)
+    {
+        var r = GoodRig();
+        r.Row(path);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Empty(r.Files(r.Out));
+        Assert.False(File.Exists(Path.Combine(r.Root, "outside.dll")));
+    }
+
+    [Fact]
+    public void A_list_without_its_pinned_version_stops_the_build()
+    {
+        var r = GoodRig();
+        File.WriteAllText(r.List, string.Join('\n', r.Rows) + "\n");
+        var run = r.Build(writeList: false);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void An_output_folder_that_already_holds_files_is_left_alone()
+    {
+        var r = GoodRig();
+        Directory.CreateDirectory(r.Out);
+        string mine = Path.Combine(r.Out, "mine.txt");
+        File.WriteAllText(mine, "keep");
+        var run = r.Build();
+        Assert.Equal(64, run.ExitCode);
+        Assert.Equal(new[] { "mine.txt" }, r.Files(r.Out));
+        Assert.Equal("keep", File.ReadAllText(mine));
+    }
+
+    [Fact]
+    public void Without_the_source_licence_text_the_build_stops()
+    {
+        var r = GoodRig();
+        File.Move(Path.Combine(r.Source, "COPYING.LIB"), Path.Combine(r.Root, "elsewhere.txt"));
+        var run = r.Build();
+        Assert.Equal(3, run.ExitCode);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void The_zip_has_forward_slash_entries_no_way_out_and_a_printed_size_and_hash_that_match_the_file()
+    {
+        var r = GoodRig();
+        string zip = Path.Combine(r.Root, "video-pack.zip");
+        var run = r.Build(zip);
+        Assert.Equal(0, run.ExitCode);
+        using (var archive = ZipFile.OpenRead(zip))
+        {
+            var names = archive.Entries.Select(e => e.FullName).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            Assert.Equal(r.Files(r.Out), names);
+            Assert.All(names, n => { Assert.DoesNotContain('\\', n); Assert.DoesNotContain("..", n); Assert.False(n.StartsWith('/')); });
+        }
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zip))).ToLowerInvariant();
+        Assert.Contains($"bytes={new FileInfo(zip).Length}", run.Output);
+        Assert.Contains($"sha256={sha}", run.Output);
+    }
+
+    [Fact]
+    public void A_pack_made_by_the_script_passes_the_check()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        var run = r.Verify(r.Out);
+        Assert.Equal(0, run.ExitCode);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_plugin_nobody_listed()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        r.Plugin("demux/libunlisted_plugin.dll", Lgpl, r.Out);
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("demux/libunlisted_plugin.dll", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_listed_plugin_that_was_swapped_for_a_gpl_one()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        r.Plugin("demux/libmp4_plugin.dll", Gpl, r.Out);
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("demux/libmp4_plugin.dll", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_plugin_that_the_list_excludes()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        r.Plugin("codec/libx264_plugin.dll", Lgpl, r.Out);
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("codec/libx264_plugin.dll", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_anything_in_the_plugins_folder_that_is_not_a_plugin_file()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.WriteAllText(Path.Combine(r.Out, "plugins", "demux", "run.exe"), "MZ");
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("demux/run.exe", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_file_beside_the_libraries_that_the_pack_does_not_define()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.WriteAllText(Path.Combine(r.Out, "vlc.exe"), "MZ");
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("vlc.exe", run.Output);
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("both")]
+    public void The_check_fails_on_a_listed_plugin_that_states_nothing_or_both(string kind)
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        r.Plugin("demux/libmp4_plugin.dll", kind == "none" ? "no sentence" : Lgpl + Gpl, r.Out);
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("demux/libmp4_plugin.dll", run.Output);
+    }
+
+    [Theory]
+    [InlineData("libvlc.dll")]
+    [InlineData("libvlccore.dll")]
+    public void The_check_fails_on_a_pack_without_one_of_the_two_libraries(string name)
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.Move(Path.Combine(r.Out, name), Path.Combine(r.Root, "moved-" + name));
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains(name, run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_libvlccore_that_states_the_gpl()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.WriteAllText(Path.Combine(r.Out, "libvlccore.dll"), "MZ " + Gpl);
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("libvlccore.dll", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_when_the_licence_list_in_the_pack_is_not_the_one_the_list_gives()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.WriteAllText(Path.Combine(r.Out, "plugin-licences.tsv"), "plugins/demux/libmp4_plugin.dll\tLGPL-2.1+\tmade up\n");
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("plugin-licences.tsv", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_folder_that_is_not_there()
+    {
+        var r = GoodRig();
+        var run = r.Verify(Path.Combine(r.Root, "no-such-pack"));
+        Assert.Equal(3, run.ExitCode);
+    }
+
+    // The list that ships.
+
+    private static List<string[]> Rows() => File.ReadAllLines(ListFile)
+        .Where(l => l.Length > 0 && l[0] != '#' && l[0] != '@')
+        .Select(l => l.Split('\t'))
+        .ToList();
+
+    [Fact]
+    public void The_checked_in_list_pins_the_version_and_the_hashes_of_what_it_was_read_against()
+    {
+        var pins = File.ReadAllLines(ListFile).Where(l => l.StartsWith('@')).Select(l => l.Split('\t')).ToDictionary(p => p[0], p => p[1]);
+        Assert.Matches(@"^3\.0\.\d+$", pins["@version"]);
+        Assert.StartsWith("https://", pins["@source"]);
+        Assert.StartsWith("https://", pins["@archive"]);
+        Assert.Matches("^[0-9a-f]{64}$", pins["@source-sha256"]);
+        Assert.Matches("^[0-9a-f]{64}$", pins["@archive-sha256"]);
+    }
+
+    [Fact]
+    public void Every_row_of_the_checked_in_list_is_well_formed_and_no_file_is_in_it_twice()
+    {
+        var rows = Rows();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Equal(4, r.Length));
+        Assert.All(rows, r => Assert.Matches(@"^[a-z_0-9]+/lib[a-z_0-9]+_plugin\.dll$", r[0]));
+        Assert.Equal(rows.Count, rows.Select(r => r[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(rows, r => Assert.True(r[1] is "include" or "exclude", r[0]));
+        Assert.All(rows.Where(r => r[1] == "include"), r => Assert.Equal("LGPL-2.1+", r[2]));
+        Assert.All(rows.Where(r => r[1] == "exclude"), r => Assert.False(string.IsNullOrWhiteSpace(r[3]), r[0] + " has no reason"));
+    }
+
+    [Theory]
+    [InlineData("libx264_plugin")]
+    [InlineData("libx26410b_plugin")]
+    [InlineData("libx265_plugin")]
+    [InlineData("liba52_plugin")]
+    [InlineData("libdvdread_plugin")]
+    [InlineData("libdvdnav_plugin")]
+    [InlineData("libfaad_plugin")]
+    [InlineData("libmad_plugin")]
+    [InlineData("libpostproc_plugin")]
+    [InlineData("libzvbi_plugin")]
+    [InlineData("libsid_plugin")]
+    public void A_plugin_that_carries_a_gpl_library_is_never_an_include_row(string name)
+    {
+        Assert.DoesNotContain(Rows().Where(r => r[1] == "include"), r => r[0].EndsWith("/" + name + ".dll", StringComparison.Ordinal));
+    }
+
+    // The viewer is not touched.
+
+    internal static IEnumerable<string> FilesMentioning(string folder, params string[] words)
+    {
+        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            string rel = file.Replace('\\', '/');
+            if (rel.Contains("/bin/") || rel.Contains("/obj/") || rel.Contains("/build/") || rel.Contains("/.godot/") || rel.Contains("/.git/")) continue;
+            if (!(rel.EndsWith(".cs") || rel.EndsWith(".csproj") || rel.EndsWith(".props") || rel.EndsWith(".gd") || rel.EndsWith(".tscn") || rel.EndsWith(".cfg") || rel.EndsWith(".tres"))) continue;
+            string text = File.ReadAllText(file);
+            if (words.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                yield return file;
+        }
+    }
+
+    [Fact]
+    public void The_scan_for_engine_references_finds_a_file_that_has_one()
+    {
+        string folder = TestTemp.NewFolder("video-scan");
+        File.WriteAllText(Path.Combine(folder, "Clean.cs"), "class Clean { }");
+        File.WriteAllText(Path.Combine(folder, "Dirty.cs"), "class Dirty { string x = \"LibVLC\"; }");
+        Assert.Equal(["Dirty.cs"], FilesMentioning(folder, "libvlc").Select(Path.GetFileName).ToArray());
+    }
+
+    [Fact]
+    public void With_no_video_pack_the_viewers_sources_hold_no_reference_to_the_video_engine_or_the_pack_tools()
+    {
+        string[] words = ["libvlc", "video-plugins", "build-video-pack"];
+        var hits = new List<string>();
+        foreach (string folder in new[] { "core/Viewer.Core", "host" })
+            hits.AddRange(FilesMentioning(Path.Combine(TestPaths.RepoRoot, folder), words));
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public void The_pack_tools_are_not_part_of_any_project_the_viewer_ships()
+    {
+        var projects = Directory.EnumerateFiles(TestPaths.RepoRoot, "*.csproj", SearchOption.AllDirectories)
+            .Where(p => !p.Replace('\\', '/').Contains("/obj/") && !p.Replace('\\', '/').Contains("/build/") && !p.Replace('\\', '/').Contains("/bin/"));
+        Assert.Empty(projects.Where(p => File.ReadAllText(p).Contains("media-pack", StringComparison.OrdinalIgnoreCase)));
+        string exportPresets = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "export_presets.cfg"));
+        Assert.DoesNotContain("media-pack", exportPresets, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("video-pack", exportPresets, StringComparison.OrdinalIgnoreCase);
+    }
+}
