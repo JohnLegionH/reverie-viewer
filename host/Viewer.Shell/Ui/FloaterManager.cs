@@ -264,6 +264,21 @@ public sealed class FloaterManager
             _closeGuards[id] = mayClose;
     }
 
+    /// <summary>Says how to tell that a floater holds changes that would be lost; the floater's close guard asks about them.</summary>
+    public void SetUnsavedCheck(string id, Func<bool> hasUnsaved) => _unsavedChecks[id] = hasUnsaved;
+
+    private readonly Dictionary<string, Func<bool>> _unsavedChecks = new();
+
+    /// <summary>The open floaters with unsaved changes, bottom to top.</summary>
+    public IReadOnlyList<string> Unsaved() =>
+        _open.Select(f => f.Id).Where(id => _unsavedChecks.TryGetValue(id, out var unsaved) && unsaved()).ToArray();
+
+    /// <summary>Raised when the person answers a close question by keeping the window and its changes.</summary>
+    public event Action<string>? CloseCalledOff;
+
+    /// <summary>The floater's close question was answered with Cancel.</summary>
+    public void CallOffClose(string id) => CloseCalledOff?.Invoke(id);
+
     public bool Close(string id) => Close(id, force: false);
 
     /// <summary>True while <see cref="CloseAll"/> closes the windows: a put-away of everything, not a person closing one.</summary>

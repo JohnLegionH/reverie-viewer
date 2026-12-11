@@ -31,7 +31,7 @@ public partial class Main
         bar.Location.Submitted += address => TeleportTo(address, rememberDeparture: true);
         bar.Location.Star.Pressed += MakeLandmark;
         if (!_shell.Shell.Commands.Has("app.logout"))
-            _shell.Shell.Commands.Register("app.logout", () => _ = LogOutFromMenu());
+            _shell.Shell.Commands.Register("app.logout", () => AskThenLogOut(() => _ = LogOutFromMenu()));
         if (!_shell.Shell.Commands.Has("app.check_updates"))
             _shell.Shell.Commands.Register("app.check_updates", () => _ = CheckForUpdatesFromMenu(strings));
         WindowMenu.Install(_shell.Shell.Menus, () => GetWindow().Mode == Window.ModeEnum.Fullscreen);
@@ -75,6 +75,15 @@ public partial class Main
         // a place on another grid goes through that grid's map lookup (a Hypergrid address); one on the grid the agent is on, by its name
         string grid = _travelFor?.CurrentGrid ?? "";
         _travel.Teleport.ToAddress(address.Travel, grid.Length > 0 ? grid : null);
+    }
+
+    /// <summary>A logout the person asked for: a window with unsaved changes asks first.</summary>
+    private void AskThenLogOut(Action logOut)
+    {
+        if (_shell is null)
+            logOut();
+        else
+            _shell.Shell.Logout.Request(logOut);
     }
 
     /// <summary>Log out (the app menu): the session ends and the login screen comes back.</summary>

@@ -169,6 +169,8 @@ public sealed class NotecardFeature
             _shell.AddFloater(new FloaterSpec(id, "notecard.title", new UiSize(440, 480), new UiSize(330, 260)), made);
             _shell.Shell.Floaters.SetCloseGuard(id, () => made.MayClose());
             made.Closing = () => _shell.Shell.Floaters.Close(id, force: true);
+            made.Kept = () => _shell.Shell.Floaters.CallOffClose(id);
+            _shell.Shell.Floaters.SetUnsavedCheck(id, () => made.HasUnsavedChanges);
             made.OpenEmbedded = item => OpenEmbedded?.Invoke(item);
             made.SavedItem = item => Saved?.Invoke(item);
         }
@@ -936,10 +938,16 @@ public partial class NotecardPanel : VBoxContainer
         }
     }
 
+    /// <summary>Closing the window would lose typed text or a changed description.</summary>
+    public bool HasUnsavedChanges => _session is { } s && (s.RequestClose() != NotecardCloseVerdict.Close || DescriptionChanged);
+
+    /// <summary>Called when the question is answered with Cancel.</summary>
+    public Action? Kept { get; set; }
+
     /// <summary>The close guard: true when the window may close; otherwise "Save Changes?" is shown and the window stays.</summary>
     public bool MayClose()
     {
-        if (_session is not { } s || (s.RequestClose() == NotecardCloseVerdict.Close && !DescriptionChanged))
+        if (!HasUnsavedChanges)
             return true;
         UnsavedPrompt.Visible = true;
         PromptSave.GrabFocus();
@@ -959,6 +967,9 @@ public partial class NotecardPanel : VBoxContainer
                 break;
             case 1:
                 Closing?.Invoke();
+                break;
+            default:
+                Kept?.Invoke();
                 break;
         }
     }
