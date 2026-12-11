@@ -391,6 +391,9 @@
           "Viewer.Motion": "[0.1.0, )"
         }
       },
+      "viewer.mediahelper": {
+        "type": "Project"
+      },
       "viewer.motion": {
         "type": "Project"
       },

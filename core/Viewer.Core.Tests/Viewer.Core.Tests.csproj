@@ -39,6 +39,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Viewer.Core\Viewer.Core.csproj" />
+    <!-- Built beside the tests, which run it. Aliased: it compiles the core's wire code again. -->
+    <ProjectReference Include="..\..\host\Viewer.MediaHelper\Viewer.MediaHelper.csproj" Aliases="MediaHelperProgram" />
     <!-- The host logic (floor, string table, engine-log route, login model) is plain .NET and tested here. -->
     <ProjectReference Include="..\..\host\Viewer.Shell\Viewer.Shell.csproj" />
     <!-- The automation API (development builds only; see host/Viewer.Automation). -->

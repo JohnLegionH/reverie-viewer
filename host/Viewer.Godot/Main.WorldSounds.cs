@@ -77,6 +77,7 @@ public partial class Main
         var wanted = inWorld ? session : null;
         UpdateParcelMusic(wanted);
         UpdateMediaPacks(wanted);
+        UpdateMediaSurfaces(wanted);
         PruneRetiredGenerators();   // a generator retired on a music rate change goes once the audio thread has mixed past its stop
         if (!ReferenceEquals(_worldSoundsFor, wanted) && !_soundsFed)
             FollowSession(wanted, player);

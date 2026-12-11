@@ -1713,6 +1713,7 @@ public partial class Main : Node
         try { _shell?.Shell.Floaters.SavePlaces(); } catch (Exception) { /* the windows' places are a convenience; shutdown goes on */ }
         _quitWatchdog.Enter("add-ons");
         try { _addons?.Dispose(); } catch (Exception) { /* each add-on is stopped on its own; shutdown goes on */ }
+        try { EndMediaSurfaces(); } catch (Exception) { /* the helper ends with the viewer in any case; shutdown goes on */ }
         _quitWatchdog.Enter("presentation");
         // before the teardown: from here no panel's background work calls into the engine
         _quitWait ??= new QuitWait(QuitWait.Limit);

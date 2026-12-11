@@ -198,6 +198,7 @@ public sealed class ViewerSession : IDisposable
         if (media.Sim is not { } sim) return;
         lock (_lock)
         {
+            _objectMediaRevision++;
             if (media.Faces.Count == 0) _objectMedia.Remove(media.ObjectId);
             else if (_objectMedia.Count < MaxObjectsWithMedia || _objectMedia.ContainsKey(media.ObjectId)) _objectMedia[media.ObjectId] = (sim, media.Faces);
         }
@@ -213,6 +214,17 @@ public sealed class ViewerSession : IDisposable
     public IReadOnlyList<Viewer.Core.Media.FaceMediaEntry> ObjectMedia(Guid objectId)
     {
         lock (_lock) return _objectMedia.TryGetValue(objectId, out var kept) ? kept.Faces : [];
+    }
+
+    private int _objectMediaRevision;
+
+    /// <summary>Goes up when what <see cref="ObjectsWithMedia"/> would answer may have changed.</summary>
+    public int ObjectMediaRevision { get { lock (_lock) return _objectMediaRevision; } }
+
+    /// <summary>The objects the region has said carry media, with their faces' entries.</summary>
+    public IReadOnlyList<(Guid ObjectId, IReadOnlyList<Viewer.Core.Media.FaceMediaEntry> Faces)> ObjectsWithMedia()
+    {
+        lock (_lock) return [.. _objectMedia.Select(o => (o.Key, o.Value.Faces))];
     }
 
     /// <summary>The camera constraint plane the region last sent (normal x, y, z, distance w; all zero: none).</summary>
@@ -1590,6 +1602,7 @@ public sealed class ViewerSession : IDisposable
             ForgetParcelMedia();
             foreach (var gone in _objectMedia.Where(o => !o.Value.Sim.SamePlace(c.Sim)).Select(o => o.Key).ToList())
                 _objectMedia.Remove(gone);
+            _objectMediaRevision++;
         }
         if (ReferenceEquals(_originSim, c.Sim))
             World.SetOriginOffset(System.Numerics.Vector3.Zero);

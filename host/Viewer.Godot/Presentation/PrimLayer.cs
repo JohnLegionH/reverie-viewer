@@ -1488,7 +1488,9 @@ public sealed partial class PrimLayer
             if (textured && _forcedGlowLocal == local && f == 0) face = face with { Glow = TestForceGlow!.Value.Glow };   // the test switch: this one face glows
             if (textured && FaceGlow.Quantise(face.Glow) > 0f) glows = true;
             if (textured && pbr?[f] is null) ForgetPbrFaces(local, f, f + 1);
-            var material = rigged is not null ? RiggedFace(textured ? face : null, textured ? legacy?[f] : null, colors[f], local, o.Materials?[f].Shiny ?? 0)
+            var live = LiveTexture is { } lookup && textured && rigged is null ? lookup(o.FullId, f, face.TextureId) : null;
+            var material = live is not null ? LiveMaterial(live, face, colors[f])
+                : rigged is not null ? RiggedFace(textured ? face : null, textured ? legacy?[f] : null, colors[f], local, o.Materials?[f].Shiny ?? 0)
                 : !textured ? MaterialFor(colors[f])
                 : pbr?[f] is { } pm ? PbrFace(pm, face, colors[f], local, f)
                 : legacy?[f] is { } lm ? LegacyFace(lm, face, colors[f], local, o.Materials?[f].Shiny ?? 0)
@@ -1966,6 +1968,33 @@ public sealed partial class PrimLayer
         if (!skinned && alpha == FaceAlpha.Opaque && ft.TexGen != TexGen.Planar)
             _texKeyOf[m] = new TexKey(ready ? ft.TextureId : Guid.Empty, ft.RepeatU, ft.RepeatV, ft.OffsetU, ft.OffsetV, ft.Rotation, ft.Fullbright, glow);   // what the merge groups faces by (the tint aside)
         return cache[key] = m;
+    }
+
+    /// <summary>The live picture a face shows in place of its texture, asked by object, face and texture; null when no face has one.</summary>
+    internal Func<Guid, int, Guid, Texture2D?>? LiveTexture { get; set; }
+
+    private readonly Dictionary<(Texture2D Picture, FaceTexture Face, Rgba Tint), ShaderMaterial> _liveMaterials = new();
+
+    /// <summary>Which faces show a live picture has changed: the textured objects are presented again.</summary>
+    internal void LiveTexturesChanged()
+    {
+        _liveMaterials.Clear();
+        foreach (var local in _texUserFaces.Keys) _dirty.Add(local);
+    }
+
+    /// <summary>A face showing a live picture: full bright and opaque, with the face's own repeats, offsets and rotation. It has no
+    /// merge key, so it is drawn by itself.</summary>
+    private ShaderMaterial LiveMaterial(Texture2D picture, FaceTexture ft, Rgba tint)
+    {
+        if (_liveMaterials.TryGetValue((picture, ft, tint), out var m)) return m;
+        m = new ShaderMaterial { Shader = KeptShaders.Face(true, false) };
+        VariantDisposal.SetShaderParameter(m, EngineNames.Tex, picture);
+        m.SetShaderParameter(EngineNames.Tint, new Vector4(tint.R, tint.G, tint.B, tint.A));
+        m.SetShaderParameter(EngineNames.Rep, new Vector2(ft.RepeatU, ft.RepeatV));
+        m.SetShaderParameter(EngineNames.Off, new Vector2(ft.OffsetU, ft.OffsetV));
+        m.SetShaderParameter(EngineNames.Rot, ft.Rotation);
+        m.SetShaderParameter(EngineNames.Planar, ft.TexGen == TexGen.Planar);
+        return _liveMaterials[(picture, ft, tint)] = m;
     }
 
     /// <summary>

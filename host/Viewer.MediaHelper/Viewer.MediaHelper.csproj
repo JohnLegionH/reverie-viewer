@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The media helper: one small program the viewer runs only while something is shown, so an engine that crashes or hangs does not
+    take the viewer down and its memory goes back when it exits. It shares the wire and frame code with the core by source and
+    references nothing else. This version holds the test pattern only.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Viewer.MediaHelper</RootNamespace>
+    <AssemblyName>Viewer.MediaHelper</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\core\Viewer.Core\Media\Helper\HelperWire.cs" Link="Shared\HelperWire.cs" />
+    <Compile Include="..\..\core\Viewer.Core\Media\Helper\SharedFrame.cs" Link="Shared\SharedFrame.cs" />
+    <Compile Include="..\..\core\Viewer.Core\Media\Helper\TestPattern.cs" Link="Shared\TestPattern.cs" />
+  </ItemGroup>
+
+</Project>
