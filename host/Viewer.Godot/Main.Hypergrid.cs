@@ -130,7 +130,7 @@ public partial class Main
             return;
         var strings = _strings ?? StringTable.English();
         string reason = failure.Arg is null ? strings.Get(failure.Key) : strings.Get(failure.Key, failure.Arg);
-        _notes?.Model.Post(Confirmations.HomeRefused(reason, () => _ = RelogHomeAsync(s)));
+        _notes?.Model.Post(Confirmations.HomeRefused(reason, () => AskThenLogOut(() => _ = RelogHomeAsync(s))));
     }
 
     /// <summary>"Log out and back in at home": the session logs out, and the same login starts again at home with the login held in

@@ -238,7 +238,37 @@ public sealed class FloaterManager
             _closeGuards[id] = mayClose;
     }
 
+    /// <summary>Says how to tell that a floater holds changes that would be lost; the floater's close guard asks about them.</summary>
+    public void SetUnsavedCheck(string id, Func<bool> hasUnsaved) => _unsavedChecks[id] = hasUnsaved;
+
+    private readonly Dictionary<string, Func<bool>> _unsavedChecks = new();
+
+    /// <summary>The open floaters with unsaved changes, bottom to top.</summary>
+    public IReadOnlyList<string> Unsaved() =>
+        _open.Select(f => f.Id).Where(id => _unsavedChecks.TryGetValue(id, out var unsaved) && unsaved()).ToArray();
+
+    /// <summary>Raised when the person answers a close question by keeping the window and its changes.</summary>
+    public event Action<string>? CloseCalledOff;
+
+    /// <summary>The floater's close question was answered with Cancel.</summary>
+    public void CallOffClose(string id) => CloseCalledOff?.Invoke(id);
+
     public bool Close(string id) => Close(id, force: false);
+
+    /// <summary>True while <see cref="CloseAll"/> closes the windows: a put-away of everything, not a person closing one.</summary>
+    public bool ClosingAll { get; private set; }
+
+    /// <summary>Closes every open window, past its close guard. <see cref="Closed"/> is raised for each as for any close.</summary>
+    public void CloseAll()
+    {
+        ClosingAll = true;
+        try
+        {
+            foreach (var spec in Specs)
+                Close(spec.Id, force: true);
+        }
+        finally { ClosingAll = false; }
+    }
 
     /// <summary>Closes a floater; <paramref name="force"/> skips its close guard.</summary>
     public bool Close(string id, bool force)

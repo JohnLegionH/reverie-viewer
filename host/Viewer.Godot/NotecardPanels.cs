@@ -157,6 +157,7 @@ public sealed class NotecardFeature
         int slot = FreeSlot();
         if (_itemIn[slot] != Guid.Empty && _itemIn[slot] != itemId)
         {
+            _shell.Shell.Floaters.CallOffClose(FloaterId(slot));   // the window changes cards: no answer for a waiting logout
             _set.Close(_itemIn[slot]);
             _slotOf.Remove(_itemIn[slot]);
         }
@@ -169,6 +170,8 @@ public sealed class NotecardFeature
             _shell.AddFloater(new FloaterSpec(id, "notecard.title", new UiSize(440, 480), new UiSize(330, 260)), made);
             _shell.Shell.Floaters.SetCloseGuard(id, () => made.MayClose());
             made.Closing = () => _shell.Shell.Floaters.Close(id, force: true);
+            made.Kept = () => _shell.Shell.Floaters.CallOffClose(id);
+            _shell.Shell.Floaters.SetUnsavedCheck(id, () => made.HasUnsavedChanges);
             made.OpenEmbedded = item => OpenEmbedded?.Invoke(item);
             made.SavedItem = item => Saved?.Invoke(item);
         }
@@ -902,13 +905,17 @@ public partial class NotecardPanel : VBoxContainer
         Sync();
         if (result.Status != NotecardSaveStatus.Saved && UnsavedPrompt.Visible)
             UnsavedQuestion.Reason(UnsavedPrompt, StatusLabel.Text);   // the status row is hidden while the question shows
+        bool close = false;
         if (result.Status == NotecardSaveStatus.Saved)
         {
             SavedItem?.Invoke(s.Access);
-            if (_closeAfterSave)
-                Closing?.Invoke();
+            close = _closeAfterSave;
         }
+        else if (_closeAfterSave)
+            Kept?.Invoke();   // the window keeps its changes: a logout waiting for it is called off
         _closeAfterSave = false;
+        if (close && MayClose())   // typed since the save was sent: asked again
+            Closing?.Invoke();
     }
 
     /// <summary>Shows a save's answer without a grid (the pictures).</summary>
@@ -936,10 +943,16 @@ public partial class NotecardPanel : VBoxContainer
         }
     }
 
+    /// <summary>Closing the window would lose typed text or a changed description.</summary>
+    public bool HasUnsavedChanges => _session is { } s && (s.RequestClose() != NotecardCloseVerdict.Close || DescriptionChanged);
+
+    /// <summary>Called when the question is answered with Cancel.</summary>
+    public Action? Kept { get; set; }
+
     /// <summary>The close guard: true when the window may close; otherwise "Save Changes?" is shown and the window stays.</summary>
     public bool MayClose()
     {
-        if (_session is not { } s || (s.RequestClose() == NotecardCloseVerdict.Close && !DescriptionChanged))
+        if (!HasUnsavedChanges)
             return true;
         UnsavedPrompt.Visible = true;
         PromptSave.GrabFocus();
@@ -954,11 +967,17 @@ public partial class NotecardPanel : VBoxContainer
         {
             case 0:
                 _closeAfterSave = true;
-                if (!Save())
+                if (_session is not { Saving: true } && !Save())   // a save on its way closes the window when it is answered
+                {
                     _closeAfterSave = false;
+                    Kept?.Invoke();
+                }
                 break;
             case 1:
                 Closing?.Invoke();
+                break;
+            default:
+                Kept?.Invoke();
                 break;
         }
     }

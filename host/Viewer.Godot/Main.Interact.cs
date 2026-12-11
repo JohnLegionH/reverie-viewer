@@ -84,6 +84,12 @@ public partial class Main
             _seatObject = null;
             _seatMouseLook = null;
             _interactUi?.Menu.Close();
+            if (_interactUi is not null)
+            {
+                // shown only from a controller's state, so with none they would stay as the last session left them
+                _interactUi.Stand.Visible = false;
+                _interactUi.StopFlying.Visible = false;
+            }
             ClearInteractLayers();
             if (attach)
             {

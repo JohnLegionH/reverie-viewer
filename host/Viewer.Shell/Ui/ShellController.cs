@@ -23,6 +23,7 @@ public sealed class ShellController
         Strings = strings;
         Metrics = metrics ?? ShellMetrics.Default;
         Floaters = new FloaterManager(places);
+        Logout = new UnsavedLogout(Floaters);
         Focus = new InputFocus(Floaters);
         Menus = new MenuModel();
         Toolbar = new ToolbarModel();
@@ -42,6 +43,9 @@ public sealed class ShellController
     public StringTable Strings { get; }
     public ShellMetrics Metrics { get; }
     public FloaterManager Floaters { get; }
+
+    /// <summary>Holds a logout while a window has unsaved changes.</summary>
+    public UnsavedLogout Logout { get; }
     public InputFocus Focus { get; }
     public MenuModel Menus { get; }
     public ToolbarModel Toolbar { get; }

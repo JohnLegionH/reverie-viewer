@@ -29,7 +29,11 @@ public static class UiSoundWiring
     public static IDisposable Floaters(FloaterManager floaters, UiSounds sounds)
     {
         void Open(string _) => sounds.Play(UiSoundSlot.WindowOpen);
-        void Close(string _) => sounds.Play(UiSoundSlot.WindowClose);
+        void Close(string _)
+        {
+            if (!floaters.ClosingAll)
+                sounds.Play(UiSoundSlot.WindowClose);
+        }
         floaters.Opened += Open;
         floaters.Closed += Close;
         return new Handle(() =>

@@ -111,6 +111,7 @@ public sealed class ScriptEditorFeature
         if (_keyIn[slot] != default)
         {
             _open.Remove(_keyIn[slot]);
+            _shell.Shell.Floaters.CallOffClose(FloaterId(slot));   // the window changes scripts: no answer for a waiting logout
             _shell.Shell.Floaters.Close(FloaterId(slot), force: true);
         }
         if (_panels[slot] is null)
@@ -121,6 +122,8 @@ public sealed class ScriptEditorFeature
             _shell.AddFloater(new FloaterSpec(id, "script.title", new UiSize(640, 560), new UiSize(420, 320)), panel);
             _shell.Shell.Floaters.SetCloseGuard(id, () => panel.MayClose(() => _shell.Shell.Floaters.Close(id, force: true)));
             panel.Closing = () => _shell.Shell.Floaters.Close(id, force: true);
+            panel.Kept = () => _shell.Shell.Floaters.CallOffClose(id);
+            _shell.Shell.Floaters.SetUnsavedCheck(id, () => panel.HasUnsavedChanges);
             panel.SaveDone = (a, r) => { if (r.Status == ScriptSaveStatus.Saved) Saved?.Invoke(a, r.StoredAssetFor(a)); };
         }
         _keyIn[slot] = key;
@@ -655,9 +658,14 @@ public partial class ScriptEditorPanel : VBoxContainer
         SaveDone?.Invoke(e.Access, result);
         if (_editing != e)
             return;
+        bool asked = e.CloseAsked;
         e.SaveFinished(result);
         Sync();
         ReasonUnderQuestion(result);
+        if (asked && result.Status != ScriptSaveStatus.Saved)
+            Kept?.Invoke();   // the window keeps its changes: a logout waiting for it is called off
+        else if (asked && !e.CloseAfterSave)
+            MayClose(() => { });   // typed since the save was sent: asked again
         if (e.CloseAfterSave)
             Closing?.Invoke();
         else if (e.InObject && result.Status == ScriptSaveStatus.Saved && _transport is { } t)
@@ -788,6 +796,12 @@ public partial class ScriptEditorPanel : VBoxContainer
         }
     }
 
+    /// <summary>Closing the window would lose typed text.</summary>
+    public bool HasUnsavedChanges => _editing is { } e && !e.MayClose();
+
+    /// <summary>Called when the question is answered with Cancel.</summary>
+    public Action? Kept { get; set; }
+
     /// <summary>The close guard: true when the window may close; otherwise the question is shown and the window stays.</summary>
     public bool MayClose(Action close)
     {
@@ -811,6 +825,11 @@ public partial class ScriptEditorPanel : VBoxContainer
                 break;
             case ScriptCloseStep.SaveThenClose:
                 SendSave(e);
+                break;
+            case ScriptCloseStep.WaitForSave:
+                break;   // the save on its way closes the window when it is answered
+            case ScriptCloseStep.Stay:
+                Kept?.Invoke();   // Cancel, or a save that could not start
                 break;
         }
     }
