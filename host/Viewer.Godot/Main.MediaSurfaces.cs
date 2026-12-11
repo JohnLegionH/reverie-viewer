@@ -24,6 +24,9 @@ public partial class Main
         public readonly MediaHelperClient Helper = helper;
         public readonly Dictionary<string, (SharedFrame Frame, byte[] Pixels, Image Picture, ImageTexture Texture, bool Drawn)> Shown = new(StringComparer.Ordinal);
         public (ViewerSession? Session, Viewer.Core.Media.ParcelMediaInfo Parcel, int Faces, PrimLayer? Layer) Planned;
+        public ulong PlannedAt;
+        public PrimLayer? Layer;
+        public Guid Texture;
     }
 
     private MediaSurfaces? _media;
@@ -53,9 +56,10 @@ public partial class Main
         var layer = session is null ? null : _presenter?.Prims;
         var now = (session, session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None, session?.ObjectMediaRevision ?? 0, layer);
         bool lost = media.Shown.Count > 0 && helper.Keys.Count < media.Shown.Count;
-        if (lost || now != media.Planned)
+        // once a second besides: an object with media may have gone, or arrived after the region's answer for it
+        if (lost || now != media.Planned || Time.GetTicksMsec() - media.PlannedAt >= 1000)
         {
-            media.Planned = now;
+            (media.Planned, media.PlannedAt) = (now, Time.GetTicksMsec());
             PlanMediaSurfaces(media, session, layer);
         }
         foreach (var key in media.Shown.Keys.ToArray())
@@ -77,34 +81,53 @@ public partial class Main
     private static void PlanMediaSurfaces(MediaSurfaces media, ViewerSession? session, PrimLayer? layer)
     {
         var helper = media.Helper;
-        var shown = media.Shown;
         var parcel = session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None;
-        var wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, session.ObjectsWithMedia());
-        foreach (var key in shown.Keys.ToArray())
-            if (!wanted.Contains(key) || !helper.Keys.Contains(key))
-            {
-                helper.Close(key);
-                shown.Remove(key);
-            }
-        foreach (var key in wanted)
+        var wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, session.ObjectsWithMedia(), id => session.World.ObjectByFullId(id) is not null);
+        bool changed = helper.Show(wanted, TestSurfaceSide);
+        var gone = new List<(Image Picture, ImageTexture Texture)>();
+        foreach (var key in media.Shown.Keys.ToArray())
         {
-            if (shown.ContainsKey(key) || helper.Open(key, TestSurfaceSide, TestSurfaceSide) is not { } frame)
+            if (helper.Keys.Contains(key) && ReferenceEquals(helper.Open(key, TestSurfaceSide, TestSurfaceSide), media.Shown[key].Frame))
+                continue;
+            gone.Add((media.Shown[key].Picture, media.Shown[key].Texture));
+            media.Shown.Remove(key);
+            changed = true;
+        }
+        foreach (var key in helper.Keys.ToArray())
+        {
+            if (media.Shown.ContainsKey(key) || helper.Open(key, TestSurfaceSide, TestSurfaceSide) is not { } frame)
                 continue;
             var picture = Image.CreateEmpty(TestSurfaceSide, TestSurfaceSide, false, Image.Format.Rgba8);
-            shown[key] = (frame, new byte[TestSurfaceSide * TestSurfaceSide * 4], picture, ImageTexture.CreateFromImage(picture), false);
+            media.Shown[key] = (frame, new byte[TestSurfaceSide * TestSurfaceSide * 4], picture, ImageTexture.CreateFromImage(picture), false);
+            changed = true;
         }
-        if (layer is null)
-            return;
-        var texture = parcel.TextureId;
-        layer.LiveTexture = shown.Count == 0 ? null : (thing, face, faceTexture) =>
-            shown.TryGetValue(MediaSurfacePlan.FaceKey(thing, face), out var own) && own.Drawn ? own.Texture
-            : faceTexture == texture && shown.TryGetValue(MediaSurfacePlan.ParcelKey, out var shared) && shared.Drawn ? shared.Texture
-            : null;
-        layer.LiveTexturesChanged();
+        // presenting every textured object again is costly: only when what a face may show is different
+        if (layer is not null && (changed || media.Layer != layer || media.Texture != parcel.TextureId))
+        {
+            (media.Layer, media.Texture) = (layer, parcel.TextureId);
+            var shown = media.Shown;
+            var texture = parcel.TextureId;
+            layer.LiveTexture = shown.Count == 0 ? null : (thing, face, faceTexture) =>
+                shown.TryGetValue(MediaSurfacePlan.FaceKey(thing, face), out var own) && own.Drawn ? own.Texture
+                : faceTexture == texture && shown.TryGetValue(MediaSurfacePlan.ParcelKey, out var shared) && shared.Drawn ? shared.Texture
+                : null;
+            layer.LiveTexturesChanged();
+        }
+        foreach (var (picture, old) in gone)
+        {
+            old.Dispose();
+            picture.Dispose();
+        }
     }
 
     private void EndMediaSurfaces()
     {
+        if (_media is { } media)
+            foreach (var surface in media.Shown.Values)
+            {
+                surface.Texture.Dispose();
+                surface.Picture.Dispose();
+            }
         _media?.Helper.Dispose();
         _media = null;
     }

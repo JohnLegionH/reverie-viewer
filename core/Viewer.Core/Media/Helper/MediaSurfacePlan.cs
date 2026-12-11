@@ -14,7 +14,8 @@ public static class MediaSurfacePlan
 
     public static string FaceKey(Guid objectId, int face) => $"face:{objectId:N}:{face}";
 
-    public static IReadOnlyList<string> Wanted(ParcelMediaInfo parcel, IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects)
+    public static IReadOnlyList<string> Wanted(ParcelMediaInfo parcel, IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects,
+        Func<Guid, bool>? present = null)
     {
         var wanted = new List<string>();
         // the official viewer keys the parcel's player on its media texture, and never plays "none/none"
@@ -23,6 +24,7 @@ public static class MediaSurfacePlan
         foreach (var (id, entries) in objects)
             foreach (var entry in entries)
             {
+                if (present is not null && !present(id)) break;   // media of an object that is no longer here
                 if (faces == MaxFaces) return wanted;
                 wanted.Add(FaceKey(id, entry.Face));
                 faces++;

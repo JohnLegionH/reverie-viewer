@@ -203,8 +203,9 @@ public sealed class MediaHelperTests
         Assert.Equal(expected, pixels);
         Until(() => frame.TryRead(pixels) && frame.FrameNumber > first + 3, "later pictures");
         client.Close("a");
-        Until(() => { client.Poll(); return !client.Running; }, "the client letting go");
-        Until(() => Gone(pid), "the helper exiting");
+        Until(() => Gone(pid), "the helper exiting by itself");   // not polled meanwhile, so the client has not ended it
+        client.Poll();
+        Assert.False(client.Running);
     }
 
     [Fact]
@@ -240,11 +241,44 @@ public sealed class MediaHelperTests
         int pid = client.ProcessId;
         client.On = false;
         Assert.Empty(client.Keys);
-        Until(() => { client.Poll(); return Gone(pid); }, "the helper exiting after the switch");
+        Until(() => Gone(pid), "the helper exiting by itself after the switch");
         Assert.Null(client.Open("a", 16, 16));
         Assert.False(client.Running);
         client.On = true;
         Assert.NotNull(client.Open("a", 16, 16));
+    }
+
+    [Fact]
+    public void ShowingAnotherSetKeepsTheOneHelperAndSaysWhetherAnythingChanged()
+    {
+        var rig = new Rig();
+        Assert.True(rig.Client.Show(["a", "b"], 4));
+        Assert.False(rig.Client.Show(["b", "a"], 4));
+        Assert.True(rig.Client.Show(["c"], 4));
+        Assert.Equal(["c"], rig.Client.Keys);
+        var link = Assert.Single(rig.Links);
+        Assert.DoesNotContain("quit", link.Sent);
+        Assert.True(rig.Client.Show([], 4));
+        Assert.Equal("quit", link.Sent[^1]);
+    }
+
+    [Fact]
+    public void WhenSharedMemoryCannotBeMadeNothingIsThrownAndNoHelperIsStarted()
+    {
+        var rig = new Rig();
+        rig.Client.MakeFrame = (_, _) => throw new UnauthorizedAccessException();
+        Assert.Null(rig.Client.Open("a", 4, 4));
+        Assert.Empty(rig.Links);
+        Assert.False(rig.Client.Running);
+    }
+
+    [Fact]
+    public void AFaceOfAnObjectThatIsGoneGetsNoSurface()
+    {
+        Guid here = Guid.NewGuid(), gone = Guid.NewGuid();
+        IReadOnlyList<FaceMediaEntry> face = [new FaceMediaEntry(0, "http://media.example.org/", "")];
+        var wanted = MediaSurfacePlan.Wanted(ParcelMediaInfo.None, [(gone, face), (here, face)], id => id == here);
+        Assert.Equal([MediaSurfacePlan.FaceKey(here, 0)], wanted);
     }
 
     [Fact]

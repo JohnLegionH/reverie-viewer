@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Viewer.Core.Diagnostics;
 
 namespace Viewer.Core.Media.Helper;
@@ -34,6 +35,9 @@ public sealed class MediaHelperClient : IDisposable
     private int _next, _failures;
 
     private readonly CoreLog? _log;
+
+    /// <summary>Makes a surface's shared memory; a test puts a failing one here.</summary>
+    internal Func<int, int, SharedFrame> MakeFrame = SharedFrame.Create;
 
     public MediaHelperClient(Func<IHelperLink> start, Func<TimeSpan> clock, CoreLog? log = null) => (_start, _clock, _log) = (start, clock, log);
 
@@ -74,21 +78,43 @@ public sealed class MediaHelperClient : IDisposable
     {
         if (_surfaces.TryGetValue(key, out var have)) return have.Frame;
         if (!_on || _failures >= MaxFailures) return null;
+        SharedFrame? frame = null;
         try
         {
+            // the picture's memory first: when it cannot be made, no process is started for it
+            frame = MakeFrame(width, height);
             _link ??= _start();
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
+            frame?.Dispose();
             _failures++;
             _log?.Warn("media.helper.start-failed", CoreLog.F("reason", e.GetType().Name));
             return null;
         }
-        var frame = SharedFrame.Create(width, height);
         var added = (Id: ++_next, Frame: frame);
         _surfaces[key] = added;
         _link.Send(HelperWire.Format(new HelperCommand("open", added.Id, width, height, frame.Name)));
         return frame;
+    }
+
+    /// <summary>
+    /// Makes the surfaces be these keys, square and <paramref name="side"/> pixels, and says whether the set changed. New ones are
+    /// opened before old ones are closed, so replacing every surface keeps the same helper.
+    /// </summary>
+    public bool Show(IReadOnlyList<string> wanted, int side)
+    {
+        bool changed = false;
+        foreach (var key in wanted)
+            if (!_surfaces.ContainsKey(key))
+                changed |= Open(key, side, side) is not null;
+        foreach (var key in new List<string>(_surfaces.Keys))
+        {
+            if (wanted.Contains(key)) continue;
+            Close(key);
+            changed = true;
+        }
+        return changed;
     }
 
     public void Close(string key)
