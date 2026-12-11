@@ -22,7 +22,7 @@
   With -Zip the pack is also written as a zip (forward slash entry names) and its size and SHA-256 are printed for the pack manifest.
 
 .EXAMPLE
-  build-video-pack.ps1 -VlcFolder D:\keep\vlc-3.0.24 -SourceFolder D:\keep\vlc-src-3.0.24 -Output D:\keep\video-pack -Zip D:\keep\video-pack.zip
+  build-video-pack.ps1 -VlcFolder <extracted vlc> -SourceFolder <extracted vlc source> -Output <new folder> -Zip <new zip file>
 #>
 param(
     [string]$VlcFolder,

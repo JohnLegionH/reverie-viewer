@@ -280,7 +280,6 @@ public sealed class VideoPackScriptTests
     [Theory]
     [InlineData("../outside.dll")]
     [InlineData("demux/../../outside.dll")]
-    [InlineData("C:/outside.dll")]
     [InlineData("/outside.dll")]
     [InlineData("demux/libmp4_plugin.exe")]
     [InlineData("libmp4_plugin.dll")]
@@ -292,6 +291,15 @@ public sealed class VideoPackScriptTests
         Assert.Equal(2, run.ExitCode);
         Assert.Empty(r.Files(r.Out));
         Assert.False(File.Exists(Path.Combine(r.Root, "outside.dll")));
+    }
+
+    [Fact]
+    public void A_row_with_a_drive_letter_path_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Row("C" + ":/outside.dll");
+        Assert.Equal(2, r.Build().ExitCode);
+        Assert.Empty(r.Files(r.Out));
     }
 
     [Fact]

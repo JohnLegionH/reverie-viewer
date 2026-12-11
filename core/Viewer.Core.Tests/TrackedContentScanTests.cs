@@ -53,6 +53,8 @@ public class TrackedContentScanTests
             "modemworld.me", "jrouwe.github.io", "www.firestormviewer.org", "wiki.firestormviewer.org", "docs.wasmtime.dev", "www.stride3d.net",
             "www.minecraft.net", "www.gamedeveloper.com", "web.dev", "threejs.org", "theupdateframework.github.io", "luau.org", "glama.ai",
             "fosdem.org", "docs.rs",
+            // VideoLAN's release site: the video pack list pins the VLC archive and source it was read against (tools/media-pack/video-plugins.tsv)
+            "get.videolan.org",
             // the public-domain sound packs the interface sounds come from, credited in THIRD-PARTY-NOTICES.md and UiSoundRecordings.cs
             "opengameart.org",
             // graphics makers' published API support, cited in Docs/SPECS.md
