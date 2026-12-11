@@ -770,6 +770,7 @@ public partial class ShellRoot : Control
         float bottom = regions.ChatBar.H > 0 ? regions.ChatBar.Y - grown : size.Y;
         Dock.Position = new Vector2(MathF.Round((size.X - dock.X) / 2), bottom - ReverieTheme.DockEdge - dock.Y);
         Dock.Size = dock;
+        Shell.Floaters.SetDockTop(_inWorld ? Dock.Position.Y : null);
         if (CommandList is { IsOpen: true })
             PlaceCommandList();
     }

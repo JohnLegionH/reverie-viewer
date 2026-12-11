@@ -11,7 +11,8 @@ public enum ResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 /// <see cref="OpensTopLeft"/>: with no remembered place it opens in the main view's top-left corner, as an official floater whose XML
 /// names no place does (LLFloater::initFloaterXML, indra/llui/llfloater.cpp, puts left and top at 0), not in the cascade.
 /// <see cref="FromBottomRight"/>: with no remembered place its right and bottom edges stand that far in from the main view's, as an
-/// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp).</summary>
+/// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp);
+/// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).</summary>
 public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null);
 
 /// <summary>How far a window's right and bottom edges stand from the main view's, as an official floater XML's negative right and
@@ -180,6 +181,15 @@ public sealed class FloaterManager
         Changed?.Invoke();
     }
 
+    private float? _dockTop;
+
+    /// <summary>The top of the dock while it shows over the main view (null: no dock). A first place measured from the bottom
+    /// (<see cref="FloaterSpec.FromBottomRight"/>) is measured from there, as the official viewer measures it from the area above its
+    /// bottom toolbar (LLFloaterView::getSnapRect, indra/llui/llfloater.cpp; floater_snap_region in panel_toolbar_view.xml). Open
+    /// windows, kept places and drags still use the whole main view, as the official fit on screen uses its whole floater view
+    /// (LLFloaterView::adjustToFitScreen).</summary>
+    public void SetDockTop(float? y) => _dockTop = y;
+
     public bool Open(string id)
     {
         if (!_specs.TryGetValue(id, out var spec))
@@ -196,8 +206,9 @@ public sealed class FloaterManager
             remembered = null;
         var size = FirstOpenSize(spec);
         float offset = spec.OpensTopLeft ? 0 : FirstOffset + CascadeStep * _open.Count;
+        float floor = Math.Clamp(_dockTop ?? _bounds.Bottom, _bounds.Y, _bounds.Bottom);
         var first = spec.FromBottomRight is { } gap
-            ? new UiRect(_bounds.Right - gap.Right - size.W, _bounds.Bottom - gap.Bottom - size.H, size.W, size.H)
+            ? new UiRect(_bounds.Right - gap.Right - size.W, floor - gap.Bottom - size.H, size.W, size.H)
             : new UiRect(_bounds.X + offset, _bounds.Y + offset, size.W, size.H);
         var wanted = remembered ?? first;
         var rect = Clamp(spec, wanted);

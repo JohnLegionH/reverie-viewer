@@ -9,7 +9,8 @@ namespace Viewer.Core.Tests;
 /// <summary>
 /// Where the Camera controls window opens. The official viewer's window (floater_camera.xml) has positioning "specified", right -460
 /// and bottom -50: the first time, its right edge stands 460 in from the view's right edge and its bottom edge 50 above the view's
-/// bottom. It has save_rect, so afterwards it opens where the person left it. No engine; each test makes its own manager.
+/// bottom, the view being the area above the bottom toolbar (here: above the dock). It has save_rect, so afterwards it opens where the
+/// person left it. No engine; each test makes its own manager.
 /// </summary>
 public class CameraControlsPlaceTests
 {
@@ -76,6 +77,61 @@ public class CameraControlsPlaceTests
         next.Open(Controls);
         var r = next.RectOf(Controls)!.Value;
         Assert.Equal((100f, 120f), (r.X, r.Y));
+    }
+
+    // the view and the dock's top in a 1152 x 648 window
+    private static FloaterManager WithDock(IFloaterPlaces places)
+    {
+        var m = Make(places, new UiRect(0, 76, 1152, 538));
+        m.SetDockTop(533);
+        return m;
+    }
+
+    [Fact]
+    public void With_the_dock_shown_the_first_place_is_measured_from_the_docks_top()
+    {
+        var m = WithDock(new MemoryFloaterPlaces());
+        m.Open(Controls);
+        var r = m.RectOf(Controls)!.Value;
+        Assert.Equal((692f, 483f), (r.Right, r.Bottom));
+    }
+
+    [Fact]
+    public void Growing_to_its_content_with_the_dock_shown_stays_the_same_distance_above_it()
+    {
+        var m = WithDock(new MemoryFloaterPlaces());
+        m.Open(Controls);
+        Assert.True(m.FitToContent(Controls, 400, 260));
+        Assert.Equal(483f, m.RectOf(Controls)!.Value.Bottom);
+    }
+
+    [Fact]
+    public void When_the_dock_goes_the_first_place_is_measured_from_the_views_bottom_again()
+    {
+        var m = WithDock(new MemoryFloaterPlaces());
+        m.SetDockTop(null);
+        m.Open(Controls);
+        Assert.Equal(564f, m.RectOf(Controls)!.Value.Bottom);
+    }
+
+    // the official viewer fits a window into its whole floater view, toolbars included (LLFloaterView::adjustToFitScreen)
+    [Fact]
+    public void A_kept_or_dragged_place_over_the_dock_stays_where_it_is()
+    {
+        var places = new MemoryFloaterPlaces();
+        places.Set(Controls, new UiRect(332, 323, 360, 241));
+        var m = WithDock(places);
+        m.Open(Controls);
+        Assert.Equal(new UiRect(332, 323, 360, 241), m.RectOf(Controls)!.Value);
+        m.Move(Controls, 100, 360);
+        Assert.Equal(360f, m.RectOf(Controls)!.Value.Y);
+    }
+
+    [Fact]
+    public void The_viewer_tells_the_windows_where_the_dock_is()
+    {
+        string source = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "ShellRoot.cs"));
+        Assert.Contains("Shell.Floaters.SetDockTop(_inWorld ? Dock.Position.Y : null);", source);
     }
 
     [Fact]
