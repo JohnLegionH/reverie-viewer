@@ -99,4 +99,4 @@ audio_output/libmmdevice_plugin.dll	exclude	-	the helper plays through its own s
 audio_output/libwasapi_plugin.dll	exclude	-	the helper plays through its own sound path
 audio_output/libwaveout_plugin.dll	exclude	-	the helper plays through its own sound path
 demux/libadaptive_plugin.dll	exclude	-	HLS and DASH; links libgcrypt and libgpg-error, whose licences have to be read before it is offered
-misc/libxml_plugin.dll	exclude	-	only needed with the adaptive plugin
+misc/libxml_plugin.dll	exclude	-	not needed by this pack (its main use is the adaptive plugin's DASH playlists)

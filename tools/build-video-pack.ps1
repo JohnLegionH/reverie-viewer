@@ -175,6 +175,11 @@ if ($missing.Count -gt 0) {
     exit 3
 }
 $bad = 0
+$coreStated = Get-StatedLicence (Join-Path $VlcFolder 'libvlccore.dll')
+if ($coreStated -ne 'LGPL-2.1+') {
+    [Console]::Error.WriteLine("build-video-pack: states $coreStated, not the LGPL 2.1 or later: libvlccore.dll")
+    $bad++
+}
 foreach ($row in $includes) {
     $stated = Get-StatedLicence (Join-Path $vlcPlugins $row.Path)
     if ($stated -ne 'LGPL-2.1+') {

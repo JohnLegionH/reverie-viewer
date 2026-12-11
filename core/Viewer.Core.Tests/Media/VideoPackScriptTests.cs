@@ -234,6 +234,17 @@ public sealed class VideoPackScriptTests
     }
 
     [Fact]
+    public void A_libvlccore_that_does_not_state_the_lgpl_stops_the_build_before_any_file_is_written()
+    {
+        var r = GoodRig();
+        File.WriteAllText(Path.Combine(r.Vlc, "libvlccore.dll"), "MZ " + Gpl);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("libvlccore.dll", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
     public void A_listed_plugin_missing_from_the_vlc_folder_stops_the_build()
     {
         var r = GoodRig();
@@ -447,6 +458,21 @@ public sealed class VideoPackScriptTests
     }
 
     [Fact]
+    public void The_check_fails_on_a_folder_that_is_a_link_to_somewhere_else()
+    {
+        var r = GoodRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        string elsewhere = Path.Combine(r.Root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        string link = Path.Combine(r.Out, "plugins", "linked");
+        var made = ChildProcess.Run("cmd.exe", ["/c", "mklink", "/J", link, elsewhere], TimeSpan.FromMinutes(1));
+        Assert.Equal(0, made.ExitCode);
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("a link, not a file: linked", run.Output);
+    }
+
+    [Fact]
     public void The_check_fails_on_a_folder_that_is_not_there()
     {
         var r = GoodRig();
@@ -470,6 +496,16 @@ public sealed class VideoPackScriptTests
         Assert.StartsWith("https://", pins["@archive"]);
         Assert.Matches("^[0-9a-f]{64}$", pins["@source-sha256"]);
         Assert.Matches("^[0-9a-f]{64}$", pins["@archive-sha256"]);
+    }
+
+    [Theory]
+    [InlineData("demux/libadaptive_plugin.dll")]
+    [InlineData("misc/libxml_plugin.dll")]
+    [InlineData("misc/libgnutls_plugin.dll")]
+    public void Plugins_whose_libraries_have_not_been_read_for_their_licences_are_excluded(string path)
+    {
+        var row = Assert.Single(Rows(), r => r[0] == path);
+        Assert.Equal("exclude", row[1]);
     }
 
     [Fact]

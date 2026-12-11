@@ -22,7 +22,8 @@ carries **only** plugins that are on a reviewed list and that state the LGPL the
   libraries that were identified in each plugin, with their published licences; it may not be complete. The FFmpeg recipe in the
   VLC 3.0.24 source release (`contrib/src/ffmpeg/rules.mak`) does not pass `--enable-gpl`; the shipped binary carries no configuration
   string, so that rests on the recipe.
-- The pack's build also checks `libvlc.dll`'s file version against the version the list pins.
+- The build also compares `libvlc.dll`'s file version, when the file carries one, with the version the list pins, and checks that
+  `libvlccore.dll` states the LGPL. (`libvlc.dll` itself carries no licence sentence to check.)
 
 ## Making a pack
 
