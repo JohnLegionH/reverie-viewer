@@ -13,7 +13,7 @@ namespace Viewer.Shell.Inventory;
 public enum ScriptCloseAnswer { Save, DontSave, Cancel }
 
 /// <summary>What the window does after the question is answered: save and close once saved, close at once, or stay open.</summary>
-public enum ScriptCloseStep { SaveThenClose, Close, Stay }
+public enum ScriptCloseStep { SaveThenClose, WaitForSave, Close, Stay }
 
 /// <summary>
 /// One script editor window as data, after the official viewer's script editors (indra/newview/llpreviewscript.cpp: LLScriptEdCore,
@@ -24,6 +24,12 @@ public enum ScriptCloseStep { SaveThenClose, Close, Stay }
 public sealed class ScriptEditing
 {
     private bool _closeWhenSaved;
+
+    /// <summary>The question was answered with Save and that save has not been answered yet.</summary>
+    public bool CloseAsked => _closeWhenSaved;
+
+    // the text of the save on its way: what the grid holds once it answers, whatever has been typed since
+    private string? _sent;
 
     public ScriptEditing(ScriptAccess access, string name)
     {
@@ -124,6 +130,7 @@ public sealed class ScriptEditing
         Saving = true;
         StatusKey = "script.saving";
         StatusArg = "";
+        _sent = Text;
         return Encoding.UTF8.GetBytes(Text);
     }
 
@@ -140,13 +147,15 @@ public sealed class ScriptEditing
             _closeWhenSaved = false;
             return;
         }
-        Pristine = Text;
+        Pristine = _sent ?? Text;
+        _sent = null;
         if (result.StoredAssetFor(Access) is var stored && stored != Guid.Empty)
             Access = Access with { AssetId = stored };
         Messages = result.Messages;
         StatusKey = result.Compiled == false || result.Messages.Count > 0 ? null : "script.save_complete";
-        if (_closeWhenSaved)
+        if (_closeWhenSaved && !IsDirty)
             CloseAfterSave = true;
+        _closeWhenSaved = false;
     }
 
     /// <summary>The region's answer about the running state (ScriptRunningReply: Running and Mono).</summary>
@@ -243,7 +252,10 @@ public sealed class ScriptEditing
         {
             case ScriptCloseAnswer.DontSave:
                 return ScriptCloseStep.Close;
-            case ScriptCloseAnswer.Save when Saving || BeginSave() is not null:
+            case ScriptCloseAnswer.Save when Saving:
+                _closeWhenSaved = true;
+                return ScriptCloseStep.WaitForSave;
+            case ScriptCloseAnswer.Save when BeginSave() is not null:
                 _closeWhenSaved = true;
                 return ScriptCloseStep.SaveThenClose;
             default:

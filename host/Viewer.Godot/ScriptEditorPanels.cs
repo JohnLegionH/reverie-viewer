@@ -111,6 +111,7 @@ public sealed class ScriptEditorFeature
         if (_keyIn[slot] != default)
         {
             _open.Remove(_keyIn[slot]);
+            _shell.Shell.Floaters.CallOffClose(FloaterId(slot));   // the window changes scripts: no answer for a waiting logout
             _shell.Shell.Floaters.Close(FloaterId(slot), force: true);
         }
         if (_panels[slot] is null)
@@ -657,9 +658,14 @@ public partial class ScriptEditorPanel : VBoxContainer
         SaveDone?.Invoke(e.Access, result);
         if (_editing != e)
             return;
+        bool asked = e.CloseAsked;
         e.SaveFinished(result);
         Sync();
         ReasonUnderQuestion(result);
+        if (asked && result.Status != ScriptSaveStatus.Saved)
+            Kept?.Invoke();   // the window keeps its changes: a logout waiting for it is called off
+        else if (asked && !e.CloseAfterSave)
+            MayClose(() => { });   // typed since the save was sent: asked again
         if (e.CloseAfterSave)
             Closing?.Invoke();
         else if (e.InObject && result.Status == ScriptSaveStatus.Saved && _transport is { } t)
@@ -820,8 +826,10 @@ public partial class ScriptEditorPanel : VBoxContainer
             case ScriptCloseStep.SaveThenClose:
                 SendSave(e);
                 break;
-            case ScriptCloseStep.Stay when answer == ScriptCloseAnswer.Cancel:
-                Kept?.Invoke();
+            case ScriptCloseStep.WaitForSave:
+                break;   // the save on its way closes the window when it is answered
+            case ScriptCloseStep.Stay:
+                Kept?.Invoke();   // Cancel, or a save that could not start
                 break;
         }
     }

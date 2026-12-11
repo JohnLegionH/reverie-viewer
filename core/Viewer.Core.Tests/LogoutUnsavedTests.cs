@@ -59,6 +59,7 @@ public class LogoutUnsavedTests
 
         public void SaveAnswers(ScriptSaveStatus status)
         {
+            bool asked = Model.CloseAsked;
             Model.SaveFinished(status == ScriptSaveStatus.Saved
                 ? new ScriptSaveResult(status, true, Guid.NewGuid(), [])
                 : ScriptSaveResult.Of(status, "no_answer"));
@@ -68,6 +69,8 @@ public class LogoutUnsavedTests
                 if (Model.CloseAfterSave)
                     _floaters.Close(_id, force: true);
             }
+            else if (asked)
+                _floaters.CallOffClose(_id);
         }
     }
 
@@ -153,6 +156,25 @@ public class LogoutUnsavedTests
         Assert.Empty(logouts);
         Assert.True(shell.Floaters.IsOpen(First));
         Assert.True(editor.Model.IsDirty);
+        Assert.False(shell.Logout.Pending);
+        // the window closed later by hand is only a close
+        shell.Floaters.Close(First);
+        editor.Answer(ScriptCloseAnswer.DontSave);
+        Assert.Empty(logouts);
+    }
+
+    [Fact]
+    public void A_save_already_on_its_way_is_waited_for_and_text_typed_since_stays_unsaved()
+    {
+        var (shell, _) = Shell();
+        var editor = new Editor(shell.Floaters, First);
+        editor.Model.Text = "sent";
+        Assert.NotNull(editor.Model.BeginSave());
+        editor.Model.Text = "typed after";
+        Assert.Equal(ScriptCloseStep.WaitForSave, editor.Model.CloseAnswered(ScriptCloseAnswer.Save));
+        editor.Model.SaveFinished(new ScriptSaveResult(ScriptSaveStatus.Saved, true, Guid.NewGuid(), []));
+        Assert.True(editor.Model.IsDirty);
+        Assert.False(editor.Model.CloseAfterSave);
     }
 
     [Fact]
@@ -253,6 +275,13 @@ public class LogoutUnsavedTests
             Assert.Contains("SetUnsavedCheck(id,", source);
             Assert.Contains("CallOffClose(id)", source);
         }
+        // a save the question asked for that fails, or cannot start, calls the logout off; one already on its way is not sent twice
+        string script = File.ReadAllText(Path.Combine(host, "ScriptEditorPanels.cs"));
+        Assert.Contains("case ScriptCloseStep.Stay:", script);
+        Assert.Contains("case ScriptCloseStep.WaitForSave:", script);
+        string notecard = File.ReadAllText(Path.Combine(host, "NotecardPanels.cs"));
+        Assert.Contains("else if (_closeAfterSave)", notecard);
+        Assert.Contains("_session is not { Saving: true } && !Save()", notecard);
     }
 
     private static string RepoRoot()

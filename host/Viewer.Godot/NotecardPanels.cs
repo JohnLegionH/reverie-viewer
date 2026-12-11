@@ -157,6 +157,7 @@ public sealed class NotecardFeature
         int slot = FreeSlot();
         if (_itemIn[slot] != Guid.Empty && _itemIn[slot] != itemId)
         {
+            _shell.Shell.Floaters.CallOffClose(FloaterId(slot));   // the window changes cards: no answer for a waiting logout
             _set.Close(_itemIn[slot]);
             _slotOf.Remove(_itemIn[slot]);
         }
@@ -904,13 +905,17 @@ public partial class NotecardPanel : VBoxContainer
         Sync();
         if (result.Status != NotecardSaveStatus.Saved && UnsavedPrompt.Visible)
             UnsavedQuestion.Reason(UnsavedPrompt, StatusLabel.Text);   // the status row is hidden while the question shows
+        bool close = false;
         if (result.Status == NotecardSaveStatus.Saved)
         {
             SavedItem?.Invoke(s.Access);
-            if (_closeAfterSave)
-                Closing?.Invoke();
+            close = _closeAfterSave;
         }
+        else if (_closeAfterSave)
+            Kept?.Invoke();   // the window keeps its changes: a logout waiting for it is called off
         _closeAfterSave = false;
+        if (close && MayClose())   // typed since the save was sent: asked again
+            Closing?.Invoke();
     }
 
     /// <summary>Shows a save's answer without a grid (the pictures).</summary>
@@ -962,8 +967,11 @@ public partial class NotecardPanel : VBoxContainer
         {
             case 0:
                 _closeAfterSave = true;
-                if (!Save())
+                if (_session is not { Saving: true } && !Save())   // a save on its way closes the window when it is answered
+                {
                     _closeAfterSave = false;
+                    Kept?.Invoke();
+                }
                 break;
             case 1:
                 Closing?.Invoke();
