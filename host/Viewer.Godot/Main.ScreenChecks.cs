@@ -42,11 +42,27 @@ public partial class Main
         top = _shell?.OpenMenu,
         top_popups_visible = _shell?.VisibleMenus() ?? [],
         top_popups_filled = _shell?.Menu.Popups.Count(p => p.ItemCount > 0) ?? 0,   // 0 until a menu of the top bar has been opened
+        // where each shown dropdown is and the entry the pointer or the arrow keys are on, so a check can find an entry and press it with the pointer
+        popups_detail = _shell?.TopBar.Menus.Popups.Where(p => p.Visible).Select(p => new
+        {
+            id = p.Name.ToString(),
+            at = new[] { p.Position.X, p.Position.Y },
+            size = new[] { p.Size.X, p.Size.Y },
+            focused_text = p.GetFocusedItem() is var fi and >= 0 ? p.GetItemText(fi) : null,
+        }).ToArray() ?? [],
         inventory_context = _inventoryPanel?.Context.Visible ?? false,
         open_windows = _shell?.Shell.Floaters.OpenFloaters.Select(f => f.Id).ToArray() ?? [],
         inventory_selected = _inventoryPanel?.SelectedItem is { } sel && sel != Guid.Empty ? sel.ToString() : null,
         content_menu = _editPanel?.ContentTab.MenuReport(),
     };
+
+    /// <summary>Asks for the menu bar to be drawn again twice, as a feature that removes a menu entry and adds it again does (the menus command's
+    /// refresh action; development builds). While a menu is open the bar must be left as it is.</summary>
+    public void MenuRefreshCall()
+    {
+        _shell?.RebuildMenus();
+        _shell?.RebuildMenus();
+    }
 
     /// <summary>{page}: opens Preferences on <paramref name="page"/> and answers, for each control of the page, its top and bottom against the
     /// page's visible height, and whether it can be seen without scrolling. Null when Preferences is not there.</summary>

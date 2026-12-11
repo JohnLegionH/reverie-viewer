@@ -169,7 +169,9 @@ public partial class AutomationHost : Node
             }
             case "dock":   // {id, owner?, menu?}: a dock button clicked, or an entry of its menu chosen (development builds only)
                 return m.DockCall(Str(call.Body, "id") ?? "", Str(call.Body, "owner"), (int)Num(call.Body, "menu", -1)) is { } dk ? AutomationReply.Ok(dk) : AutomationReply.Error(409, "no shell");
-            case "menus":   // the top menu open now, the menus on screen, the inventory's item menu and selection
+            case "menus":   // {action?: refresh}: the top menu open now, the menus on screen, the inventory's item menu and selection; refresh asks for the menu bar to be drawn again twice, as a feature that removes and adds a menu entry does (development builds only)
+                if (Str(call.Body, "action") == "refresh")
+                    m.MenuRefreshCall();
                 return AutomationReply.Ok(m.MenuState());
             case "prefs_layout":   // {page}: Preferences opened on a page; each control's top and bottom against the page's visible height (development builds only)
                 return m.PrefsLayoutCall(Str(call.Body, "page") ?? "sound") is { } layout ? AutomationReply.Ok(layout) : AutomationReply.Error(409, "no preferences window or no such page");

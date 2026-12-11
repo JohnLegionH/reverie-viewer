@@ -33,6 +33,10 @@ public partial class RvMenuBar : HFlowContainer
     private readonly List<PopupMenu> _popups = new();
     private readonly MenuBarState _state;
     private int _syncing;
+    private bool _wasOpen;
+
+    /// <summary>Raised when the open menu has closed (by a choice, a click elsewhere, Escape or the bar being told to close).</summary>
+    public event Action? AllClosed;
 
     public RvMenuBar(IReadOnlyList<RvMenu> menus, string accessibleName)
     {
@@ -188,6 +192,14 @@ public partial class RvMenuBar : HFlowContainer
             }
         }
         finally { _syncing--; }
+        bool anyOpen = _state.Open is not null;
+        if (anyOpen)
+            _wasOpen = true;
+        else if (_wasOpen)
+        {
+            _wasOpen = false;
+            AllClosed?.Invoke();
+        }
     }
 
     private static readonly Dictionary<PopupMenu, List<Action?>> Actions = new();
@@ -511,6 +523,12 @@ public partial class TopBar : PanelContainer
     private bool _ownRow, _statusDown;
 
     public RvMenuBar Menus { get; private set; }
+
+    /// <summary>True while one of the menus is open.</summary>
+    public bool MenuOpen => Menus.OpenMenu is not null;
+
+    /// <summary>Raised when the open menu has closed, whichever bar it was on.</summary>
+    public event Action? MenusClosed;
     public RvLocationField Location { get; }
     public RvIconButton Back { get; }
     public RvIconButton Home { get; }
@@ -540,6 +558,7 @@ public partial class TopBar : PanelContainer
 
         _left = new HBoxContainer { Name = "zone_left" };
         Menus = new RvMenuBar(menus, strings.Get("shell.menubar"));
+        Menus.AllClosed += () => MenusClosed?.Invoke();
         _left.AddChild(Menus);
 
         _centre = new HBoxContainer { Name = "zone_centre", SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
@@ -597,6 +616,7 @@ public partial class TopBar : PanelContainer
         _left.RemoveChild(Menus);
         Menus.QueueFree();
         Menus = new RvMenuBar(menus, accessibleName);
+        Menus.AllClosed += () => MenusClosed?.Invoke();
         _left.AddChild(Menus);
         _left.MoveChild(Menus, at);
         Callable.From(Relayout).CallDeferred();
