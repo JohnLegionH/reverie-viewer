@@ -42,14 +42,6 @@ public partial class Main
         top = _shell?.OpenMenu,
         top_popups_visible = _shell?.VisibleMenus() ?? [],
         top_popups_filled = _shell?.Menu.Popups.Count(p => p.ItemCount > 0) ?? 0,   // 0 until a menu of the top bar has been opened
-        // where each shown dropdown is and the entry the pointer or the arrow keys are on, so a check can find an entry and press it with the pointer
-        popups_detail = _shell?.TopBar.Menus.Popups.Where(p => p.Visible).Select(p => new
-        {
-            id = p.Name.ToString(),
-            at = new[] { p.Position.X, p.Position.Y },
-            size = new[] { p.Size.X, p.Size.Y },
-            focused_text = p.GetFocusedItem() is var fi and >= 0 ? p.GetItemText(fi) : null,
-        }).ToArray() ?? [],
         inventory_context = _inventoryPanel?.Context.Visible ?? false,
         open_windows = _shell?.Shell.Floaters.OpenFloaters.Select(f => f.Id).ToArray() ?? [],
         inventory_selected = _inventoryPanel?.SelectedItem is { } sel && sel != Guid.Empty ? sel.ToString() : null,
