@@ -1973,12 +1973,12 @@ public sealed partial class PrimLayer
     /// <summary>The live picture a face shows in place of its texture, asked by object, face and texture; null when no face has one.</summary>
     internal Func<Guid, int, Guid, Texture2D?>? LiveTexture { get; set; }
 
-    private readonly Dictionary<(Texture2D Picture, FaceTexture Face, Rgba Tint), ShaderMaterial> _liveMaterials = new();
+    private Dictionary<(Texture2D Picture, FaceTexture Face, Rgba Tint), ShaderMaterial>? _liveMaterials;
 
     /// <summary>Which faces show a live picture has changed: the textured objects are presented again.</summary>
     internal void LiveTexturesChanged()
     {
-        _liveMaterials.Clear();
+        _liveMaterials = null;
         foreach (var local in _texUserFaces.Keys) _dirty.Add(local);
     }
 
@@ -1986,7 +1986,8 @@ public sealed partial class PrimLayer
     /// merge key, so it is drawn by itself.</summary>
     private ShaderMaterial LiveMaterial(Texture2D picture, FaceTexture ft, Rgba tint)
     {
-        if (_liveMaterials.TryGetValue((picture, ft, tint), out var m)) return m;
+        var cache = _liveMaterials ??= new();
+        if (cache.TryGetValue((picture, ft, tint), out var m)) return m;
         m = new ShaderMaterial { Shader = KeptShaders.Face(true, false) };
         VariantDisposal.SetShaderParameter(m, EngineNames.Tex, picture);
         m.SetShaderParameter(EngineNames.Tint, new Vector4(tint.R, tint.G, tint.B, tint.A));
@@ -1994,7 +1995,7 @@ public sealed partial class PrimLayer
         m.SetShaderParameter(EngineNames.Off, new Vector2(ft.OffsetU, ft.OffsetV));
         m.SetShaderParameter(EngineNames.Rot, ft.Rotation);
         m.SetShaderParameter(EngineNames.Planar, ft.TexGen == TexGen.Planar);
-        return _liveMaterials[(picture, ft, tint)] = m;
+        return cache[(picture, ft, tint)] = m;
     }
 
     /// <summary>

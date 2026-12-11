@@ -18,10 +18,16 @@ namespace Viewer.Godot;
 /// </summary>
 public partial class Main
 {
-    private MediaHelperClient? _mediaHelper;
+    /// <summary>Everything the surfaces hold. It exists only while there is a helper.</summary>
+    private sealed class MediaSurfaces(MediaHelperClient helper)
+    {
+        public readonly MediaHelperClient Helper = helper;
+        public readonly Dictionary<string, (SharedFrame Frame, byte[] Pixels, Image Picture, ImageTexture Texture, bool Drawn)> Shown = new(StringComparer.Ordinal);
+        public (ViewerSession? Session, Viewer.Core.Media.ParcelMediaInfo Parcel, int Faces, PrimLayer? Layer) Planned;
+    }
+
+    private MediaSurfaces? _media;
     private bool _mediaHelperLooked;
-    private readonly Dictionary<string, (SharedFrame Frame, byte[] Pixels, Image Picture, ImageTexture Texture, bool Drawn)> _mediaSurfaces = new(StringComparer.Ordinal);
-    private (ViewerSession? Session, Viewer.Core.Media.ParcelMediaInfo Parcel, int Faces, PrimLayer? Layer) _mediaPlanned;
 
     /// <summary>The side of the test pattern's surface, in pixels.</summary>
     private const int TestSurfaceSide = 256;
@@ -30,7 +36,8 @@ public partial class Main
     {
         _mediaHelperLooked = true;
 #if NV_AUTOMATION
-        _mediaHelper = MediaHelperClient.ForProgram(System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER"), Log);
+        if (MediaHelperClient.ForProgram(System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER"), Log) is { } helper)
+            _media = new MediaSurfaces(helper);
 #endif
     }
 
@@ -39,64 +46,66 @@ public partial class Main
     {
         if (!_mediaHelperLooked)
             LookForMediaHelper();
-        if (_mediaHelper is not { } helper)
+        if (_media is not { } media)
             return;
+        var helper = media.Helper;
         helper.Poll();
         var layer = session is null ? null : _presenter?.Prims;
         var now = (session, session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None, session?.ObjectMediaRevision ?? 0, layer);
-        bool lost = _mediaSurfaces.Count > 0 && helper.Keys.Count < _mediaSurfaces.Count;
-        if (lost || now != _mediaPlanned)
+        bool lost = media.Shown.Count > 0 && helper.Keys.Count < media.Shown.Count;
+        if (lost || now != media.Planned)
         {
-            _mediaPlanned = now;
-            PlanMediaSurfaces(helper, session, layer);
+            media.Planned = now;
+            PlanMediaSurfaces(media, session, layer);
         }
-        foreach (var key in _mediaSurfaces.Keys.ToArray())
+        foreach (var key in media.Shown.Keys.ToArray())
         {
-            var surface = _mediaSurfaces[key];
+            var surface = media.Shown[key];
             if (!surface.Frame.TryRead(surface.Pixels))
                 continue;
             surface.Picture.SetData(TestSurfaceSide, TestSurfaceSide, false, Image.Format.Rgba8, surface.Pixels);
             surface.Texture.Update(surface.Picture);
             if (!surface.Drawn)
             {
-                _mediaSurfaces[key] = surface with { Drawn = true };
+                media.Shown[key] = surface with { Drawn = true };
                 Log.Info("media.surface.first-picture", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("frame", surface.Frame.FrameNumber));
                 layer?.LiveTexturesChanged();
             }
         }
     }
 
-    private void PlanMediaSurfaces(MediaHelperClient helper, ViewerSession? session, PrimLayer? layer)
+    private static void PlanMediaSurfaces(MediaSurfaces media, ViewerSession? session, PrimLayer? layer)
     {
+        var helper = media.Helper;
+        var shown = media.Shown;
         var parcel = session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None;
         var wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, session.ObjectsWithMedia());
-        foreach (var key in _mediaSurfaces.Keys.ToArray())
+        foreach (var key in shown.Keys.ToArray())
             if (!wanted.Contains(key) || !helper.Keys.Contains(key))
             {
                 helper.Close(key);
-                _mediaSurfaces.Remove(key);
+                shown.Remove(key);
             }
         foreach (var key in wanted)
         {
-            if (_mediaSurfaces.ContainsKey(key) || helper.Open(key, TestSurfaceSide, TestSurfaceSide) is not { } frame)
+            if (shown.ContainsKey(key) || helper.Open(key, TestSurfaceSide, TestSurfaceSide) is not { } frame)
                 continue;
             var picture = Image.CreateEmpty(TestSurfaceSide, TestSurfaceSide, false, Image.Format.Rgba8);
-            _mediaSurfaces[key] = (frame, new byte[TestSurfaceSide * TestSurfaceSide * 4], picture, ImageTexture.CreateFromImage(picture), false);
+            shown[key] = (frame, new byte[TestSurfaceSide * TestSurfaceSide * 4], picture, ImageTexture.CreateFromImage(picture), false);
         }
         if (layer is null)
             return;
         var texture = parcel.TextureId;
-        layer.LiveTexture = _mediaSurfaces.Count == 0 ? null : (thing, face, faceTexture) =>
-            _mediaSurfaces.TryGetValue(MediaSurfacePlan.FaceKey(thing, face), out var own) && own.Drawn ? own.Texture
-            : faceTexture == texture && _mediaSurfaces.TryGetValue(MediaSurfacePlan.ParcelKey, out var shared) && shared.Drawn ? shared.Texture
+        layer.LiveTexture = shown.Count == 0 ? null : (thing, face, faceTexture) =>
+            shown.TryGetValue(MediaSurfacePlan.FaceKey(thing, face), out var own) && own.Drawn ? own.Texture
+            : faceTexture == texture && shown.TryGetValue(MediaSurfacePlan.ParcelKey, out var shared) && shared.Drawn ? shared.Texture
             : null;
         layer.LiveTexturesChanged();
     }
 
     private void EndMediaSurfaces()
     {
-        _mediaSurfaces.Clear();
-        _mediaHelper?.Dispose();
-        _mediaHelper = null;
+        _media?.Helper.Dispose();
+        _media = null;
     }
 }

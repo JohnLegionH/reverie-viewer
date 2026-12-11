@@ -144,14 +144,15 @@ public sealed class MediaHelperTests
     public void AHelperThatDoesNotQuitIsEndedAfterTheLimit()
     {
         var rig = new Rig();
-        rig.Client.Open("a", 4, 4);
+        Assert.NotNull(rig.Client.Open("a", 4, 4));
+        var link = Assert.Single(rig.Links);
         rig.Client.Close("a");
         rig.Now = MediaHelperClient.ExitLimit - TimeSpan.FromMilliseconds(1);
         rig.Client.Poll();
-        Assert.False(rig.Links[0].Disposed);
+        Assert.False(link.Disposed);
         rig.Now = MediaHelperClient.ExitLimit;
         rig.Client.Poll();
-        Assert.True(rig.Links[0].Disposed);
+        Assert.True(link.Disposed);
     }
 
     [Fact]
@@ -231,11 +232,65 @@ public sealed class MediaHelperTests
     }
 
     [Fact]
+    public void WithMediaSwitchedOffNoHelperIsLeftAndNoneStarts()
+    {
+        using var client = MediaHelperClient.ForProgram(Program);
+        Assert.NotNull(client);
+        Assert.NotNull(client.Open("a", 16, 16));
+        int pid = client.ProcessId;
+        client.On = false;
+        Assert.Empty(client.Keys);
+        Until(() => { client.Poll(); return Gone(pid); }, "the helper exiting after the switch");
+        Assert.Null(client.Open("a", 16, 16));
+        Assert.False(client.Running);
+        client.On = true;
+        Assert.NotNull(client.Open("a", 16, 16));
+    }
+
+    [Fact]
+    public void QuittingTheViewerLeavesNoHelper()
+    {
+        var client = MediaHelperClient.ForProgram(Program);
+        Assert.NotNull(client);
+        Assert.NotNull(client.Open("a", 16, 16));
+        int pid = client.ProcessId;
+        client.Dispose();
+        Until(() => Gone(pid), "the helper ending with the viewer");
+    }
+
+    /// <summary>With no helper (no pack) the viewer holds no media object, adds no menu entry and does no per-frame media work.</summary>
+    [Fact]
+    public void WithNoHelperNothingOfMediaIsHeld()
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var none = MediaHelperClient.ForProgram(null);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Null(none);
+        Assert.Equal(0, allocated);
+
+        string host = Source("host", "Viewer.Godot", "Main.MediaSurfaces.cs");
+        // nothing made for each viewer window until a helper exists: no field of Main starts with an object
+        Assert.DoesNotMatch(@"(?m)^    private [^\r\n]*\s=\s+new\b", host);
+        Assert.Matches(@"if \(_media is not \{ \} media\)\s+return;", host);
+        Assert.DoesNotMatch("Menu|AddItem|AddChild", host);
+        Assert.DoesNotMatch(@"_liveMaterials = new", Source("host", "Viewer.Godot", "Presentation", "PrimLayer.cs"));
+    }
+
+    private static string Source(params string[] parts)
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "Viewer.sln"))) folder = folder.Parent;
+        Assert.NotNull(folder);
+        return File.ReadAllText(Path.Combine([folder.FullName, .. parts]));
+    }
+
+    [Fact]
     public void AHungHelperIsEndedWhenItsJobCloses()
     {
         if (!OperatingSystem.IsWindows()) return;   // Linux ends it by the parent-death signal, which needs the parent to die
         var link = HelperProcessLink.Start(Program, "--ignore-input-end");
         int pid = link.ProcessId;
+        Assert.True(pid > 0, "no helper process was started");
         Assert.False(Gone(pid));
         link.CloseJobForTest();
         Until(() => Gone(pid), "the job ending the helper");

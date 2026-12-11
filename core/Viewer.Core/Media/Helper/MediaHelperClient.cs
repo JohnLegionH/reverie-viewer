@@ -41,8 +41,28 @@ public sealed class MediaHelperClient : IDisposable
     public static MediaHelperClient? ForProgram(string? path, CoreLog? log = null)
     {
         if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) || !File.Exists(path)) return null;
+        return Over(path, log);
+    }
+
+    // apart from ForProgram, so that asking with no program allocates nothing
+    private static MediaHelperClient Over(string path, CoreLog? log)
+    {
         var since = System.Diagnostics.Stopwatch.StartNew();
         return new MediaHelperClient(() => HelperProcessLink.Start(path), () => since.Elapsed, log);
+    }
+
+    private bool _on = true;
+
+    /// <summary>Media switched on or off. Off closes every surface, which tells the helper to quit, and no surface is made.</summary>
+    public bool On
+    {
+        get => _on;
+        set
+        {
+            _on = value;
+            if (!value)
+                foreach (var key in new List<string>(_surfaces.Keys)) Close(key);
+        }
     }
 
     public bool Running => _link is not null;
@@ -53,7 +73,7 @@ public sealed class MediaHelperClient : IDisposable
     public SharedFrame? Open(string key, int width, int height)
     {
         if (_surfaces.TryGetValue(key, out var have)) return have.Frame;
-        if (_failures >= MaxFailures) return null;
+        if (!_on || _failures >= MaxFailures) return null;
         try
         {
             _link ??= _start();
