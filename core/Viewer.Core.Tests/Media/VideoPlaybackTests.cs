@@ -82,7 +82,7 @@ public sealed class VideoPlaybackTests
     [Theory]
     [InlineData("https://media.example.org/clip.mp4", VideoAddressKind.Https)]
     [InlineData("HTTPS://media.example.org/clip.mp4", VideoAddressKind.Https)]
-    [InlineData("file:///C:/clip.mp4", VideoAddressKind.NotHttp)]
+    [InlineData("file:///clip.mp4", VideoAddressKind.NotHttp)]
     [InlineData("rtsp://media.example.org/live", VideoAddressKind.NotHttp)]
     [InlineData("ftp://media.example.org/clip.mp4", VideoAddressKind.NotHttp)]
     [InlineData("clip.mp4", VideoAddressKind.NotHttp)]

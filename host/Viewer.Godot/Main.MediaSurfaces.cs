@@ -119,7 +119,8 @@ public partial class Main
         media.Video.Refused += (key, why, address) =>
         {
             Log.Info("media.video.refused", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("why", why.ToString()));
-            _mediaRefusals.Enqueue((why, address));
+            if (_mediaRefusals.Count < 1)   // one box at a time: an object that keeps changing its address cannot queue a stream of them
+                _mediaRefusals.Enqueue((why, address));
         };
         media.Helper.Sound += (key, data) => _mediaMixer.Push(key, data.Span);
         Log.Info("media.video.ready");
@@ -202,7 +203,7 @@ public partial class Main
         {
             if (key == MediaSurfacePlan.ParcelKey)
             {
-                if (!parcel.Type.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+                if (parcel.Type.StartsWith("video/", StringComparison.OrdinalIgnoreCase) || VideoAddress.LooksLikeVideo(parcel.Url))
                     wants.Add(new VideoWant(key, parcel.Url, parcel.Loop));
                 continue;
             }

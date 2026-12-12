@@ -66,7 +66,7 @@ public sealed class HelperUrlTests
         Assert.NotNull(client.Open("parcel", 16, 16));
         Assert.False(client.PlayUrl("other", new Uri("http://media.example.org/clip.mp4"), false));
         Assert.False(client.PlayUrl("parcel", new Uri("https://media.example.org/clip.mp4"), false));
-        Assert.False(client.PlayUrl("parcel", new Uri("file:///C:/clip.mp4"), false));
+        Assert.False(client.PlayUrl("parcel", new Uri("file:///clip.mp4"), false));
         Assert.False(client.PlayUrl("parcel", new Uri("ftp://media.example.org/clip.mp4"), false));
         Assert.DoesNotContain(link.Sent, line => line.StartsWith("playurl", StringComparison.Ordinal));
         Assert.True(client.PlayUrl("parcel", new Uri("http://media.example.org/clip.mp4"), true));
@@ -245,7 +245,7 @@ public sealed class HelperUrlTests
         Next(l => l == "opened 1");
         link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));
         Next(l => l == "pack loaded");
-        foreach (var address in new[] { server.Address.ToString().Replace("http://", "https://"), "file:///C:/clip.mp4", "rtsp://127.0.0.1/x" })
+        foreach (var address in new[] { server.Address.ToString().Replace("http://", "https://"), "file:///clip.mp4", "rtsp://127.0.0.1/x" })
         {
             link.Send($"playurl 1 0 {address}");
             Assert.StartsWith("error 1 ", Next(l => l.StartsWith("error 1 ", StringComparison.Ordinal)));

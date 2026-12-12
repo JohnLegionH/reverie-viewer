@@ -58,6 +58,9 @@ public sealed class MediaSoundMixer
 
     public void Drop(string key) => _queues.Remove(key);
 
+    /// <summary>Empties every queue: what was waiting when playback stopped does not play when it resumes.</summary>
+    public void Clear() => _queues.Clear();
+
     /// <summary>Takes up to <paramref name="into"/>'s length of samples from every queue, adds them, scales by <paramref name="gain"/>; the number written.</summary>
     public int Mix(Span<float> into, float gain)
     {

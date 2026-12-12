@@ -69,7 +69,7 @@ public partial class Main
         if (!playing)
         {
             if (_mediaWasSounding)
-                playback.ClearBuffer();   // stopped, turned off or left behind: what was queued does not play out
+                { playback.ClearBuffer(); _mediaMixer.Clear(); }   // stopped, turned off or left behind: what was queued does not play out
             _mediaWasSounding = false;
             return;
         }

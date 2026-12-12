@@ -96,4 +96,15 @@ public sealed class MediaSoundMixerTests
         Assert.False(mixer.HasSound);
         Assert.Equal(0, mixer.Mix(new float[16], 1f));
     }
+
+    [Fact]
+    public void Clearing_empties_every_queue_so_old_sound_does_not_play_when_playback_resumes()
+    {
+        var mixer = new MediaSoundMixer();
+        mixer.Push("a", Block(16384, 16384));
+        mixer.Push("b", Block(16384));
+        mixer.Clear();
+        Assert.False(mixer.HasSound);
+        Assert.Equal(0, mixer.Mix(new float[8], 1f));
+    }
 }
