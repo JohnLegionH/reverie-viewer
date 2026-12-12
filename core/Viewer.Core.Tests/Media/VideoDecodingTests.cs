@@ -1,0 +1,160 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Diagnostics;
+using Viewer.Core.Media.Helper;
+using Xunit;
+
+namespace Viewer.Core.Tests.Media;
+
+/// <summary>
+/// A fact that needs the built video pack: it is skipped, with the reason stated, when NV_VIDEO_PACK does not name a pack folder
+/// (the pack is an optional download, not part of the repository). A variable that is set to something that is not a pack fails the run.
+/// </summary>
+public sealed class VideoPackFactAttribute : FactAttribute
+{
+    public const string Variable = "NV_VIDEO_PACK";
+
+    public VideoPackFactAttribute()
+    {
+        if (Folder is null) Skip = $"needs the video pack: {Variable} is not set (the pack is a separate download, built by tools/build-video-pack.ps1)";
+    }
+
+    public static string? Folder
+    {
+        get
+        {
+            string? value = Environment.GetEnvironmentVariable(Variable);
+            if (string.IsNullOrEmpty(value)) return null;
+            if (!Path.IsPathFullyQualified(value) || !File.Exists(Path.Combine(value, "libvlc.dll")))
+                throw new InvalidOperationException($"{Variable} is set but is not a video pack folder (no libvlc.dll in it)");
+            return value;
+        }
+    }
+}
+
+/// <summary>
+/// The helper loads the video pack and decodes the committed test clip (H.264 video, AAC audio), and hands the pictures to a surface the
+/// viewer's side reads. Each test starts the real helper program and speaks to it through the client, as the viewer does.
+/// </summary>
+public sealed class VideoDecodingTests : IDisposable
+{
+    private static readonly string Program = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Viewer.MediaHelper.exe" : "Viewer.MediaHelper");
+    private static readonly string ClipFile = Path.Combine(TestPaths.RepoRoot, "fixtures", "media", "test-clip.mp4");
+    private static readonly TimeSpan Cap = TimeSpan.FromSeconds(60);
+
+    private readonly MediaHelperClient _client = MediaHelperClient.ForProgram(Program)!;
+    private readonly List<string> _said = [];
+    private readonly object _gate = new();
+
+    public VideoDecodingTests(Xunit.Abstractions.ITestOutputHelper output) => _client.Said += line =>
+    {
+        lock (_gate) _said.Add(line);
+        output.WriteLine("helper said: " + line);
+    };
+
+    public void Dispose() => _client.Dispose();
+
+    private HelperReply? Reply(Func<HelperReply, bool> match)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < Cap)
+        {
+            _client.Poll();
+            lock (_gate)
+                foreach (var line in _said)
+                    if (HelperWire.ParseReply(line) is { } reply && match(reply)) return reply;
+            Thread.Sleep(20);
+        }
+        return null;
+    }
+
+    private SharedFrame Surface() => _client.Open("clip", 320, 240) ?? throw new InvalidOperationException("no surface");
+
+    /// <summary>One pixel of a picture the helper wrote (RGBA, top row first).</summary>
+    private static (int R, int G, int B, int A) At(byte[] p, int x, int y) => (p[(y * 320 + x) * 4], p[(y * 320 + x) * 4 + 1], p[(y * 320 + x) * 4 + 2], p[(y * 320 + x) * 4 + 3]);
+
+    private static void Near((int R, int G, int B, int A) pixel, (int R, int G, int B) wanted, string where)
+    {
+        const int Tolerance = 40;   // H.264 keeps one colour per 2 x 2 pixels and rounds
+        Assert.True(Math.Abs(pixel.R - wanted.R) <= Tolerance && Math.Abs(pixel.G - wanted.G) <= Tolerance && Math.Abs(pixel.B - wanted.B) <= Tolerance && pixel.A == 255,
+            $"{where}: got {pixel}, wanted about {wanted} with alpha 255");
+    }
+
+    [VideoPackFact]
+    public void TheHelperDecodesTheClipAndHandsItsPicturesToTheSurface()
+    {
+        var frame = Surface();
+        Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
+        Assert.NotNull(Reply(r => r.Kind == "pack"));
+        // pictures the viewer's side sees while it plays, to show that they change
+        var seen = new List<byte[]>();
+        Assert.True(_client.Play("clip", ClipFile));
+        HelperReply? ended = null;
+        var clock = Stopwatch.StartNew();
+        var buffer = new byte[320 * 240 * 4];
+        while (ended is null && clock.Elapsed < Cap)
+        {
+            if (frame.TryRead(buffer) && (seen.Count == 0 || !seen[^1].AsSpan().SequenceEqual(buffer))) seen.Add((byte[])buffer.Clone());
+            _client.Poll();
+            lock (_gate) ended = _said.Select(HelperWire.ParseReply).FirstOrDefault(r => r is { Kind: "ended" });
+            Thread.Sleep(5);
+        }
+        Assert.NotNull(ended);
+        Assert.Equal(50, ended.Frames);                                  // the clip's 50 pictures, each shown once
+        Assert.InRange(ended.Samples, 80_000, 100_000);                  // about two seconds of 44100 Hz mono sound
+        Assert.InRange(ended.Rms, 9_000, 12_500);                        // a 440 Hz tone of peak 16000 has level 11314; the AAC start-up is quieter
+        Assert.True(seen.Count >= 2, "the surface showed changing pictures while playing");
+
+        Assert.True(frame.TryRead(buffer) || seen.Count > 0);
+        var last = frame.TryRead(buffer) ? buffer : seen[^1];
+        Near(At(last, 24, 24), (220, 30, 30), "top left is red");
+        Near(At(last, 296, 24), (30, 200, 30), "top right is green");
+        Near(At(last, 24, 216), (30, 30, 220), "bottom left is blue");
+        Near(At(last, 296, 216), (230, 220, 30), "bottom right is yellow");
+        // the white square on the middle band is at 6 pixels per picture, so far to the right in the last one
+        int run = 0, first = -1;
+        for (int x = 0; x < 320; x++)
+            if (At(last, x, 120) is { R: > 200, G: > 200, B: > 200 }) { if (first < 0) first = x; run++; }
+        Assert.InRange(run, 10, 22);
+        Assert.InRange(first, 6 * 40, 6 * 49 + 4);
+    }
+
+    [VideoPackFact]
+    public void AFileThatIsNotThereIsAnErrorAndTheHelperGoesOn()
+    {
+        Surface();
+        Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
+        Assert.NotNull(Reply(r => r.Kind == "pack"));
+        Assert.True(_client.Play("clip", Path.Combine(AppContext.BaseDirectory, "no-such-clip.mp4")));
+        var error = Reply(r => r.Kind == "error" && r.Id == 1);
+        Assert.NotNull(error);
+        Assert.False(string.IsNullOrEmpty(error.Detail));
+        Assert.True(_client.Running);
+        // and it still plays the real clip afterwards
+        Assert.True(_client.Play("clip", ClipFile));
+        Assert.NotNull(Reply(r => r.Kind == "ended"));
+    }
+
+    [Fact]
+    public void PlayingBeforeAPackIsLoadedIsAnErrorThatNamesThePack()
+    {
+        Surface();
+        Assert.True(_client.Play("clip", ClipFile));
+        var error = Reply(r => r.Kind == "error" && r.Id == 1);
+        Assert.NotNull(error);
+        Assert.Contains("pack", error.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.True(_client.Running);
+    }
+
+    [Fact]
+    public void AFolderThatIsNotAPackIsRefused()
+    {
+        Surface();
+        Assert.True(_client.UsePack(AppContext.BaseDirectory));   // has no libvlc.dll
+        var error = Reply(r => r.Kind == "error" && r.Id == 0);
+        Assert.NotNull(error);
+        Assert.Contains("libvlc", error.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.True(_client.Running);
+    }
+}

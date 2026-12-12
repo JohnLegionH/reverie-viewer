@@ -9,6 +9,9 @@ namespace Viewer.Core.Media.Helper;
 /// <summary>One line the viewer sends to the media helper.</summary>
 public sealed record HelperCommand(string Verb, int Id = 0, int Width = 0, int Height = 0, string Map = "");
 
+/// <summary>One line the helper sends back: what happened to a surface's playback, or to the pack.</summary>
+public sealed record HelperReply(string Kind, int Id, long Frames = 0, long Samples = 0, int Rms = 0, string Detail = "");
+
 /// <summary>The lines between the viewer and the media helper, one message each, over the helper's input and output.</summary>
 public static class HelperWire
 {
@@ -21,6 +24,8 @@ public static class HelperWire
     {
         "open" => string.Create(CultureInfo.InvariantCulture, $"open {c.Id} {c.Width} {c.Height} {c.Map}"),
         "close" => string.Create(CultureInfo.InvariantCulture, $"close {c.Id}"),
+        "pack" => $"pack {c.Map}",
+        "play" => string.Create(CultureInfo.InvariantCulture, $"play {c.Id} {c.Map}"),
         _ => c.Verb,
     };
 
@@ -30,6 +35,9 @@ public static class HelperWire
         // the map's name is the rest of the line: on Linux it is a path
         var parts = line.Split(' ', 5);
         if (parts is ["quit"]) return new("quit");
+        // the folder of the video pack, and a file to play on a surface: each is the rest of the line
+        if (line.StartsWith("pack ", StringComparison.Ordinal) && line.Length > 5) return new("pack", Map: line[5..]);
+        if (line.Split(' ', 3) is ["play", var surface, { Length: > 0 } file] && Number(surface, out int played)) return new("play", played, Map: file);
         if (parts is ["close", var gone] && Number(gone, out int closed)) return new("close", closed);
         if (parts is ["open", var id, var width, var height, var map] && Number(id, out int n) && Side(width, out int w) && Side(height, out int h) && map.Length > 0)
             return new("open", n, w, h, map);
@@ -37,5 +45,35 @@ public static class HelperWire
 
         static bool Number(string s, out int value) => int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out value);
         static bool Side(string s, out int value) => Number(s, out value) && value is >= 1 and <= MaxSide;
+    }
+
+    /// <summary>
+    /// The helper's answers: "pack loaded", "playing 3", "ended 3 frames=50 samples=88200 rms=11000", "error 3 reason" and
+    /// "error pack reason" (id 0). Null for any other line.
+    /// </summary>
+    public static HelperReply? ParseReply(string line)
+    {
+        var parts = line.Split(' ', 3);
+        if (parts is ["pack", "loaded"]) return new("pack", 0);
+        if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
+        if (parts is ["error", var which, var detail] && detail.Length > 0)
+        {
+            if (which == "pack") return new("error", 0, Detail: detail);
+            if (int.TryParse(which, NumberStyles.None, CultureInfo.InvariantCulture, out int failed)) return new("error", failed, Detail: detail);
+            return null;
+        }
+        if (parts is ["ended", var id, var figures] && int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out int ended))
+        {
+            var fields = figures.Split(' ');
+            if (fields is [var f, var s, var r] && Field(f, "frames", out long frames) && Field(s, "samples", out long samples) && Field(r, "rms", out long rms) && rms <= int.MaxValue)
+                return new("ended", ended, frames, samples, (int)rms);
+        }
+        return null;
+
+        static bool Field(string text, string name, out long value)
+        {
+            value = 0;
+            return text.StartsWith(name + "=", StringComparison.Ordinal) && long.TryParse(text.AsSpan(name.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out value);
+        }
     }
 }

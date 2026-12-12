@@ -7,12 +7,14 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Viewer.Core.Media.Helper;
+using Viewer.MediaHelper;
 
 // The helper takes commands on its input and ends when that input does, which is also what happens when the viewer dies.
 // --ignore-input-end is for the test of the Windows job: it stays on after its input ends, as a hung helper would.
 if (OperatingSystem.IsLinux()) Linux.EndWithParent();
 
-var surfaces = new Dictionary<int, (SharedFrame Frame, byte[] Pixels)>();
+var surfaces = new Dictionary<int, Surface>();
+VlcEngine? engine = null;   // loaded from the video pack when the viewer names one
 var gate = new object();
 using var done = new ManualResetEventSlim();
 var drawing = new Thread(() =>
@@ -22,6 +24,7 @@ var drawing = new Thread(() =>
         lock (gate)
             foreach (var surface in surfaces.Values)
             {
+                if (surface.Playing is not null) continue;   // a playing surface is drawn by the engine
                 TestPattern.Fill(surface.Pixels, surface.Frame.Width, surface.Frame.Height, frame);
                 surface.Frame.Write(surface.Pixels, frame);
             }
@@ -42,13 +45,51 @@ while (!quit && Console.ReadLine() is { } line)
                 quit = true;
                 break;
             case "close":
-                if (surfaces.Remove(command.Id, out var gone)) gone.Frame.Dispose();
+                if (surfaces.Remove(command.Id, out var gone))
+                {
+                    gone.Playing?.Dispose();
+                    gone.Frame.Dispose();
+                }
+                break;
+            case "pack":
+                try
+                {
+                    var loaded = VlcEngine.Load(command.Map);
+                    engine?.Dispose();
+                    engine = loaded;
+                    Console.WriteLine("pack loaded");
+                }
+                catch (InvalidOperationException e)
+                {
+                    Console.WriteLine($"error pack {e.Message}");
+                }
+                break;
+            case "play":
+                if (!surfaces.TryGetValue(command.Id, out var target)) Console.WriteLine($"error {command.Id} no such surface");
+                else if (engine is null) Console.WriteLine($"error {command.Id} no video pack is loaded");
+                else
+                {
+                    target.Playing?.Dispose();
+                    target.Playing = null;
+                    int id = command.Id;
+                    try
+                    {
+                        target.Playing = engine.Play(target.Frame, command.Map,
+                            (frames, samples, rms) => Console.WriteLine($"ended {id} frames={frames} samples={samples} rms={rms}"),
+                            reason => Console.WriteLine($"error {id} {reason}"));
+                        Console.WriteLine($"playing {id}");
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        Console.WriteLine($"error {id} {e.Message}");
+                    }
+                }
                 break;
             case "open":
                 try
                 {
                     var frame = SharedFrame.Open(command.Map);
-                    surfaces[command.Id] = (frame, new byte[frame.Width * frame.Height * 4]);
+                    surfaces[command.Id] = new Surface(frame, new byte[frame.Width * frame.Height * 4]);
                     Console.WriteLine($"opened {command.Id}");
                 }
                 catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException)
@@ -62,7 +103,20 @@ while (!quit && Console.ReadLine() is { } line)
 if (!quit && args.Contains("--ignore-input-end")) Thread.Sleep(TimeSpan.FromMinutes(2));
 done.Set();
 drawing.Join();
-foreach (var surface in surfaces.Values) surface.Frame.Dispose();
+foreach (var surface in surfaces.Values)
+{
+    surface.Playing?.Dispose();
+    surface.Frame.Dispose();
+}
+engine?.Dispose();
+
+/// <summary>One surface: its shared picture, the test pattern's buffer, and the file playing on it, if any.</summary>
+internal sealed class Surface(SharedFrame frame, byte[] pixels)
+{
+    public SharedFrame Frame { get; } = frame;
+    public byte[] Pixels { get; } = pixels;
+    public VlcEngine.Session? Playing { get; set; }
+}
 
 internal static class Linux
 {

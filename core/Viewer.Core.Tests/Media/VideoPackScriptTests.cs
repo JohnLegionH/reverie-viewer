@@ -856,7 +856,25 @@ public sealed class VideoPackScriptTests
         var hits = new List<string>();
         foreach (string folder in new[] { "core/Viewer.Core", "host" })
             hits.AddRange(FilesMentioning(Path.Combine(TestPaths.RepoRoot, folder), words));
-        Assert.Empty(hits);
+        // the one place the engine is named is the helper program's own engine file: a separate process the viewer starts only for media
+        Assert.Equal([EngineFile], hits.Select(h => Path.GetRelativePath(TestPaths.RepoRoot, h).Replace('\\', '/')).ToArray());
+    }
+
+    private const string EngineFile = "host/Viewer.MediaHelper/VlcEngine.cs";
+
+    [Fact]
+    public void The_engine_file_belongs_to_the_helper_project_alone_and_the_viewer_projects_do_not_compile_it()
+    {
+        Assert.True(File.Exists(Path.Combine(TestPaths.RepoRoot, EngineFile)));
+        foreach (string project in Directory.EnumerateFiles(TestPaths.RepoRoot, "*.csproj", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(TestPaths.RepoRoot, project).Replace('\\', '/');
+            if (rel.Contains("/obj/") || rel.Contains("/bin/") || rel.Contains("/build/")) continue;
+            Assert.False(File.ReadAllText(project).Contains("VlcEngine", StringComparison.Ordinal), rel + " names the engine file");
+        }
+        // the helper program is not a reference of the viewer's host or core
+        foreach (string project in new[] { "host/Viewer.Godot/Viewer.Godot.csproj", "core/Viewer.Core/Viewer.Core.csproj" })
+            Assert.DoesNotContain("Viewer.MediaHelper", File.ReadAllText(Path.Combine(TestPaths.RepoRoot, project)), StringComparison.Ordinal);
     }
 
     [Fact]
