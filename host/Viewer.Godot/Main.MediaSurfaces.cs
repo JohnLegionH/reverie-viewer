@@ -64,7 +64,7 @@ public partial class Main
     {
 #if NV_AUTOMATION
         string? named = System.Environment.GetEnvironmentVariable("NV_VIDEO_PACK");
-        if (!string.IsNullOrEmpty(named) && System.IO.Path.IsPathFullyQualified(named) && System.IO.File.Exists(System.IO.Path.Combine(named, "libvlc.dll")))
+        if (!string.IsNullOrEmpty(named) && System.IO.Path.IsPathFullyQualified(named) && System.IO.Directory.Exists(named))
             return named;
         return _packStore?.Find("video")?.Folder;
 #else

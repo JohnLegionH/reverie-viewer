@@ -170,6 +170,18 @@ function Get-NoticeProblems($Libs, [string]$NoticesDir) {
     }
 }
 
+# What a library's own licence text asks to be said in the notice that comes with the pack: FFmpeg's licence note asks for the credit to the
+# Independent JPEG Group; LAME's licence file asks to "fully acknowledge that you are using LAME, and give a link to our web site", the address it names.
+# NOTICE.txt is made with these lines and -Verify refuses a pack whose NOTICE.txt lacks one.
+function Get-Acknowledgements($Libs) {
+    if (@($Libs | Where-Object { $_.Name -ceq 'FFmpeg' }).Count -gt 0) {
+        'This software is based in part on the work of the Independent JPEG Group (parts of FFmpeg''s libavcodec; see LICENSES/third-party/ffmpeg-license.md.txt).'
+    }
+    foreach ($l in @($Libs | Where-Object { $_.Name -ceq 'LAME' })) {
+        "This software uses LAME $($l.Version), an MP3 codec library inside FFmpeg's libavcodec. LAME's web site: http://www.mp3dev.org (see LICENSES/third-party/lame-license.txt)."
+    }
+}
+
 function Get-RelativeFiles([string]$Folder) {
     $root = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\')
     $items = Get-ChildItem -LiteralPath $root -Recurse -Force -File
@@ -222,6 +234,12 @@ function Test-Pack([string]$Folder, $Plist, $Libs, [string]$NoticesDir) {
         if ([System.IO.File]::ReadAllText($inPack).Trim().Length -eq 0) { $problems.Add("the notice text for $($l.Name) in the pack is empty: $rel"); continue }
         if ((Get-FileHash -LiteralPath $inPack -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $inRepo -Algorithm SHA256).Hash) { $problems.Add("$rel is not the notice text of $($l.Name) as the repository has it") }
       }
+    }
+    if ($files -ccontains 'NOTICE.txt') {
+        $noticeText = [System.IO.File]::ReadAllText((Join-Path $Folder 'NOTICE.txt'))
+        foreach ($line in (Get-Acknowledgements $Libs)) {
+            if (-not $noticeText.Contains($line)) { $problems.Add("NOTICE.txt lacks the acknowledgement a library's licence asks for: $line") }
+        }
     }
     if (@($Libs).Count -gt 0 -and $files -cnotcontains 'library-licences.tsv') { $problems.Add('missing from the pack: library-licences.tsv') }
     if (@($Libs).Count -gt 0 -and $files -ccontains 'library-licences.tsv' -and [System.IO.File]::ReadAllText((Join-Path $Folder 'library-licences.tsv')) -cne (New-LibrariesText $Libs)) { $problems.Add('library-licences.tsv is not the list the pack was made from') }
@@ -339,10 +357,9 @@ if ($libs.Count -gt 0) {
         ''
     )
 }
-if (@($libs | Where-Object { $_.Name -ceq 'FFmpeg' }).Count -gt 0) {
-    # FFmpeg's own licence file asks for this credit when only executables are distributed (three libavcodec files come from the IJG's libjpeg)
-    $noticeLines += @('This software is based in part on the work of the Independent JPEG Group (parts of FFmpeg''s libavcodec; see LICENSES/third-party/ffmpeg-license.md.txt).', '')
-}
+# FFmpeg's own licence file asks for the IJG credit when only executables are distributed (three libavcodec files come from the IJG's libjpeg),
+# and LAME's licence file asks to be acknowledged with a link
+foreach ($line in (Get-Acknowledgements $libs)) { $noticeLines += @($line, '') }
 $noticeText = $noticeLines -join "`n"
 [System.IO.File]::WriteAllText((Join-Path $Output 'NOTICE.txt'), $noticeText, $Utf8)
 

@@ -909,6 +909,33 @@ public sealed class VideoPackScriptTests
         Assert.Contains("based in part on the work of the Independent JPEG Group", notice);
     }
 
+    [Fact]
+    public void The_pack_acknowledges_lame_with_its_link_when_it_ships_lame_and_the_check_refuses_a_notice_without_it()
+    {
+        // LAME's own licence file asks to be acknowledged, with a link to its web site
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        Assert.DoesNotContain("LAME", File.ReadAllText(Path.Combine(r.Out, "NOTICE.txt")));
+        var f = GoodRig();
+        f.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds LAME";
+        f.Library("LAME", "lame.txt;lame-license.txt", "codec/libavcodec_plugin.dll", null);
+        Directory.CreateDirectory(f.Notices);
+        File.WriteAllText(Path.Combine(f.Notices, "lame.txt"), "stand-in LGPL text");
+        File.WriteAllText(Path.Combine(f.Notices, "lame-license.txt"), "stand-in licence note");
+        Assert.Equal(0, f.Build().ExitCode);
+        string noticeFile = Path.Combine(f.Out, "NOTICE.txt");
+        string notice = File.ReadAllText(noticeFile);
+        Assert.Contains("This software uses LAME 1.0", notice);
+        Assert.Contains("http://www.mp3dev.org", notice);
+        Assert.Equal(0, f.Verify(f.Out).ExitCode);
+        // the same pack with the sentence cut out of its notice does not pass the check
+        File.WriteAllText(noticeFile, string.Join('\n', notice.Split('\n').Where(l => !l.Contains("LAME"))));
+        var run = f.Verify(f.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("acknowledgement", run.Output);
+        Assert.Contains("LAME", run.Output);
+    }
+
     private static string[][] RealLibraryRows() => File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-libraries.tsv"))
         .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).ToArray();
 
