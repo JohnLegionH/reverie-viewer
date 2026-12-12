@@ -234,10 +234,12 @@ public partial class GesturePanel : VBoxContainer
                 catch (Exception) { SaveFailed(); throw; }
                 break;
             case 1:
+                _closeAfterSave = false;   // a save already on its way no longer closes the window when it ends
                 _dirty = false;   // the official editor forces its flag too (mDirty = false, llpreviewgesture.cpp:283)
                 Closing?.Invoke();
                 break;
             default:
+                _closeAfterSave = false;
                 Kept?.Invoke();
                 break;
         }

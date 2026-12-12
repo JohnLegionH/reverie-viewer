@@ -362,10 +362,10 @@ public partial class AppearancePanel : VBoxContainer
     /// would have done go, and unsaved edits are dropped as Don't Save drops them. A save already on its way is left to finish.</summary>
     public void DroppedByClose()
     {
-        if (Editing is { SaveState: EditSaveState.Saving })
-            return;
         UnsavedPrompt.Visible = false;
-        _afterDecision = _afterCancel = _afterSave = null;
+        _afterDecision = _afterCancel = _afterSave = null;   // the question and what waited on it go with the window, a save in flight or not
+        if (Editing is { SaveState: EditSaveState.Saving })
+            return;   // the save is left to finish; only the discard waits for it
         if (Editing is { HasUnsavedChanges: true } ed)
             ed.DiscardAndClose();
         _builtFor = Guid.Empty;

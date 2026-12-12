@@ -83,7 +83,16 @@ public class LogoutQuitSiteScanTests
         string save = Method("Main.Gestures.cs", "private void SaveGesture(GestureDocument doc)");
         Assert.Equal(3, Regex.Matches(save, @"\bSaveFailed\(\)").Count);   // no session, too many steps, the grid's refusal
         Assert.Contains("ClearPendingSave()", Method("Main.Gestures.cs", "private void DetachGestures()"));   // the session ended under a save
-        Assert.Contains("if (_closeAfterSave)", Regex.Match(panel, @"case 0:.*?case 1:", RegexOptions.Singleline).Value);   // Save is not sent twice
+        // Save is not sent twice: the guard comes before the flag is set and before the save is sent
+        string save0 = Regex.Match(panel, @"case 0:.*?case 1:", RegexOptions.Singleline).Value;
+        int guard = save0.IndexOf("if (_closeAfterSave)", StringComparison.Ordinal);
+        int set = save0.IndexOf("_closeAfterSave = true", StringComparison.Ordinal);
+        int send = save0.IndexOf("SaveRequested(_doc)", StringComparison.Ordinal);
+        Assert.True(guard >= 0 && guard < set && set < send, "the second Save must be refused before the first is marked and sent");
+        // Don't Save and Cancel on a save in flight clear the flag, so a late result neither closes the window nor closes it twice
+        string rest = panel.Substring(panel.IndexOf("case 1:", StringComparison.Ordinal), 600);
+        Assert.Matches(@"case 1:[^}]*_closeAfterSave = false;[^}]*Closing\?\.Invoke\(\)", rest);
+        Assert.Matches(@"default:\s*_closeAfterSave = false;\s*Kept\?\.Invoke\(\)", rest);
     }
 
     /// <summary>The Appearance window is not asked about at logout or quit: the official wearable editor is a side panel and not a
@@ -97,8 +106,10 @@ public class LogoutQuitSiteScanTests
         // the panel's own question and its pending actions go with the window, and a save on its way is left to finish
         string dropped = Method("AppearancePanels.cs", "public void DroppedByClose()");
         Assert.Contains("SaveState: EditSaveState.Saving", dropped);
-        Assert.Contains("UnsavedPrompt.Visible = false", dropped);
-        Assert.Contains("_afterDecision = _afterCancel = _afterSave = null", dropped);
-        Assert.Contains("DiscardAndClose()", dropped);
+        int saving = dropped.IndexOf("SaveState: EditSaveState.Saving", StringComparison.Ordinal);
+        // the question and the pending actions are cleared whether or not a save is in flight; only the discard waits for it
+        Assert.True(dropped.IndexOf("UnsavedPrompt.Visible = false", StringComparison.Ordinal) < saving);
+        Assert.True(dropped.IndexOf("_afterDecision = _afterCancel = _afterSave = null", StringComparison.Ordinal) < saving);
+        Assert.True(dropped.IndexOf("DiscardAndClose()", StringComparison.Ordinal) > saving);
     }
 }
