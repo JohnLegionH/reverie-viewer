@@ -44,6 +44,9 @@ public abstract class PrefDef(string key, PrefPage page, PrefKind kind, PrefAppl
     public double Min { get; protected init; }
     public double Max { get; protected init; }
 
+    /// <summary>The step of a number setting drawn as a slider; 0 for one that is not.</summary>
+    public double SliderStep { get; protected init; }
+
     /// <summary>The ids a choice setting offers (empty for others).</summary>
     public IReadOnlyList<string> Choices { get; protected init; } = [];
 
@@ -62,12 +65,13 @@ public sealed class TypedPref<T> : PrefDef where T : struct
 {
     private readonly Setting<T> _setting;
 
-    public TypedPref(Setting<T> setting, PrefPage page, PrefApply apply, PrefScope scope = PrefScope.Global, double min = 0, double max = 0)
+    public TypedPref(Setting<T> setting, PrefPage page, PrefApply apply, PrefScope scope = PrefScope.Global, double min = 0, double max = 0, double sliderStep = 0)
         : base(setting.Key, page, KindOf(), apply, scope, setting.Default)
     {
         _setting = setting;
         Min = min;
         Max = max;
+        SliderStep = sliderStep;
     }
 
     private static PrefKind KindOf() => typeof(T) == typeof(bool) ? PrefKind.Switch : typeof(T) == typeof(int) ? PrefKind.Whole : PrefKind.Real;
