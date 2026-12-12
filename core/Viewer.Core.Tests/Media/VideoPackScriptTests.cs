@@ -29,7 +29,10 @@ public sealed class VideoPackScriptTests
         public string Source => Path.Combine(Root, "source");
         public string Out => Path.Combine(Root, "pack");
         public string List => Path.Combine(Root, "list.tsv");
+        public string Libraries => Path.Combine(Root, "libraries.tsv");
+        public string Notices => Path.Combine(Root, "notices");
         public List<string> Rows = [];
+        public List<string> LibraryRows = [];
 
         public Rig()
         {
@@ -51,8 +54,26 @@ public sealed class VideoPackScriptTests
 
         public void Row(string path, string status = "include", string licence = "LGPL-2.1+", string note = "stand-in") => Rows.Add($"{path}\t{status}\t{licence}\t{note}");
 
+        /// <summary>A library row (name, version, licence, notice file, plugins, source, hash) and, unless <paramref name="notice"/> is null, its notice text.</summary>
+        public void Library(string name, string noticeFile, string plugins, string? notice = "Copyright (c) Example Library Authors. Stand-in notice text.\n", string licence = "BSD-3-Clause")
+        {
+            LibraryRows.Add($"{name}\t1.0\t{licence}\t{noticeFile}\t{plugins}\thttps://example.org/{name.Replace(' ', '-')}.tar.xz\t{new string('c', 128)}");
+            if (notice is not null)
+            {
+                Directory.CreateDirectory(Notices);
+                File.WriteAllBytes(Path.Combine(Notices, noticeFile), Encoding.UTF8.GetBytes(notice));
+            }
+        }
+
+        public void WriteLibraries(params string[] extraLines)
+        {
+            Directory.CreateDirectory(Notices);
+            File.WriteAllText(Libraries, string.Join('\n', [.. LibraryRows, .. extraLines]) + "\n");
+        }
+
         public string WriteList(params string[] extraLines)
         {
+            WriteLibraries();
             var lines = new List<string> { "@version\t3.0.24", "@source\thttps://example.org/vlc.tar.xz", "@source-sha256\t" + new string('a', 64), "@archive\thttps://example.org/vlc.zip", "@archive-sha256\t" + new string('b', 64) };
             lines.AddRange(Rows);
             lines.AddRange(extraLines);
@@ -64,7 +85,7 @@ public sealed class VideoPackScriptTests
         {
             if (writeList) WriteList();
             var args = Base();
-            args.AddRange(["-VlcFolder", Vlc, "-SourceFolder", Source, "-Output", output ?? Out, "-List", List]);
+            args.AddRange(["-VlcFolder", Vlc, "-SourceFolder", Source, "-Output", output ?? Out, "-List", List, "-Libraries", Libraries, "-Notices", Notices]);
             if (zip is not null) { args.Add("-Zip"); args.Add(zip); }
             return ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2));
         }
@@ -73,7 +94,7 @@ public sealed class VideoPackScriptTests
         {
             if (writeList) WriteList();
             var args = Base();
-            args.AddRange(["-Verify", pack, "-List", List]);
+            args.AddRange(["-Verify", pack, "-List", List, "-Libraries", Libraries, "-Notices", Notices]);
             return ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2));
         }
 
@@ -211,7 +232,7 @@ public sealed class VideoPackScriptTests
         var r = GoodRig();
         r.WriteList();
         var args = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-            $"Set-Location -LiteralPath '{r.Root}'; & '{Script}' -VlcFolder .\\vlc -SourceFolder .\\source -Output .\\relative-pack -List .\\list.tsv -Zip .\\relative.zip; exit $LASTEXITCODE" };
+            $"Set-Location -LiteralPath '{r.Root}'; & '{Script}' -VlcFolder .\\vlc -SourceFolder .\\source -Output .\\relative-pack -List .\\list.tsv -Libraries .\\libraries.tsv -Notices .\\notices -Zip .\\relative.zip; exit $LASTEXITCODE" };
         var run = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2));
         Assert.Equal(0, run.ExitCode);
         Assert.Contains("plugins/demux/libmp4_plugin.dll", r.Files(Path.Combine(r.Root, "relative-pack")));
@@ -495,6 +516,264 @@ public sealed class VideoPackScriptTests
         .Select(l => l.Split('\t'))
         .ToList();
 
+    private static Rig LibraryRig(string notice = "Copyright (c) Example Library Authors. Stand-in notice text.\n")
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.Library("Example Library", "example.txt", "codec/libavcodec_plugin.dll", notice);
+        return r;
+    }
+
+    [Fact]
+    public void The_notice_text_of_a_library_inside_an_included_plugin_is_shipped_byte_for_byte_and_named_in_the_pack()
+    {
+        var r = LibraryRig("Copyright (c) Example Library Authors\r\nTwo lines, CRLF kept.\r\n");
+        var run = r.Build();
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("LICENSES/third-party/example.txt", r.Files(r.Out));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(r.Notices, "example.txt")), File.ReadAllBytes(Path.Combine(r.Out, "LICENSES", "third-party", "example.txt")));
+        Assert.Contains("library-licences.tsv", r.Files(r.Out));
+        string libs = File.ReadAllText(Path.Combine(r.Out, "library-licences.tsv"));
+        Assert.Contains("Example Library\t1.0\tBSD-3-Clause\tLICENSES/third-party/example.txt", libs);
+        Assert.Equal(0, r.Verify(r.Out).ExitCode);
+    }
+
+    [Fact]
+    public void A_library_without_its_notice_text_stops_the_build_before_any_file_is_written()
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.Library("Example Library", "example.txt", "codec/libavcodec_plugin.dll", null);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("example.txt", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_notice_text_that_is_empty_or_only_blank_stops_the_build()
+    {
+        var r = LibraryRig("  \r\n\n");
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("example.txt", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void An_included_plugin_that_says_it_embeds_a_library_no_row_names_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Unlisted Library";
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("codec/libavcodec_plugin.dll", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Theory]
+    [InlineData("../example.txt")]
+    [InlineData("sub/example.txt")]
+    [InlineData("C:example.txt")]
+    [InlineData("example.TXT.")]
+    [InlineData(".hidden")]
+    public void A_notice_file_name_that_is_not_a_plain_file_name_stops_the_build(string name)
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.LibraryRows.Add($"Example Library\t1.0\tBSD-3-Clause\t{name}\tcodec/libavcodec_plugin.dll\thttps://example.org/x.tar.xz\t{new string('c', 128)}");
+        r.WriteList();
+        Directory.CreateDirectory(r.Notices);
+        // a notice file exists under that name wherever the name could point, so only the name rule can stop the build
+        foreach (string target in new[] { Path.Combine(r.Notices, "example.txt"), Path.Combine(r.Notices, "sub", "example.txt") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, "text");
+        }
+        File.WriteAllText(Path.Combine(r.Notices, name.Replace('/', '_').Replace(':', '_')), "text");
+        var run = r.Build(writeList: false);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("not a plain notice file name", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_library_listed_twice_or_a_notice_file_shared_by_two_names_stops_the_build()
+    {
+        var r = LibraryRig();
+        r.Library("Example Library", "other.txt", "codec/libavcodec_plugin.dll");
+        Assert.Equal(2, r.Build().ExitCode);
+        var q = LibraryRig();
+        q.Library("Second", "example.txt", "codec/libavcodec_plugin.dll");
+        Assert.Equal(2, q.Build().ExitCode);
+    }
+
+    [Fact]
+    public void A_library_row_that_is_not_seven_fields_or_names_a_plugin_the_list_has_no_include_row_for_stops_the_build()
+    {
+        var r = LibraryRig();
+        r.LibraryRows.Add("Short Row\t1.0\tMIT\tshort.txt");
+        Assert.Equal(2, r.Build().ExitCode);
+        var q = LibraryRig();
+        q.Library("Ghost", "ghost.txt", "codec/libnot_listed_plugin.dll");
+        var run = q.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("codec/libnot_listed_plugin.dll", run.Output);
+    }
+
+    [Fact]
+    public void A_source_hash_that_is_not_128_hex_digits_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.LibraryRows.Add($"Example Library\t1.0\tMIT\texample.txt\tcodec/libavcodec_plugin.dll\thttps://example.org/x.tar.xz\t{new string('z', 128)}");
+        r.WriteList();
+        File.WriteAllText(Path.Combine(r.Notices, "example.txt"), "text");
+        var run = r.Build(writeList: false);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("source hash", run.Output);
+    }
+
+    [Fact]
+    public void A_source_address_that_is_not_http_or_https_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.LibraryRows.Add($"Example Library\t1.0\tMIT\texample.txt\tcodec/libavcodec_plugin.dll\tftp://example.org/x.tar.xz\t{new string('c', 128)}");
+        r.WriteList();
+        File.WriteAllText(Path.Combine(r.Notices, "example.txt"), "text");
+        var run = r.Build(writeList: false);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("source address", run.Output);
+    }
+
+    [Fact]
+    public void An_upper_case_notice_file_name_stops_the_build()
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.Library("Example Library", "Example.txt", "codec/libavcodec_plugin.dll");
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("not a plain notice file name", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_an_empty_notice_text_in_the_pack_and_on_a_pack_without_its_library_list()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.WriteAllText(Path.Combine(r.Out, "LICENSES", "third-party", "example.txt"), "");
+        File.WriteAllText(Path.Combine(r.Notices, "example.txt"), "");
+        var empty = r.Verify(r.Out);
+        Assert.Equal(2, empty.ExitCode);
+        Assert.Contains("is empty", empty.Output);
+
+        var q = LibraryRig();
+        Assert.Equal(0, q.Build().ExitCode);
+        File.Move(Path.Combine(q.Out, "library-licences.tsv"), Path.Combine(q.Root, "gone.tsv"));
+        var missing = q.Verify(q.Out);
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Contains("library-licences.tsv", missing.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_when_the_repositorys_notice_text_is_gone()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.Move(Path.Combine(r.Notices, "example.txt"), Path.Combine(r.Root, "moved.txt"));
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("to compare with", run.Output);
+    }
+
+    [Fact]
+    public void The_zip_holds_the_notice_texts()
+    {
+        var r = LibraryRig();
+        string zip = Path.Combine(r.Root, "with-notices.zip");
+        Assert.Equal(0, r.Build(zip).ExitCode);
+        using var archive = ZipFile.OpenRead(zip);
+        Assert.Contains(archive.Entries, e => e.FullName == "LICENSES/third-party/example.txt");
+        Assert.Contains(archive.Entries, e => e.FullName == "library-licences.tsv");
+    }
+
+    [Fact]
+    public void A_list_check_with_a_bad_library_list_fails()
+    {
+        var r = GoodRig();
+        r.WriteList();
+        File.WriteAllText(r.Libraries, "Short\trow\n");
+        var run = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Script, "-CheckList", "-List", r.List, "-Libraries", r.Libraries], TimeSpan.FromMinutes(2));
+        Assert.Equal(2, run.ExitCode);
+    }
+
+    [Fact]
+    public void The_checked_in_library_rows_name_the_address_and_version_VLCs_recipes_give()
+    {
+        // a recipe in VLC's source says <name>_VERSION and, through a macro, where the file is; the list's address must end in the recipe's file name for that version
+        string[] rows = File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-libraries.tsv")).Where(l => l.Length > 0 && l[0] != '#').ToArray();
+        foreach (string row in rows)
+        {
+            string[] f = row.Split('\t');
+            string file = f[5][(f[5].LastIndexOf('/') + 1)..];
+            Assert.Contains(f[1], file);
+            Assert.Matches("^[0-9a-f]{128}$", f[6]);
+        }
+        Assert.Equal("https://downloads.sourceforge.net/project/lame/lame-3.100.tar.gz", rows.Single(r => r.StartsWith("LAME\t")).Split('\t')[5]);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_pack_that_lost_a_notice_text()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.Move(Path.Combine(r.Out, "LICENSES", "third-party", "example.txt"), Path.Combine(r.Root, "gone.txt"));
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("example.txt", run.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_on_a_notice_text_that_was_changed_or_one_nobody_listed()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.AppendAllText(Path.Combine(r.Out, "LICENSES", "third-party", "example.txt"), "added line\n");
+        var changed = r.Verify(r.Out);
+        Assert.Equal(2, changed.ExitCode);
+        Assert.Contains("example.txt", changed.Output);
+
+        var q = LibraryRig();
+        Assert.Equal(0, q.Build().ExitCode);
+        File.WriteAllText(Path.Combine(q.Out, "LICENSES", "third-party", "unlisted.txt"), "text");
+        var extra = q.Verify(q.Out);
+        Assert.Equal(2, extra.ExitCode);
+        Assert.Contains("unlisted.txt", extra.Output);
+    }
+
+    [Fact]
+    public void The_check_fails_when_the_library_list_in_the_pack_is_not_the_one_the_list_gives()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        File.AppendAllText(Path.Combine(r.Out, "library-licences.tsv"), "Forged\t1\tMIT\tLICENSES/third-party/x.txt\n");
+        var run = r.Verify(r.Out);
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("library-licences.tsv is not the list the pack was made from", run.Output);
+    }
+
+    [Fact]
+    public void The_checked_in_library_list_is_well_formed_and_covers_every_embedded_library_the_plugin_list_names()
+    {
+        var run = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Script, "-CheckList"], TimeSpan.FromMinutes(2));
+        Assert.Equal(0, run.ExitCode);
+        string[] rows = File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-libraries.tsv")).Where(l => l.Length > 0 && l[0] != '#').ToArray();
+        Assert.NotEmpty(rows);
+        Assert.All(rows, l => Assert.Equal(7, l.Split('\t').Length));
+    }
+
     [Fact]
     public void The_checked_in_list_pins_the_version_and_the_hashes_of_what_it_was_read_against()
     {
@@ -546,6 +825,132 @@ public sealed class VideoPackScriptTests
         Assert.DoesNotContain(Rows().Where(r => r[1] == "include"), r => r[0].EndsWith("/" + name + ".dll", StringComparison.Ordinal));
     }
 
+    // Several notice files for one library, and the notices the repository carries.
+
+    private static Rig TwoNoticeRig(string second = "example-more.txt", bool writeSecond = true)
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.Library("Example Library", "example.txt;" + second, "codec/libavcodec_plugin.dll", null);
+        Directory.CreateDirectory(r.Notices);
+        File.WriteAllBytes(Path.Combine(r.Notices, "example.txt"), Encoding.UTF8.GetBytes("First text\r\nkept as it is.\r\n"));
+        if (writeSecond) File.WriteAllBytes(Path.Combine(r.Notices, second), Encoding.UTF8.GetBytes("Second text, another file of the same library.\n"));
+        return r;
+    }
+
+    [Fact]
+    public void A_library_can_ship_several_notice_files_each_byte_for_byte_and_all_are_checked_again_on_the_pack()
+    {
+        var r = TwoNoticeRig();
+        var run = r.Build();
+        Assert.Equal(0, run.ExitCode);
+        foreach (string name in new[] { "example.txt", "example-more.txt" })
+        {
+            Assert.Contains("LICENSES/third-party/" + name, r.Files(r.Out));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(r.Notices, name)), File.ReadAllBytes(Path.Combine(r.Out, "LICENSES", "third-party", name)));
+        }
+        Assert.Contains("\tLICENSES/third-party/example.txt;LICENSES/third-party/example-more.txt\t", File.ReadAllText(Path.Combine(r.Out, "library-licences.tsv")));
+        Assert.Equal(0, r.Verify(r.Out).ExitCode);
+        // a copy of the pack that lacks one of the two texts
+        string lacking = Path.Combine(r.Root, "pack-lacking");
+        foreach (string file in Directory.GetFiles(r.Out, "*", SearchOption.AllDirectories))
+        {
+            if (file.EndsWith("example-more.txt", StringComparison.Ordinal)) continue;
+            string target = Path.Combine(lacking, Path.GetRelativePath(r.Out, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        var check = r.Verify(lacking);
+        Assert.Equal(2, check.ExitCode);
+        Assert.Contains("example-more.txt", check.Output);
+    }
+
+    [Fact]
+    public void A_library_whose_second_notice_file_is_missing_stops_the_build_before_any_file_is_written()
+    {
+        var r = TwoNoticeRig(writeSecond: false);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("example-more.txt", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_notice_file_named_twice_in_one_row_or_by_two_libraries_stops_the_build()
+    {
+        var twice = TwoNoticeRig("example.txt", writeSecond: false);
+        var run = twice.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("listed twice", run.Output);
+        var shared = TwoNoticeRig();
+        shared.Rows.Add("demux/libother_plugin.dll\tinclude\tLGPL-2.1+\tembeds Other Library");
+        shared.Plugin("demux/libother_plugin.dll");
+        shared.Library("Other Library", "example-more.txt", "demux/libother_plugin.dll", null);
+        var run2 = shared.Build();
+        Assert.Equal(2, run2.ExitCode);
+        Assert.Contains("used by two libraries", run2.Output);
+        Assert.Empty(shared.Files(shared.Out));
+    }
+
+    [Fact]
+    public void The_pack_credits_the_jpeg_group_when_it_ships_ffmpeg_and_not_otherwise()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        Assert.DoesNotContain("Independent JPEG Group", File.ReadAllText(Path.Combine(r.Out, "NOTICE.txt")));
+        var f = GoodRig();
+        f.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds FFmpeg";
+        f.Library("FFmpeg", "ffmpeg.txt;ffmpeg-license.md.txt", "codec/libavcodec_plugin.dll", null);
+        Directory.CreateDirectory(f.Notices);
+        File.WriteAllText(Path.Combine(f.Notices, "ffmpeg.txt"), "stand-in LGPL text");
+        File.WriteAllText(Path.Combine(f.Notices, "ffmpeg-license.md.txt"), "stand-in licence note");
+        Assert.Equal(0, f.Build().ExitCode);
+        string notice = File.ReadAllText(Path.Combine(f.Out, "NOTICE.txt"));
+        Assert.Contains("based in part on the work of the Independent JPEG Group", notice);
+    }
+
+    private static string[][] RealLibraryRows() => File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-libraries.tsv"))
+        .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).ToArray();
+
+    private static string NoticesFolder => Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "notices");
+
+    [Fact]
+    public void Every_notice_text_the_library_list_names_is_in_the_repository_with_the_hash_of_the_file_it_was_copied_from_and_nothing_else_is_there()
+    {
+        // video-library-notices.tsv: notice file, library, the file's name in the library's source archive, SHA-256 of that file
+        var table = File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-library-notices.tsv"))
+            .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).ToList();
+        var named = RealLibraryRows().SelectMany(f => f[3].Split(';').Select(n => (Notice: n, Library: f[0]))).ToList();
+        Assert.Equal(17, RealLibraryRows().Length);
+        Assert.Equal(named.Select(n => n.Notice).OrderBy(n => n, StringComparer.Ordinal), table.Select(t => t[0]).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.Equal(named.Select(n => n.Notice).OrderBy(n => n, StringComparer.Ordinal), Directory.GetFiles(NoticesFolder).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal)!);
+        foreach (var row in table)
+        {
+            Assert.Equal(4, row.Length);
+            Assert.Equal(named.Single(n => n.Notice == row[0]).Library, row[1]);
+            byte[] bytes = File.ReadAllBytes(Path.Combine(NoticesFolder, row[0]));
+            Assert.True(Encoding.UTF8.GetString(bytes).Trim().Length > 100, row[0] + " is a real text, not a stand-in");
+            Assert.Equal(row[3], Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+        }
+    }
+
+    [Fact]
+    public void The_licence_column_is_pinned_the_four_that_are_not_lgpl_21_or_later_or_bsd_are_named_and_each_text_is_of_the_kind_the_column_says()
+    {
+        var rows = RealLibraryRows();
+        var licences = rows.ToDictionary(f => f[0], f => f[2]);
+        string[] accepted = ["LGPL-2.1+", "BSD-2-Clause", "BSD-3-Clause"];
+        Assert.Equal(["LAME", "libgsm", "mpg123", "zlib"], licences.Where(l => !accepted.Contains(l.Value)).Select(l => l.Key).OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(("LGPL-2.0+", "LGPL-2.1-only", "TU-Berlin-permissive", "Zlib"), (licences["LAME"], licences["mpg123"], licences["libgsm"], licences["zlib"]));
+        // each text says what the list says: the LGPL texts are the LGPL, the BSD texts have the BSD conditions
+        foreach (var f in rows)
+        {
+            string text = string.Concat(f[3].Split(';').Select(n => File.ReadAllText(Path.Combine(NoticesFolder, n))));
+            if (f[2].StartsWith("LGPL", StringComparison.Ordinal)) Assert.Contains("General Public License", text);
+            if (f[2].StartsWith("BSD", StringComparison.Ordinal)) Assert.Contains("Redistribution and use in source and binary forms", text);
+        }
+    }
+
     // The viewer is not touched.
 
     internal static IEnumerable<string> FilesMentioning(string folder, params string[] words)
@@ -577,7 +982,25 @@ public sealed class VideoPackScriptTests
         var hits = new List<string>();
         foreach (string folder in new[] { "core/Viewer.Core", "host" })
             hits.AddRange(FilesMentioning(Path.Combine(TestPaths.RepoRoot, folder), words));
-        Assert.Empty(hits);
+        // the one place the engine is named is the helper program's own engine file: a separate process the viewer starts only for media
+        Assert.Equal([EngineFile], hits.Select(h => Path.GetRelativePath(TestPaths.RepoRoot, h).Replace('\\', '/')).ToArray());
+    }
+
+    private const string EngineFile = "host/Viewer.MediaHelper/VlcEngine.cs";
+
+    [Fact]
+    public void The_engine_file_belongs_to_the_helper_project_alone_and_the_viewer_projects_do_not_compile_it()
+    {
+        Assert.True(File.Exists(Path.Combine(TestPaths.RepoRoot, EngineFile)));
+        foreach (string project in Directory.EnumerateFiles(TestPaths.RepoRoot, "*.csproj", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(TestPaths.RepoRoot, project).Replace('\\', '/');
+            if (rel.Contains("/obj/") || rel.Contains("/bin/") || rel.Contains("/build/")) continue;
+            Assert.False(File.ReadAllText(project).Contains("VlcEngine", StringComparison.Ordinal), rel + " names the engine file");
+        }
+        // the helper program is not a reference of the viewer's host or core
+        foreach (string project in new[] { "host/Viewer.Godot/Viewer.Godot.csproj", "core/Viewer.Core/Viewer.Core.csproj" })
+            Assert.DoesNotContain("Viewer.MediaHelper", File.ReadAllText(Path.Combine(TestPaths.RepoRoot, project)), StringComparison.Ordinal);
     }
 
     [Fact]

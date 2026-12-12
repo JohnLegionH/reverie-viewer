@@ -22,6 +22,13 @@ carries **only** plugins that are on a reviewed list and that state the LGPL the
   libraries that were identified in each plugin, with their published licences; it may not be complete. The FFmpeg recipe in the
   VLC 3.0.24 source release (`contrib/src/ffmpeg/rules.mak`) does not pass `--enable-gpl`; the shipped binary carries no configuration
   string, so that rests on the recipe.
+- `tools/media-pack/video-libraries.tsv` names each library inside the included plugins (name, version, licence, source address and
+  the SHA-512 of its source file, taken from VLC 3.0.24's own contrib recipes and `SHA512SUMS`), and the notice file each one must ship
+  with. The notice is the library's own licence and copyright text, kept exactly as its source has it, in `tools/media-pack/notices/`.
+  An included plugin whose list note says it "embeds" something must be named by a library row. The build stops, before writing
+  anything, when a library has no notice file or an empty one; the pack carries each notice byte for byte under
+  `LICENSES/third-party/` with a `library-licences.tsv`, and `-Verify` compares them again. `-CheckList` reads only the two lists.
+  Whether the Windows release was built from exactly the contrib versions the source's recipes name is not confirmed.
 - The build also compares `libvlc.dll`'s file version, when the file carries one, with the version the list pins, and checks that
   `libvlccore.dll` states the LGPL. (`libvlc.dll` itself carries no licence sentence to check.)
 
@@ -41,8 +48,65 @@ SHA-256 for the pack manifest. Nothing is overwritten or deleted: an output fold
 `tools\build-video-pack.ps1 -Verify <pack folder>` checks a pack again: every file must be one the list allows and every plugin must
 still state the LGPL.
 
+## The manifest entry and where the hashes come from
+
+`tools/media-pack/video-pack-manifest.json` is the pack's entry in the format the pack store reads (`id` video, `platform` win-x64, size and
+SHA-256 of the zip that `build-video-pack.ps1 -Zip` printed). **Its `url` is a placeholder (example.org): nothing is published, and where the
+pack will be hosted is not decided.** Set the real address when the zip is published; a rebuilt zip has another hash (the zip is not
+reproducible), so the entry is made again from the zip that is published. A test compares the entry with the zip when `NV_VIDEO_PACK_ZIP` names it.
+
+The hashes that pin the inputs (`@archive-sha256` and `@source-sha256` in `tools/media-pack/video-plugins.tsv`) were checked against VideoLAN's
+signed release, not only against the `.sha256` files the download mirrors serve: `gpg --verify` of each archive's `.asc` (fetched through the
+mirror redirect, which does not matter for a signature) with VideoLAN's release signing key 2026, fingerprint
+`A341 FD76 84DB C1FF D69B C25A 1D77 C0AE 835B 911E`, fetched from VideoLAN's own site. Both archives gave a good signature and the SHA-256 the list
+pins. The key itself is trusted by the address it came from; a second source for its fingerprint was not found.
+
+## The helper and the test clip
+
+The media helper loads `libvlc` from the pack folder it is told (`pack <folder>`), plays a local file on a surface (`play <id> <file>`) through
+libvlc's memory callbacks, writes each picture into the surface's shared picture, and answers `ended <id> frames=N samples=N rms=N` (the sound is
+measured, not yet played). `fixtures/media/test-clip.mp4` is a 2 second H.264 + AAC clip made by `tools/media-pack/make-test-clip.ps1` with the
+encoders Windows ships; `fixtures/media/README.md` says what is in it. The decoding tests run when `NV_VIDEO_PACK` names a built pack folder and are
+skipped, with that reason, when it does not.
+
+## The notices
+
+`tools/media-pack/notices/` holds the licence and copyright texts of the 17 libraries, each copied byte for byte from a file of the library's
+own source archive. The archive is the one VLC 3.0.24's build recipe names, accepted only after its SHA-512 matched the recipe's.
+`tools/media-pack/video-library-notices.tsv` names each text's file in its archive and its SHA-256, and a test compares them. A library may
+have more than one text (FFmpeg's licence note, LAME's explanation, libtheora's patent statement, libvpx's patent grant). The pack carries
+them under `LICENSES/third-party/` and the build refuses to run, writing nothing, when one is missing or empty.
+
+What each library's own files state (read from the archives; `video-libraries.tsv` has the same column):
+
+- LGPL 2.1 or later: FFmpeg (its licence note adds MIT/BSD-style files and three files from the IJG's libjpeg, for which the pack's
+  `NOTICE.txt` carries the credit it asks for), libebml, libmatroska, libdvbpsi.
+- BSD (2 or 3 clause): OpenJPEG, dav1d (2 clause); libogg, libvorbis, Opus, FLAC (the libFLAC text), libtheora, libvpx, SpeexDSP (3 clause).
+- **Not in that group:** LAME (LGPL, version 2 or later: "GNU Library General Public License"), mpg123 (LGPL version 2.1 only), libgsm (a permissive
+  notice of the Technische Universitaet Berlin), zlib (the zlib licence).
+
+- **The notice texts.** (Done: the texts are in place, as "The notices" says above. The words "holds none yet" below described the folder before they were added; the rule still holds.) `tools/media-pack/notices/` holds none yet, so the build refuses to make a pack: the licence and copyright text of
+  each library in `video-libraries.tsv` has to come from that library's own source (the addresses and hashes are in the list), not from
+  another version of it or from memory. A library with no text there stops the build; nothing is shipped without it.
+
 ## What is not here yet
 
-The helper program does not load libvlc yet; the pack is not offered in a manifest, and H.264 decoding (the avcodec plugin is in the
-pack) has not been shown on a real file. TLS for https streams is left out until the GnuTLS parts have been read for their licences.
-The notices of the BSD and MIT libraries inside the plugins still have to be added to the pack.
+- **Whether the Windows release was built from exactly the versions the recipes name.** The texts are those of the source archives of the recipe's
+  versions; the shipped binaries carry no version strings that settle it.
+- **The pack is listed in a manifest file but not published**: the entry's address is a placeholder until a hosting place is chosen.
+- **https.** The TLS plugin and the https access plugin are left out; see the next section.
+
+## https: what the TLS plugin holds and what its libraries' files say
+
+`plugins/misc/libgnutls_plugin.dll` holds GnuTLS 3.8.13, nettle 3.10.2, GMP 6.3.0 and libtasn1 4.21.0 inside itself (VLC's build recipe builds GnuTLS
+with its own libtasn1 and unistring code and without its tools, and builds nettle against GMP). `plugins/access/libhttps_plugin.dll` needs it. What
+the libraries' own files state (the versions of VLC 3.0.24's recipes, read from their source archives):
+
+- GnuTLS: the main libraries are LGPL 2.1 or later; the tools and tests are GPL 3 or later. Its README adds that nettle and GMP are dual licensed
+  (LGPL 3 or later, or GPL 2 or later) and that binaries linking them must adhere to either the LGPL 3 or later or the GPL 2 or later.
+- nettle and GMP: each source file says it may be used under the LGPL 3 or later, or the GPL 2 or later, "or both in parallel".
+- libtasn1: the library is LGPL 2.1 or later; the tools and tests are GPL 3 or later.
+- VLC: the plugin file states the LGPL 2.1 or later (VLC's own `modules/misc/gnutls.c` says the same). VLC 3.0.24's `NEWS` only lists version updates of
+  GnuTLS, nettle and GMP; neither it nor `COPYING` says what terms the plugin as a whole is distributed under.
+
+The plugin is therefore not in the pack. Whether the pack may carry it, and under which terms, is a decision for the project's owner.

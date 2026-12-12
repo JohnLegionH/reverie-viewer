@@ -13,7 +13,7 @@
 ^core/Viewer\.Core\.ArchFixture/	none
 \.uid$	none
 ^samples/	none
-^fixtures/notecards/	none
+^fixtures/(notecards|media)/	none
 (^|/)LICENSE[A-Za-z0-9-]*\.txt$	none
 ^host/Viewer\.Godot/(WorldSoundPlayer|UiSoundPlayer|AddonSoundPlayer)\.cs$	smoke
 ^core/Viewer\.Core/Music/	smoke

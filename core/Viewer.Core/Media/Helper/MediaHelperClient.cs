@@ -33,6 +33,7 @@ public sealed class MediaHelperClient : IDisposable
     private readonly List<(IHelperLink Link, TimeSpan Since)> _leaving = [];
     private IHelperLink? _link;
     private int _next, _failures;
+    private string? _pack;
 
     private readonly CoreLog? _log;
 
@@ -69,6 +70,31 @@ public sealed class MediaHelperClient : IDisposable
         }
     }
 
+    /// <summary>Every line the helper says, as <see cref="Poll"/> reads it (answers to <see cref="Play"/> and <see cref="UsePack"/> among them).</summary>
+    public event Action<string>? Said;
+
+    /// <summary>
+    /// Names the folder of the video pack for the helper to load its engine from; sent when the helper starts if it is not running yet
+    /// (a pack alone starts nothing). False, and nothing sent, for anything but a full path on one line.
+    /// </summary>
+    public bool UsePack(string folder)
+    {
+        if (!OneLineFullPath(folder)) return false;
+        _pack = folder;
+        _link?.Send(HelperWire.Format(new HelperCommand("pack", Map: folder)));
+        return true;
+    }
+
+    /// <summary>Plays a local file on a surface that is open; false, and nothing sent, for an unknown surface or a path that is not a full path on one line.</summary>
+    public bool Play(string key, string path)
+    {
+        if (_link is null || !_surfaces.TryGetValue(key, out var surface) || !OneLineFullPath(path)) return false;
+        _link.Send(HelperWire.Format(new HelperCommand("play", surface.Id, Map: path)));
+        return true;
+    }
+
+    private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
+
     public bool Running => _link is not null;
     public int ProcessId => (_link as HelperProcessLink)?.ProcessId ?? 0;
     public IReadOnlyCollection<string> Keys => _surfaces.Keys;
@@ -83,7 +109,11 @@ public sealed class MediaHelperClient : IDisposable
         {
             // the picture's memory first: when it cannot be made, no process is started for it
             frame = MakeFrame(width, height);
-            _link ??= _start();
+            if (_link is null)
+            {
+                _link = _start();
+                if (_pack is not null) _link.Send(HelperWire.Format(new HelperCommand("pack", Map: _pack)));
+            }
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -144,7 +174,10 @@ public sealed class MediaHelperClient : IDisposable
         }
         if (_link is not { } link) return;
         while (link.TryReceive(out var line))
+        {
             _log?.Info("media.helper.said", CoreLog.F("line", line));
+            Said?.Invoke(line);
+        }
         if (!link.HasExited) return;
         _failures++;
         _log?.Warn("media.helper.died", CoreLog.F("surfaces", _surfaces.Count), CoreLog.F("failures", _failures));

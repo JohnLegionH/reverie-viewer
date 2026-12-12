@@ -622,3 +622,32 @@ from the BSD-licensed code above over synthetic input (their PROVENANCE.md files
 The PBR Neutral tone mapper in the same two files and the sky probe's irradiance filtering in `core/Viewer.Core/World/SkyProbe.cs`
 are this project's own code, written from published mathematics (the PBR Neutral specification's equations; Hammersley points,
 cosine-weighted hemisphere sampling and GPU Gems 3, chapter 20.4), and carry no third-party notice.
+
+## Video pack libraries (optional download)
+
+The optional video pack (see `Docs/VIDEO-PACK.md`) is a separate download built from the VLC 3.0.24 Windows release; it is not part of the
+viewer's own build and the viewer's source does not include it. VLC's plugins in it contain the libraries below. Each library's licence and copyright
+texts are in `tools/media-pack/notices/`, copied byte for byte from the files of the library's own source archive (the archive that VLC 3.0.24's own
+build recipes name, accepted only after its SHA-512 matched the recipe's) and shipped inside the pack under `LICENSES/third-party/`.
+`tools/media-pack/video-library-notices.tsv` gives the name of each text in its archive and its SHA-256. The licence column is what the library's own files
+state. The LGPL libraries state version 2.1 or later, except LAME (version 2 or later) and mpg123 (version 2.1 only); libgsm and zlib carry their own permissive notices.
+
+| Library | Version | Licence stated by its own files | Source archive and its SHA-512 |
+|---|---|---|---|
+| FFmpeg | 8.1.2 | LGPL-2.1+ | https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz `b3adc16fe426217bb607da01c4137cee0a9788fc08e077874336db185d2b7287746a7dc94cf0181ea92cd8afcdb06094ee9456e2986112354f84538cb9a5ed0b` |
+| LAME | 3.100 | LGPL-2.0+ | https://downloads.sourceforge.net/project/lame/lame-3.100.tar.gz `0844b9eadb4aacf8000444621451277de365041cc1d97b7f7a589da0b7a23899310afd4e4d81114b9912aa97832621d20588034715573d417b2923948c08634b` |
+| OpenJPEG | 2.5.4 | BSD-2-Clause | https://github.com/uclouvain/openjpeg/archive/v2.5.4.tar.gz `702a10e20caaf8209684ded7c9fcf32f5ba6a972cf2d9fcf2611cdc6a446d2c3bb60324205758e6b6f92278c8cf4ef0fbae511e6ffb45ed6e8df514db0c6ab25` |
+| libgsm | 1.0.13 | TU-Berlin-permissive | http://libgsm.sourcearchive.com/downloads/1.0.13/libgsm_1.0.13.orig.tar.gz `0d0cf9e1e81e64cd84f588c1e4f0cb74b849d45e41fdebf860f63588084c73c7c5198bfe73a6c976bda5735ee516661d3db00afbb5cc5886a7ee3a7b31d673aa` |
+| zlib | 1.3.2 | Zlib | https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz `cf3d49fbabddc57cca99858feeca8f910e9de42a16014cddd406814d2d24ee33fee2af3805d7efbb1b04b05f55818092b000daf82502b675df65f2512c353f73` |
+| libebml | 1.4.6 | LGPL-2.1+ | https://dl.matroska.org/downloads/libebml/libebml-1.4.6.tar.xz `86b469a1c1352e9ea6f581267ab8fc357575f2e410a3a732b12203575744667b152c135cf314978500d6a19fac4ef4015b89fdcfcca43f5bfc49f63e27ecbce2` |
+| libmatroska | 1.7.2 | LGPL-2.1+ | https://dl.matroska.org/downloads/libmatroska/libmatroska-1.7.2.tar.xz `86b21a0ff3e5149a2824a9f21f9460179d02aecf477f2b9f1f92ce2f991033bd0cb209d81a4aeee2c0c5ffc193dac57a84dd4f529939b12c900f2cfb881618fb` |
+| libogg | 1.3.6 | BSD-3-Clause | https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-1.3.6.tar.xz `2168548e57e23fadca4aa66351214b23d699bc3aa47f5d065f8b583a3fe85c99333014a6aa38e4021b0e3750115b88258a6c00cac1e1496cdee5f12cdc633814` |
+| libvorbis | 1.3.7 | BSD-3-Clause | https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-1.3.7.tar.xz `bbf5f11f623d959b3ba98d6b52806521b0b918b59b867f0658c153ea1013293364eead4987e9e71f8798021379310860a2e548fcf89d10caf23d45e41aba45cd` |
+| libdvbpsi | 1.3.3 | LGPL-2.1+ | http://downloads.videolan.org/pub/videolan/libdvbpsi/1.3.3/libdvbpsi-1.3.3.tar.bz2 `70f9e783a947e026ea50afe98ad2b3bfce075bd8d76932f73a6253b077a3a180aa632e9a1fff20308e2f0f3f881d727b4e4aad9b8da2b384edf9a3a0f9eacc69` |
+| Opus | 1.6.1 | BSD-3-Clause | https://ftp.osuosl.org/pub/xiph/releases/opus/opus-1.6.1.tar.gz `93742e86b2eb222808a5055e62627d142e6e7347b3d5aebb4d39b45df78ed7d437746c51eb24d724a7c865d064e9d16f4541a4ce6a82fcf7dcc23427d2252e16` |
+| FLAC | 1.4.2 | BSD-3-Clause | https://github.com/xiph/flac/releases/download/1.4.2/flac-1.4.2.tar.xz `20bdf0990a7432ac765037764bc8733a0d5646866fe6cc6f4868152d2a051c89676e501012ae489c7f87b3aacb45a5b30265afaca164cf0cf53ac058644a74c5` |
+| libtheora | 1.1.1 | BSD-3-Clause | https://ftp.osuosl.org/pub/xiph/releases/theora/libtheora-1.1.1.tar.xz `032fb60f10ac0074ec87d5f8c586702309edc50dc0d2842d2f9b9c46ebd1500acc399e9309f858f318fff5b8fbe953234db3afb54ed74a03d0f2c6ee8c3ed481` |
+| libvpx | 1.16.0 | BSD-3-Clause | https://github.com/webmproject/libvpx/archive/v1.16.0.tar.gz `07f5e352411d6c0be331706d1835ac89bafbeddcbbac5542b473323766e9e974f4f68b33590f2aa50a7d8d69468a642b508cbb0a7c49a82c9933b07820f9c9d9` |
+| dav1d | 1.5.4 | BSD-2-Clause | http://downloads.videolan.org/pub/videolan/dav1d/1.5.4/dav1d-1.5.4.tar.xz `75ab7c922bc9647d73534c9f6c95a514748557adbf7a4debf95eee52ef1db681012cbaad165a46141d904cdd01c1e6319cdea33d254afb5c6b3d968679e55b98` |
+| mpg123 | 1.33.6 | LGPL-2.1-only | https://downloads.sourceforge.net/project/mpg123/mpg123/1.33.6/mpg123-1.33.6.tar.bz2 `83d8fca128b1fd39e336e6052837b16951360d6f1a47919e00d4b7285717ee7cd4dd56c24bd873316ba6969081fe619cda93ebb20771aed052c6e9d07657f2ab` |
+| SpeexDSP | 1.2.1 | BSD-3-Clause | https://ftp.osuosl.org/pub/xiph/releases/speex/speexdsp-1.2.1.tar.gz `41b5f37b48db5cb8c5a0f6437a4a8266d2627a5b7c1088de8549fe0bf0bb3105b7df8024fe207eef194096e0726ea73e2b53e0a4293d8db8e133baa0f8a3bad3` |
