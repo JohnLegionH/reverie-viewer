@@ -210,8 +210,10 @@ function Test-Pack([string]$Folder, $Plist, $Libs, [string]$NoticesDir) {
         $inRepo = Join-Path $NoticesDir $l.Notice
         if ($files -cnotcontains $rel) { $problems.Add("missing from the pack: $rel ($($l.Name))"); continue }
         if (-not (Test-Path -LiteralPath $inRepo -PathType Leaf)) { $problems.Add("no notice text for $($l.Name) to compare with: $($l.Notice)"); continue }
+        if ([System.IO.File]::ReadAllText($inPack).Trim().Length -eq 0) { $problems.Add("the notice text for $($l.Name) in the pack is empty: $rel"); continue }
         if ((Get-FileHash -LiteralPath $inPack -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $inRepo -Algorithm SHA256).Hash) { $problems.Add("$rel is not the notice text of $($l.Name) as the repository has it") }
     }
+    if (@($Libs).Count -gt 0 -and $files -cnotcontains 'library-licences.tsv') { $problems.Add('missing from the pack: library-licences.tsv') }
     if (@($Libs).Count -gt 0 -and $files -ccontains 'library-licences.tsv' -and [System.IO.File]::ReadAllText((Join-Path $Folder 'library-licences.tsv')) -cne (New-LibrariesText $Libs)) { $problems.Add('library-licences.tsv is not the list the pack was made from') }
     return $problems
 }
