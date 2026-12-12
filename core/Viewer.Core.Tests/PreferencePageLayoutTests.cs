@@ -157,9 +157,13 @@ public class PreferencePageLayoutTests
         int end = frame.IndexOf("ScrollsInsteadOfSizing =", start, StringComparison.Ordinal);
         Assert.True(end > start);
         string needed = frame[start..end];   // only NeededSize's own text: the steps must come in this order inside it
-        int[] at = ["HasMeta(ScrollsInsteadOfSizing)", "Visible = false", "GetCombinedMinimumSize()", "ScrolledAway(_pad)", "finally", "Visible = true"]
-            .Select(step => needed.IndexOf(step, StringComparison.Ordinal)).ToArray();
-        Assert.DoesNotContain(-1, at);
-        Assert.Equal(at.Order().ToArray(), at);
+        string[] steps = ["HasMeta(ScrollsInsteadOfSizing)", "Visible = false", "_pad?.GetCombinedMinimumSize()", "ScrolledAway(_pad)", "finally", "Visible = true"];
+        int from = 0;
+        foreach (var step in steps)
+        {
+            int found = needed.IndexOf(step, from, StringComparison.Ordinal);
+            Assert.True(found >= 0, $"'{step}' does not come after the step before it in NeededSize");
+            from = found + step.Length;
+        }
     }
 }
