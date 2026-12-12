@@ -32,6 +32,10 @@ public static class AppearanceFeature
         s.Menus.AddEntry("me", new MenuEntry("me.appearance", "menu.me.appearance", "floater.appearance", Order: 5));
         s.Toolbar.Add(new ToolbarButton("toolbar_appearance", "toolbar.appearance", "floater.appearance", UiIcons.Account, FloaterId));
         s.Floaters.SetCloseGuard(FloaterId, () => panel.MayClose(() => s.Floaters.Close(FloaterId, force: true)));
+        // Not unsaved work for a logout or quit (no SetUnsavedCheck): the official wearable editor is a side panel, not a floater with canClose,
+        // so a quit or logout never asks about it, and closing it reverts its edits (LLPanelEditWearable::onClose, indra/newview/llpaneleditwearable.cpp:884-888).
+        // A window closed past its question (a logout or quit that asks about another window) does the same.
+        s.Floaters.Closed += id => { if (id == FloaterId && panel.Editing is { HasUnsavedChanges: true } ed) ed.DiscardAndClose(); };
         return panel;
     }
 }

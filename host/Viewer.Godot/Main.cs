@@ -425,9 +425,19 @@ public partial class Main : Node
         Log.Info("mouselook", CoreLog.F("state", on ? "on" : "off"));
     }
 
-    /// <summary>The window's close request (and the automation API's quit): logs a session still in world out, waiting
-    /// at most <see cref="CloseRequest.LogoutWait"/> for the grid's reply, then quits; a second request quits at once.</summary>
+    /// <summary>The window's close request, Me > Quit, Ctrl+Q and the automation API's quit: a window with unsaved changes asks "Save Changes?"
+    /// first (Cancel keeps the viewer running as it was), then <see cref="CloseNow"/> logs a session still in world out, waiting
+    /// at most <see cref="CloseRequest.LogoutWait"/> for the grid's reply, and quits; a second request after that quits at once.
+    /// The official viewer asks the same way (LLAppViewer::userQuit and requestQuit, llappviewer.cpp:4129-4207).</summary>
     public void RequestClose()
+    {
+        if (_shell is null || _close is null)
+            CloseNow();
+        else
+            _shell.Shell.Logout.Request(CloseNow);   // nothing unsaved: CloseNow runs here, at once
+    }
+
+    private void CloseNow()
     {
         _reconnect?.Forget();   // the user is leaving: the held login goes
         _quitWait ??= new QuitWait(QuitWait.Limit);
