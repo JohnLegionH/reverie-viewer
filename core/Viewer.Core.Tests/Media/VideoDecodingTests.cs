@@ -148,7 +148,9 @@ public sealed class VideoDecodingTests : IDisposable
         Assert.NotNull(Reply(r => r.Kind == "pack" && _said.Count(l => l == "pack loaded") == 2));
         Assert.True(_client.Running);
         Assert.True(_client.Play("clip", ClipFile));
-        var ended = Reply(r => r.Kind == "ended");
+        // the answer that counts is one said after the second file started (the first may have ended before the engine was replaced, or been stopped by it)
+        Assert.NotNull(Reply(r => r.Kind == "playing" && _said.Count(l => l.StartsWith("playing ", StringComparison.Ordinal)) == 2));
+        var ended = Reply(r => r.Kind == "ended" && _said.FindLastIndex(l => l.StartsWith("ended ", StringComparison.Ordinal)) > _said.FindLastIndex(l => l.StartsWith("playing ", StringComparison.Ordinal)));
         Assert.NotNull(ended);
         Assert.Equal(50, ended.Frames);
     }
