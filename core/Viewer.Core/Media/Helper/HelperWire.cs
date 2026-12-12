@@ -7,7 +7,7 @@ using System.Globalization;
 namespace Viewer.Core.Media.Helper;
 
 /// <summary>One line the viewer sends to the media helper.</summary>
-public sealed record HelperCommand(string Verb, int Id = 0, int Width = 0, int Height = 0, string Map = "");
+public sealed record HelperCommand(string Verb, int Id = 0, int Width = 0, int Height = 0, string Map = "", bool Loop = false);
 
 /// <summary>One line the helper sends back: what happened to a surface's playback, or to the pack.</summary>
 public sealed record HelperReply(string Kind, int Id, long Frames = 0, long Samples = 0, int Rms = 0, string Detail = "");
@@ -20,12 +20,17 @@ public static class HelperWire
     /// <summary>The largest side of a surface, in pixels.</summary>
     public const int MaxSide = 1024;
 
+    /// <summary>The sample rate of the sound the helper sends (16-bit signed, one channel).</summary>
+    public const int SoundRate = 44100;
+
     public static string Format(HelperCommand c) => c.Verb switch
     {
         "open" => string.Create(CultureInfo.InvariantCulture, $"open {c.Id} {c.Width} {c.Height} {c.Map}"),
         "close" => string.Create(CultureInfo.InvariantCulture, $"close {c.Id}"),
         "pack" => $"pack {c.Map}",
         "play" => string.Create(CultureInfo.InvariantCulture, $"play {c.Id} {c.Map}"),
+        // a plain http address to play on a surface, repeating or not (the address is the rest of the line)
+        "playurl" => string.Create(CultureInfo.InvariantCulture, $"playurl {c.Id} {(c.Loop ? 1 : 0)} {c.Map}"),
         _ => c.Verb,
     };
 
@@ -38,6 +43,8 @@ public static class HelperWire
         // the folder of the video pack, and a file to play on a surface: each is the rest of the line
         if (line.StartsWith("pack ", StringComparison.Ordinal) && line.Length > 5) return new("pack", Map: line[5..]);
         if (line.Split(' ', 3) is ["play", var surface, { Length: > 0 } file] && Number(surface, out int played)) return new("play", played, Map: file);
+        if (line.Split(' ', 4) is ["playurl", var shown, var repeat and ("0" or "1"), { Length: > 0 } address] && Number(shown, out int urlSurface))
+            return new("playurl", urlSurface, Map: address, Loop: repeat == "1");
         if (parts is ["close", var gone] && Number(gone, out int closed)) return new("close", closed);
         if (parts is ["open", var id, var width, var height, var map] && Number(id, out int n) && Side(width, out int w) && Side(height, out int h) && map.Length > 0)
             return new("open", n, w, h, map);
@@ -55,6 +62,8 @@ public static class HelperWire
     {
         var parts = line.Split(' ', 3);
         if (parts is ["pack", "loaded"]) return new("pack", 0);
+        // a block of the surface's sound: 16-bit mono samples at SoundRate, base64
+        if (parts is ["sound", var heard, { Length: > 0 } block] && int.TryParse(heard, NumberStyles.None, CultureInfo.InvariantCulture, out int sounding)) return new("sound", sounding, Detail: block);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)
         {

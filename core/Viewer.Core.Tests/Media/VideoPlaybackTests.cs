@@ -1,0 +1,180 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using Viewer.Core.Media;
+using Viewer.Core.Media.Video;
+using Viewer.Core.Music;
+using Viewer.Shell.Sound;
+using Xunit;
+
+namespace Viewer.Core.Tests.Media;
+
+/// <summary>Which videos may play: nothing before the person allows the site, one question at a time, plain http only.</summary>
+public sealed class VideoPlaybackTests
+{
+    private sealed class Asker : IMediaAsker
+    {
+        public List<(MediaKind Kind, string Site, Action<bool> Answer)> Asked { get; } = [];
+        public int Cancelled;
+        public void Ask(MediaKind kind, string site, Uri url, Action<bool> answered) => Asked.Add((kind, site, answered));
+        public void Cancel(MediaKind kind) => Cancelled++;
+    }
+
+    private sealed class Rig
+    {
+        public readonly Dictionary<string, string> Settings = [];
+        public readonly MediaSiteSettings Store;
+        public readonly Asker Asker = new();
+        public readonly VideoPlayback Playback;
+        public int Changed;
+        public readonly List<(string Key, VideoAddressKind Why, string Address)> Refusals = [];
+
+        public Rig()
+        {
+            Store = new MediaSiteSettings(k => Settings.GetValueOrDefault(k), (k, v) => Settings[k] = v);
+            Playback = new VideoPlayback(new MediaConsent(Store, Asker));
+            Playback.Refused += (key, why, address) => Refusals.Add((key, why, address));
+        }
+
+        public IReadOnlyDictionary<string, (Uri Address, bool Loop)> Decide(params VideoWant[] wanted) => Playback.Decide(wanted, () => Changed++);
+    }
+
+    private static VideoWant Want(string key, string address, bool loop = false) => new(key, address, loop);
+
+    [Fact]
+    public void Nothing_is_allowed_and_one_question_is_asked_before_the_person_answers()
+    {
+        var rig = new Rig();
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));   // a second frame does not ask again
+        var asked = Assert.Single(rig.Asker.Asked);
+        Assert.Equal((MediaKind.Video, "media.example.org"), (asked.Kind, asked.Site));
+        Assert.True(rig.Playback.Waiting);
+    }
+
+    [Fact]
+    public void Allow_lets_the_video_play_and_is_remembered_for_the_site()
+    {
+        var rig = new Rig();
+        rig.Decide(Want("parcel", "http://media.example.org/clip.mp4", loop: true));
+        rig.Asker.Asked[0].Answer(true);
+        Assert.Equal(1, rig.Changed);
+        var allowed = rig.Decide(Want("parcel", "http://media.example.org/clip.mp4", loop: true));
+        var (address, loop) = Assert.Single(allowed).Value;
+        Assert.Equal(("http://media.example.org/clip.mp4", true), (address.ToString(), loop));
+        // another surface of the same site is not asked about again
+        Assert.Equal(2, rig.Decide(Want("parcel", "http://media.example.org/clip.mp4"), Want("face:1:0", "http://media.example.org/other.mp4")).Count);
+        Assert.Single(rig.Asker.Asked);
+        Assert.False(rig.Playback.Waiting);
+    }
+
+    [Fact]
+    public void Dont_play_allows_nothing_and_is_not_asked_again()
+    {
+        var rig = new Rig();
+        rig.Decide(Want("parcel", "http://media.example.org/clip.mp4"));
+        rig.Asker.Asked[0].Answer(false);
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Single(rig.Asker.Asked);
+    }
+
+    [Theory]
+    [InlineData("https://media.example.org/clip.mp4", VideoAddressKind.Https)]
+    [InlineData("HTTPS://media.example.org/clip.mp4", VideoAddressKind.Https)]
+    [InlineData("file:///C:/clip.mp4", VideoAddressKind.NotHttp)]
+    [InlineData("rtsp://media.example.org/live", VideoAddressKind.NotHttp)]
+    [InlineData("ftp://media.example.org/clip.mp4", VideoAddressKind.NotHttp)]
+    [InlineData("clip.mp4", VideoAddressKind.NotHttp)]
+    [InlineData("", VideoAddressKind.Empty)]
+    public void An_address_that_is_not_plain_http_is_refused_told_once_and_never_asked_about(string address, VideoAddressKind why)
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);   // even an allowed site does not make it playable
+        for (int i = 0; i < 3; i++)
+            Assert.Empty(rig.Decide(Want("parcel", address)));
+        Assert.Empty(rig.Asker.Asked);
+        if (why == VideoAddressKind.Empty)
+            Assert.Empty(rig.Refusals);   // no address is not a refusal
+        else
+            Assert.Equal([("parcel", why, address)], rig.Refusals);
+    }
+
+    [Fact]
+    public void A_refusal_is_told_again_when_the_address_changes()
+    {
+        var rig = new Rig();
+        rig.Decide(Want("parcel", "https://a.example.org/x.mp4"));
+        rig.Decide(Want("parcel", "https://b.example.org/x.mp4"));
+        Assert.Equal(2, rig.Refusals.Count);
+    }
+
+    [Fact]
+    public void A_blocked_site_is_refused_without_a_question()
+    {
+        var rig = new Rig();
+        rig.Store.SetBlocked("media.example.org", true);
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Empty(rig.Asker.Asked);
+    }
+
+    [Fact]
+    public void With_the_switch_off_nothing_plays_nothing_is_asked_and_an_open_question_is_taken_away()
+    {
+        var rig = new Rig();
+        rig.Decide(Want("parcel", "http://media.example.org/clip.mp4"));
+        rig.Playback.On = false;
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Equal(1, rig.Asker.Cancelled);
+        Assert.Single(rig.Asker.Asked);
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));   // an allowed site plays nothing while off
+    }
+
+    [Fact]
+    public void Two_sites_are_asked_one_after_the_other_and_the_first_question_is_not_taken_away_for_the_second()
+    {
+        var rig = new Rig();
+        var wants = new[] { Want("parcel", "http://one.example.org/a.mp4"), Want("face:1:0", "http://two.example.org/b.mp4") };
+        rig.Decide(wants);
+        rig.Decide(wants);
+        Assert.Equal(["one.example.org"], rig.Asker.Asked.Select(a => a.Site));
+        Assert.Equal(0, rig.Asker.Cancelled);
+        rig.Asker.Asked[0].Answer(true);
+        Assert.Equal(["parcel"], rig.Decide(wants).Keys);
+        Assert.Equal(["one.example.org", "two.example.org"], rig.Asker.Asked.Select(a => a.Site));
+        Assert.Equal(0, rig.Asker.Cancelled);
+    }
+
+    [Fact]
+    public void An_answered_site_plays_while_another_site_is_still_being_asked()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "one.example.org", SiteAnswer.Play);
+        var wants = new[] { Want("parcel", "http://one.example.org/a.mp4"), Want("face:1:0", "http://two.example.org/b.mp4") };
+        Assert.Equal(["parcel"], rig.Decide(wants).Keys);
+        Assert.Equal(["two.example.org"], rig.Asker.Asked.Select(a => a.Site));
+        Assert.Equal(["parcel"], rig.Decide(wants).Keys);   // the open question was not taken away by the allowed site
+        Assert.Equal(0, rig.Asker.Cancelled);
+    }
+
+    [Fact]
+    public void When_nothing_is_wanted_any_more_the_open_question_goes()
+    {
+        var rig = new Rig();
+        rig.Decide(Want("parcel", "http://media.example.org/clip.mp4"));
+        Assert.Empty(rig.Decide());
+        Assert.Equal(1, rig.Asker.Cancelled);
+        Assert.False(rig.Playback.Waiting);
+    }
+
+    [Fact]
+    public void A_sound_answer_does_not_allow_video_from_the_same_site()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Sound, "media.example.org", SiteAnswer.Play);
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Single(rig.Asker.Asked);
+    }
+}

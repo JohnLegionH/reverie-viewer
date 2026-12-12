@@ -93,6 +93,26 @@ public sealed class MediaHelperClient : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Plays a plain http address on a surface that is open, from the start (a surface that was playing another stops). False, and nothing sent,
+    /// for an unknown surface or an address that is not an absolute http one on one line: nothing else is ever handed to the helper's engine.
+    /// The caller has asked the person about the address's site first; this class does not ask.
+    /// </summary>
+    public bool PlayUrl(string key, Uri address, bool loop)
+    {
+        if (_link is null || !_surfaces.TryGetValue(key, out var surface)) return false;
+        string text = address.AbsoluteUri;
+        if (address.Scheme != Uri.UriSchemeHttp || text.AsSpan().IndexOfAny('\n', '\r') >= 0) return false;
+        _link.Send(HelperWire.Format(new HelperCommand("playurl", surface.Id, Map: text, Loop: loop)));
+        return true;
+    }
+
+    /// <summary>
+    /// A block of a surface's sound: its key, and 16-bit signed mono samples at <see cref="HelperWire.SoundRate"/>, as the helper decoded them.
+    /// Raised from <see cref="Poll"/>. These lines are not logged and not passed to <see cref="Said"/>: there are dozens a second.
+    /// </summary>
+    public event Action<string, ReadOnlyMemory<byte>>? Sound;
+
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
 
     public bool Running => _link is not null;
@@ -175,6 +195,11 @@ public sealed class MediaHelperClient : IDisposable
         if (_link is not { } link) return;
         while (link.TryReceive(out var line))
         {
+            if (line.StartsWith("sound ", StringComparison.Ordinal))
+            {
+                RaiseSound(line);
+                continue;
+            }
             _log?.Info("media.helper.said", CoreLog.F("line", line));
             Said?.Invoke(line);
         }
@@ -185,6 +210,19 @@ public sealed class MediaHelperClient : IDisposable
         _link = null;
         foreach (var surface in _surfaces.Values) surface.Frame.Dispose();
         _surfaces.Clear();
+    }
+
+    private void RaiseSound(string line)
+    {
+        if (Sound is not { } handler || HelperWire.ParseReply(line) is not { Kind: "sound" } reply) return;
+        // a block for a surface that is closed by now is dropped
+        foreach (var (key, surface) in _surfaces)
+        {
+            if (surface.Id != reply.Id) continue;
+            try { handler(key, Convert.FromBase64String(reply.Detail)); }
+            catch (FormatException) { }   // a damaged block: dropped
+            return;
+        }
     }
 
     public void Dispose()

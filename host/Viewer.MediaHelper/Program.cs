@@ -91,6 +91,28 @@ while (!quit && Console.ReadLine() is { } line)
                     }
                 }
                 break;
+            case "playurl":
+                if (!surfaces.TryGetValue(command.Id, out var shown)) Console.WriteLine($"error {command.Id} no such surface");
+                else if (engine is null) Console.WriteLine($"error {command.Id} no video pack is loaded");
+                else
+                {
+                    shown.Playing?.Dispose();
+                    shown.Playing = null;
+                    int id = command.Id;
+                    try
+                    {
+                        shown.Playing = engine.PlayUrl(shown.Frame, command.Map, command.Loop,
+                            block => Console.WriteLine($"sound {id} {Convert.ToBase64String(block)}"),
+                            (frames, samples, rms) => Console.WriteLine($"ended {id} frames={frames} samples={samples} rms={rms}"),
+                            reason => Console.WriteLine($"error {id} {reason}"));
+                        Console.WriteLine($"playing {id}");
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        Console.WriteLine($"error {id} {e.Message}");
+                    }
+                }
+                break;
             case "open":
                 try
                 {

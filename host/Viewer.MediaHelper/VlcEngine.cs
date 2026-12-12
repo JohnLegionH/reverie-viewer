@@ -88,12 +88,26 @@ internal sealed class VlcEngine : IDisposable
         private double _sumOfSquares;
         private readonly object _gate = new();
 
-        internal Session(VlcEngine engine, SharedFrame surface, string path, Action<long, long, int> ended, Action<string> failed)
+        private readonly Action<byte[]>? _sound;
+        private readonly System.Diagnostics.Stopwatch _clock = new();
+
+        /// <param name="location">A file's full path, or (with <paramref name="isUrl"/>) a plain http address.</param>
+        /// <param name="sound">Where the decoded sound goes (16-bit mono), paced to real time; null measures it only.</param>
+        internal Session(VlcEngine engine, SharedFrame surface, string location, bool isUrl, bool loop, Action<byte[]>? sound,
+            Action<long, long, int> ended, Action<string> failed)
         {
-            (_engine, _surface) = (engine, surface);
+            (_engine, _surface, _sound) = (engine, surface, sound);
             var api = engine._api;
-            _media = api.MediaNewPath(engine._instance, path);
-            if (_media == IntPtr.Zero) throw new InvalidOperationException("libvlc cannot open that file");
+            _media = isUrl ? api.MediaNewLocation(engine._instance, location) : api.MediaNewPath(engine._instance, location);
+            if (_media == IntPtr.Zero) throw new InvalidOperationException(isUrl ? "libvlc cannot open that address" : "libvlc cannot open that file");
+            if (isUrl)
+            {
+                // no cookies to other hosts, no reading of the address as a playlist that leads elsewhere, a short buffer
+                api.MediaAddOption(_media, ":no-http-forward-cookies");
+                api.MediaAddOption(_media, ":network-caching=500");
+                api.MediaAddOption(_media, ":no-playlist-autostart");
+            }
+            if (loop) api.MediaAddOption(_media, ":input-repeat=65535");
             _player = api.PlayerNew(_media);
             if (_player == IntPtr.Zero) { api.MediaRelease(_media); throw new InvalidOperationException("libvlc made no player"); }
             _pixels = new byte[surface.Width * surface.Height * 4];
@@ -129,7 +143,16 @@ internal sealed class VlcEngine : IDisposable
             Marshal.Copy(samples, block, 0, count);
             double sum = 0;
             foreach (short v in block) sum += (double)v * v;
-            lock (_gate) { _sumOfSquares += sum; _samples += count; }
+            long before;
+            lock (_gate) { before = _samples; _sumOfSquares += sum; _samples += count; }
+            if (_sound is null) return;
+            var bytes = new byte[count * 2];
+            Buffer.BlockCopy(block, 0, bytes, 0, bytes.Length);
+            _sound(bytes);
+            // the engine hands over sound as fast as it decodes it, the viewer plays it as it comes: keep to real time (the picture follows the sound)
+            if (!_clock.IsRunning) _clock.Start();
+            double ahead = before * 1000.0 / HelperWire.SoundRate - _clock.Elapsed.TotalMilliseconds - 60;
+            if (ahead > 1) _stop.Wait((int)ahead);
         }
 
         private void Watch(Action<long, long, int> ended, Action<string> failed)
@@ -167,7 +190,15 @@ internal sealed class VlcEngine : IDisposable
     public Session Play(SharedFrame surface, string path, Action<long, long, int> ended, Action<string> failed)
     {
         if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) throw new InvalidOperationException("no such file");
-        return new Session(this, surface, path, ended, failed);
+        return new Session(this, surface, path, false, false, null, ended, failed);
+    }
+
+    /// <summary>Plays a plain http address on a surface and sends its sound to <paramref name="sound"/>. Anything but http is refused here too.</summary>
+    public Session PlayUrl(SharedFrame surface, string address, bool loop, Action<byte[]> sound, Action<long, long, int> ended, Action<string> failed)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp || uri.Host.Length == 0)
+            throw new InvalidOperationException("only a plain http address can be played");
+        return new Session(this, surface, uri.AbsoluteUri, true, loop, sound, ended, failed);
     }
 
     public void Dispose()
@@ -182,6 +213,7 @@ internal sealed class VlcEngine : IDisposable
         private delegate IntPtr NewFn(int argc, IntPtr[] argv);
         private delegate void ReleaseFn(IntPtr p);
         private delegate IntPtr MediaNewPathFn(IntPtr instance, IntPtr path);
+        private delegate void MediaAddOptionFn(IntPtr media, IntPtr option);
         private delegate IntPtr PlayerNewFn(IntPtr media);
         private delegate int PlayFn(IntPtr player);
         private delegate void StopFn(IntPtr player);
@@ -193,7 +225,8 @@ internal sealed class VlcEngine : IDisposable
 
         private readonly NewFn _new;
         private readonly ReleaseFn _release, _mediaRelease, _playerRelease;
-        private readonly MediaNewPathFn _mediaNewPath;
+        private readonly MediaNewPathFn _mediaNewPath, _mediaNewLocation;
+        private readonly MediaAddOptionFn _mediaAddOption;
         private readonly PlayerNewFn _playerNew;
         private readonly PlayFn _play;
         private readonly StopFn _stop;
@@ -211,6 +244,8 @@ internal sealed class VlcEngine : IDisposable
             _mediaRelease = Get<ReleaseFn>("libvlc_media_release");
             _playerRelease = Get<ReleaseFn>("libvlc_media_player_release");
             _mediaNewPath = Get<MediaNewPathFn>("libvlc_media_new_path");
+            _mediaNewLocation = Get<MediaNewPathFn>("libvlc_media_new_location");
+            _mediaAddOption = Get<MediaAddOptionFn>("libvlc_media_add_option");
             _playerNew = Get<PlayerNewFn>("libvlc_media_player_new_from_media");
             _play = Get<PlayFn>("libvlc_media_player_play");
             _stop = Get<StopFn>("libvlc_media_player_stop");
@@ -229,6 +264,20 @@ internal sealed class VlcEngine : IDisposable
         public int PlayerPlay(IntPtr player) => _play(player);
         public void PlayerStop(IntPtr player) => _stop(player);
         public int PlayerState(IntPtr player) => _state(player);
+
+        public IntPtr MediaNewLocation(IntPtr instance, string address)
+        {
+            IntPtr text = Marshal.StringToCoTaskMemUTF8(address);
+            try { return _mediaNewLocation(instance, text); }
+            finally { Marshal.FreeCoTaskMem(text); }
+        }
+
+        public void MediaAddOption(IntPtr media, string option)
+        {
+            IntPtr text = Marshal.StringToCoTaskMemUTF8(option);
+            try { _mediaAddOption(media, text); }
+            finally { Marshal.FreeCoTaskMem(text); }
+        }
 
         public IntPtr MediaNewPath(IntPtr instance, string path)
         {

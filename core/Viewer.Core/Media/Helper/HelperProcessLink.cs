@@ -28,7 +28,11 @@ public sealed class HelperProcessLink : IHelperLink
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         var process = Process.Start(info) ?? throw new InvalidOperationException("the media helper did not start");
         var link = new HelperProcessLink(process, OperatingSystem.IsWindows() ? KillOnCloseJob(process) : IntPtr.Zero);
-        process.OutputDataReceived += (_, e) => { if (e.Data is { } line && link._lines.Count < 256) link._lines.Enqueue(line); };
+        // a viewer that stops reading loses the helper's newest lines; the sound goes first, so that an answer still gets through
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is { } line && link._lines.Count < (line.StartsWith("sound ", StringComparison.Ordinal) ? 128 : 1024)) link._lines.Enqueue(line);
+        };
         process.BeginOutputReadLine();
         return link;
     }
