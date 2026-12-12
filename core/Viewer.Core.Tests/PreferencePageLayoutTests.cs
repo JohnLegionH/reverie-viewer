@@ -152,6 +152,14 @@ public class PreferencePageLayoutTests
         string frame = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "FloaterFrame.cs"));
         string pages = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "PreferencePages.cs"));
         Assert.Contains("ScrollsInsteadOfSizing", pages);
-        Assert.Matches(@"HasMeta\(ScrollsInsteadOfSizing\)[\s\S]*?Visible = false[\s\S]*?finally[\s\S]*?Visible = true", frame);
+        int start = frame.IndexOf("public Vector2 NeededSize()", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        int end = frame.IndexOf("ScrollsInsteadOfSizing =", start, StringComparison.Ordinal);
+        Assert.True(end > start);
+        string needed = frame[start..end];   // only NeededSize's own text: the steps must come in this order inside it
+        int[] at = ["HasMeta(ScrollsInsteadOfSizing)", "Visible = false", "GetCombinedMinimumSize()", "ScrolledAway(_pad)", "finally", "Visible = true"]
+            .Select(step => needed.IndexOf(step, StringComparison.Ordinal)).ToArray();
+        Assert.DoesNotContain(-1, at);
+        Assert.Equal(at.Order().ToArray(), at);
     }
 }

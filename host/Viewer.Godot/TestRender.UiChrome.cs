@@ -139,9 +139,11 @@ public partial class TestRender
         // the Preferences window keeps the size it had before the Confirmations section was added to General: the window opens at the size its
         // General page needed without that section (the section scrolls inside it), so its rectangle equals what the page without the section gives,
         // and it never covers the dock where the page without the section did not
-        if (shell.FindChild("floater_" + PreferencesFeature.FloaterId, true, false) is FloaterFrame prefsFrame
-            && prefsFrame.FindChild("section_confirm", true, false) is Control confirmSection
-            && shell.Shell.Floaters.RectOf(PreferencesFeature.FloaterId) is { } actualRect && shell.Shell.Floaters.SpecOf(PreferencesFeature.FloaterId) is { } prefsSpec)
+        if (shell.FindChild("floater_" + PreferencesFeature.FloaterId, true, false) is not FloaterFrame prefsFrame
+            || prefsFrame.FindChild("section_confirm", true, false) is not Control confirmSection
+            || shell.Shell.Floaters.RectOf(PreferencesFeature.FloaterId) is not { } actualRect || shell.Shell.Floaters.SpecOf(PreferencesFeature.FloaterId) is not { } prefsSpec)
+            fails.Add("the Preferences window, its Confirmations section, its place or its spec was not found: the window size check could not run");
+        else
         {
             var withSection = prefsFrame.NeededSize();
             confirmSection.Visible = false;
