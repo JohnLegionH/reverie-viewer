@@ -86,6 +86,8 @@ What each library's own files state (read from the archives; `video-libraries.ts
   notice of the Technische Universitaet Berlin), zlib (the zlib licence).
 
 - **The notice texts.** (Done: the texts are in place, as "The notices" says above. The words "holds none yet" below described the folder before they were added; the rule still holds.) `tools/media-pack/notices/` holds none yet, so the build refuses to make a pack: the licence and copyright text of
+  each library in `video-libraries.tsv` has to come from that library's own source (the addresses and hashes are in the list), not from
+  another version of it or from memory. A library with no text there stops the build; nothing is shipped without it.
 
 ## What is not here yet
 

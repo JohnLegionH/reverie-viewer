@@ -41,8 +41,9 @@ internal sealed class VlcEngine : IDisposable
         string dll = Path.Combine(packFolder, OperatingSystem.IsWindows() ? "libvlc.dll" : "libvlc.so");
         string plugins = Path.Combine(packFolder, "plugins");
         if (!File.Exists(dll)) throw new InvalidOperationException("no libvlc in the pack folder");
+        if (OperatingSystem.IsWindows() && !File.Exists(Path.Combine(packFolder, "libvlccore.dll"))) throw new InvalidOperationException("no libvlccore in the pack folder");
         if (!Directory.Exists(plugins)) throw new InvalidOperationException("no plugins folder in the pack folder");
-        // libvlc finds its plugins here and nowhere else: not in an installed VLC, not through the search path
+        // libvlc looks in this folder (and in the plugins folder beside libvlccore.dll, which is the pack's own when libvlccore.dll is in the pack)
         Environment.SetEnvironmentVariable("VLC_PLUGIN_PATH", plugins);
         IntPtr library;
         try { library = NativeLibrary.Load(dll); }
@@ -57,6 +58,11 @@ internal sealed class VlcEngine : IDisposable
             finally { foreach (var option in options) Marshal.FreeCoTaskMem(option); }
             if (instance == IntPtr.Zero) throw new InvalidOperationException("libvlc did not start");
             return new VlcEngine(library, instance, api);
+        }
+        catch (Exception e) when (e is EntryPointNotFoundException or ArgumentException or MarshalDirectiveException or DllNotFoundException or BadImageFormatException)
+        {
+            NativeLibrary.Free(library);
+            throw new InvalidOperationException("that libvlc does not have the functions the helper needs (" + e.GetType().Name + ")");
         }
         catch
         {

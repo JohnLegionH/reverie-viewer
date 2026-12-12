@@ -55,6 +55,12 @@ while (!quit && Console.ReadLine() is { } line)
                 try
                 {
                     var loaded = VlcEngine.Load(command.Map);
+                    // what plays belongs to the engine being replaced
+                    foreach (var playing in surfaces.Values)
+                    {
+                        playing.Playing?.Dispose();
+                        playing.Playing = null;
+                    }
                     engine?.Dispose();
                     engine = loaded;
                     Console.WriteLine("pack loaded");

@@ -33,14 +33,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not [System.IO.Path]::IsPathRooted($Out)) { Write-Error 'Give -Out as an absolute path.'; exit 64 }
-if (Test-Path -LiteralPath $Out) { Write-Error "Refusing to overwrite $Out"; exit 2 }
-if (-not (Test-Path -LiteralPath (Split-Path -Parent $Out) -PathType Container)) { Write-Error 'The folder of -Out does not exist.'; exit 2 }
+if (-not [System.IO.Path]::IsPathRooted($Out)) { [Console]::Error.WriteLine('Give -Out as an absolute path.'); exit 64 }
+if (Test-Path -LiteralPath $Out) { [Console]::Error.WriteLine("Refusing to overwrite $Out"); exit 2 }
+if (-not (Test-Path -LiteralPath (Split-Path -Parent $Out) -PathType Container)) { [Console]::Error.WriteLine('The folder of -Out does not exist.'); exit 2 }
 
 $system = [Environment]::GetFolderPath('System')
 foreach ($encoder in 'mfh264enc.dll', 'mfaacenc.dll') {
     if (-not (Test-Path -LiteralPath (Join-Path $system $encoder))) {
-        Write-Error "This Windows has no $encoder (the Media Foundation H.264 or AAC encoder); the clip cannot be made here."
+        [Console]::Error.WriteLine("This Windows has no $encoder (the Media Foundation H.264 or AAC encoder); the clip cannot be made here.")
         exit 3
     }
 }
@@ -262,7 +262,7 @@ try {
 }
 catch {
     if (Test-Path -LiteralPath $Out) { Write-Warning "A partial file was left at $Out; move it aside before trying again." }
-    Write-Error $_.Exception.Message
+    [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }
 $file = Get-Item -LiteralPath $Out

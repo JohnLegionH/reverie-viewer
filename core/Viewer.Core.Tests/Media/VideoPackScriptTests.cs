@@ -851,8 +851,16 @@ public sealed class VideoPackScriptTests
         }
         Assert.Contains("\tLICENSES/third-party/example.txt;LICENSES/third-party/example-more.txt\t", File.ReadAllText(Path.Combine(r.Out, "library-licences.tsv")));
         Assert.Equal(0, r.Verify(r.Out).ExitCode);
-        File.Delete(Path.Combine(r.Out, "LICENSES", "third-party", "example-more.txt"));   // a pack that lost one of the two texts
-        var check = r.Verify(r.Out);
+        // a copy of the pack that lacks one of the two texts
+        string lacking = Path.Combine(r.Root, "pack-lacking");
+        foreach (string file in Directory.GetFiles(r.Out, "*", SearchOption.AllDirectories))
+        {
+            if (file.EndsWith("example-more.txt", StringComparison.Ordinal)) continue;
+            string target = Path.Combine(lacking, Path.GetRelativePath(r.Out, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        var check = r.Verify(lacking);
         Assert.Equal(2, check.ExitCode);
         Assert.Contains("example-more.txt", check.Output);
     }
@@ -927,7 +935,7 @@ public sealed class VideoPackScriptTests
     }
 
     [Fact]
-    public void The_licences_the_list_gives_are_the_ones_the_libraries_own_files_state_and_the_four_that_are_not_lgpl_21_or_later_bsd_or_mit_are_named()
+    public void The_licence_column_is_pinned_the_four_that_are_not_lgpl_21_or_later_or_bsd_are_named_and_each_text_is_of_the_kind_the_column_says()
     {
         var rows = RealLibraryRows();
         var licences = rows.ToDictionary(f => f[0], f => f[2]);

@@ -136,6 +136,23 @@ public sealed class VideoDecodingTests : IDisposable
         Assert.NotNull(Reply(r => r.Kind == "ended"));
     }
 
+    [VideoPackFact]
+    public void NamingThePackAgainWhileAFileIsPlayingStopsThatFileAndTheHelperPlaysTheNextOne()
+    {
+        Surface();
+        Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
+        Assert.NotNull(Reply(r => r.Kind == "pack"));
+        Assert.True(_client.Play("clip", ClipFile));
+        Assert.NotNull(Reply(r => r.Kind == "playing"));
+        Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));   // the engine is replaced under a playing file
+        Assert.NotNull(Reply(r => r.Kind == "pack" && _said.Count(l => l == "pack loaded") == 2));
+        Assert.True(_client.Running);
+        Assert.True(_client.Play("clip", ClipFile));
+        var ended = Reply(r => r.Kind == "ended");
+        Assert.NotNull(ended);
+        Assert.Equal(50, ended.Frames);
+    }
+
     [Fact]
     public void PlayingBeforeAPackIsLoadedIsAnErrorThatNamesThePack()
     {
