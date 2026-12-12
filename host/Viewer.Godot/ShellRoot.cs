@@ -112,9 +112,11 @@ public partial class ShellRoot : Control
         DockModel.Changed += () => { if (IsInsideTree()) ApplyLayout(); };
         AddChild(Dock);
 
+        _menuRefresh = new MenuRefreshGate(() => TopBar.MenuOpen, DrawMenus);
         TopBar = new TopBar(_strings, TopMenus());
         TopBar.ShowPlace(false);
         TopBar.Rearranged += () => { if (IsInsideTree()) ApplyLayout(); };
+        TopBar.MenusClosed += () => Callable.From(_menuRefresh.MenuClosed).CallDeferred();   // not inside the closing menu's own signal
         AddChild(TopBar);
         // feature code adds its menus and entries when it is ready, after the frame is drawn: draw them again then
         shell.Menus.Changed += RebuildMenus;
@@ -157,12 +159,12 @@ public partial class ShellRoot : Control
             // as the official viewer goes back to its login screen (llstartup.cpp, reset_login): the in-world menus and every window go
             CloseEngineWindows();
             _menuHold = _worldExit.Leave(Shell.Floaters);
-            RebuildMenus();
+            _menuRefresh.Force();
         }
         if (inWorld && _menuHold is not null)
         {
             _menuHold = null;
-            RebuildMenus();
+            _menuRefresh.Force();
         }
         _inWorld = inWorld;
         Chat.Visible = inWorld;
@@ -625,6 +627,7 @@ public partial class ShellRoot : Control
     }
 
     private MenuHold? _menuHold;
+    private readonly MenuRefreshGate _menuRefresh;
     private readonly WorldExit _worldExit = new();
 
     private IReadOnlyList<TopMenuView> MenuViews()
@@ -636,8 +639,11 @@ public partial class ShellRoot : Control
     /// <summary>The menu bar and its shortcuts keep their present entries, whatever is added, until the world's rows show.</summary>
     public void HoldMenus() => _menuHold ??= _worldExit.LoginMenus(MenuViews());
 
-    /// <summary>Draws the menu bar again from its model (after feature code added a menu or an entry).</summary>
-    public void RebuildMenus() => TopBar.SetMenus(TopMenus(), _strings.Get("shell.menubar"));
+    /// <summary>Draws the menu bar again from its model (after feature code added a menu or an entry). While a menu is open the redraw waits
+    /// until it has closed: a redraw replaces the bar and frees the open dropdown (a periodic add-on update did that to the app menu).</summary>
+    public void RebuildMenus() => _menuRefresh.Request();
+
+    private void DrawMenus() => TopBar.SetMenus(TopMenus(), _strings.Get("shell.menubar"));
 
     /// <summary>The top bar's menus from the model: the app menu, then the official menus; entries are read each time a menu opens.</summary>
     private IReadOnlyList<RvMenu> TopMenus()
@@ -788,6 +794,7 @@ public partial class ShellRoot : Control
         float bottom = regions.ChatBar.H > 0 ? regions.ChatBar.Y - grown : size.Y;
         Dock.Position = new Vector2(MathF.Round((size.X - dock.X) / 2), bottom - ReverieTheme.DockEdge - dock.Y);
         Dock.Size = dock;
+        Shell.Floaters.SetDockTop(_inWorld ? Dock.Position.Y : null);
         if (CommandList is { IsOpen: true })
             PlaceCommandList();
     }

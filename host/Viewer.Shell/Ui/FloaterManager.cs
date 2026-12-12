@@ -9,8 +9,15 @@ public enum ResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 
 /// <summary>A floating panel the shell can open and close: its id, the string-table key of its title, and its sizes.
 /// <see cref="OpensTopLeft"/>: with no remembered place it opens in the main view's top-left corner, as an official floater whose XML
-/// names no place does (LLFloater::initFloaterXML, indra/llui/llfloater.cpp, puts left and top at 0), not in the cascade.</summary>
-public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false);
+/// names no place does (LLFloater::initFloaterXML, indra/llui/llfloater.cpp, puts left and top at 0), not in the cascade.
+/// <see cref="FromBottomRight"/>: with no remembered place its right and bottom edges stand that far in from the main view's, as an
+/// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp);
+/// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).</summary>
+public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null);
+
+/// <summary>How far a window's right and bottom edges stand from the main view's, as an official floater XML's negative right and
+/// bottom values give them.</summary>
+public sealed record CornerGap(float Right, float Bottom);
 
 /// <summary>One open floater: where it is, its place in the stacking order (higher is nearer), and whether it has the focus.</summary>
 public sealed record FloaterState(string Id, UiRect Rect, int Z, bool Focused);
@@ -101,6 +108,7 @@ public sealed class MemoryFloaterPlaces : IFloaterPlaces
 /// How panels open and close: a registry of floaters, which are open, their stacking order and focus, where each sits,
 /// and keeping every one inside the main view. Behaviour: opening raises and focuses; a floater opens where it was last
 /// put, else at the main view's top-left corner for a window the official viewer places there (<see cref="FloaterSpec.OpensTopLeft"/>),
+/// or at the official distances from its bottom-right corner (<see cref="FloaterSpec.FromBottomRight"/>),
 /// else cascaded from the top-left of the main view so each title bar shows; it never leaves the main view or goes
 /// below its minimum size (a main view smaller than the minimum wins); closing hands the focus to the next one down.
 /// Used from the engine's main thread only.
@@ -173,6 +181,15 @@ public sealed class FloaterManager
         Changed?.Invoke();
     }
 
+    private float? _dockTop;
+
+    /// <summary>The top of the dock while it shows over the main view (null: no dock). A first place measured from the bottom
+    /// (<see cref="FloaterSpec.FromBottomRight"/>) is measured from there, as the official viewer measures it from the area above its
+    /// bottom toolbar (LLFloaterView::getSnapRect, indra/llui/llfloater.cpp; floater_snap_region in panel_toolbar_view.xml). Open
+    /// windows, kept places and drags still use the whole main view, as the official fit on screen uses its whole floater view
+    /// (LLFloaterView::adjustToFitScreen).</summary>
+    public void SetDockTop(float? y) => _dockTop = y;
+
     public bool Open(string id)
     {
         if (!_specs.TryGetValue(id, out var spec))
@@ -189,7 +206,11 @@ public sealed class FloaterManager
             remembered = null;
         var size = FirstOpenSize(spec);
         float offset = spec.OpensTopLeft ? 0 : FirstOffset + CascadeStep * _open.Count;
-        var wanted = remembered ?? new UiRect(_bounds.X + offset, _bounds.Y + offset, size.W, size.H);
+        float floor = Math.Clamp(_dockTop ?? _bounds.Bottom, _bounds.Y, _bounds.Bottom);
+        var first = spec.FromBottomRight is { } gap
+            ? new UiRect(_bounds.Right - gap.Right - size.W, floor - gap.Bottom - size.H, size.W, size.H)
+            : new UiRect(_bounds.X + offset, _bounds.Y + offset, size.W, size.H);
+        var wanted = remembered ?? first;
         var rect = Clamp(spec, wanted);
         if (remembered is null)
             _firstOpening.Add(id);
@@ -404,7 +425,9 @@ public sealed class FloaterManager
         // clamp below moves the window left to keep it inside); taller content stops at the share and scrolls
         float w = Math.Max(r.W, width > MathF.Round(_bounds.W * FirstOpenShare) ? width : Math.Min(width, MathF.Round(_bounds.W * FirstOpenShare)));
         float h = Math.Max(r.H, Math.Min(height, MathF.Round(_bounds.H * FirstOpenShare)));
-        var fitted = Clamp(_specs[id], r with { W = w, H = h });
+        // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
+        var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
+        var fitted = Clamp(_specs[id], grown);
         if (fitted == r)
             return false;
         Replace(at, fitted);

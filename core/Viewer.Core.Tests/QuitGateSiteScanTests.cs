@@ -178,6 +178,7 @@ public class QuitGateSiteScanTests
         ("NotificationPanels.cs", "def?.CallDeferred(Control.MethodName.GrabFocus)", 1, "a notification panel's UI handler"),
         ("PreferencesPanels.cs", "CallDeferred(MethodName.UpdateNavigation)", 1, "a UI handler"),
         ("PreferencesPanels.cs", "?.CallDeferred(Control.MethodName.GrabFocus)", 1, "a UI handler"),
+        ("ShellRoot.cs", "Callable.From(_menuRefresh.MenuClosed).CallDeferred()", 1, "the menu bar's close event, on the main thread"),
         ("Reverie/TopBar.cs", "Callable.From(Relayout).CallDeferred()", 3, "the location field's event, a menu rebuild and the node's own notification, all on the main thread"),
         ("Reverie/TopBar.cs", "Callable.From(() => Rearranged?.Invoke()).CallDeferred()", 1, "the layout pass, on the main thread"),
     ];

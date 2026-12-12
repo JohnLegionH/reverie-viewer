@@ -48,6 +48,14 @@ public partial class Main
         content_menu = _editPanel?.ContentTab.MenuReport(),
     };
 
+    /// <summary>Asks for the menu bar to be drawn again twice, as a feature that removes a menu entry and adds it again does (the menus command's
+    /// refresh action; development builds). While a menu is open the bar must be left as it is.</summary>
+    public void MenuRefreshCall()
+    {
+        _shell?.RebuildMenus();
+        _shell?.RebuildMenus();
+    }
+
     /// <summary>{page}: opens Preferences on <paramref name="page"/> and answers, for each control of the page, its top and bottom against the
     /// page's visible height, and whether it can be seen without scrolling. Null when Preferences is not there.</summary>
     public object? PrefsLayoutCall(string page)

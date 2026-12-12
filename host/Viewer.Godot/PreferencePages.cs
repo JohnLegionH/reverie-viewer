@@ -280,6 +280,21 @@ public sealed partial class PrefPageView : ScrollContainer
         {
             case PrefKind.Real when def.Key == UiSoundSettings.Volume.Key || def.Key == AudioLevels.Master.Key || def.Key == AudioLevels.Sounds.Key || def.Key == AudioLevels.Ambient.Key || def.Key == AudioLevels.Music.Key:
                 return Slider("pref_" + def.Key, label, () => (double)_model().Value(def)!, v => Edit(def, v), def.Key);
+            case PrefKind.Real when def.SliderStep > 0:
+            {
+                // an official slider with no number beside it; its horizontal slider does not answer the wheel. A value outside the
+                // row's range (set in another window) shows at the end and stays as stored until the slider is moved.
+                var slider = new HSlider { Name = "pref_" + def.Key, MinValue = def.Min, MaxValue = def.Max, Step = def.SliderStep, Scrollable = false,
+                    CustomMinimumSize = new Vector2(140, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+                slider.AccessibilityName = label;
+                slider.ValueChanged += v => Edit(def, Math.Round(v, 3));
+                _sync[def.Key] = () =>
+                {
+                    slider.SetValueNoSignal(Convert.ToDouble(_model().Value(def), CultureInfo.InvariantCulture));
+                    slider.Editable = _model().Enabled(def);
+                };
+                return slider;
+            }
             case PrefKind.Whole when def.Key == Settings.MaxTextureResolution.Key:
                 return Options(def, label, TextureSizes.Select(s => s.ToString(CultureInfo.InvariantCulture)).ToList(),
                     () => Array.IndexOf(TextureSizes, (int)_model().Value(def)!), i => TextureSizes[i]);
