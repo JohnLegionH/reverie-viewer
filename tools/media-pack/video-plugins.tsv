@@ -81,7 +81,7 @@ demux/libsid_plugin.dll	exclude	-	embeds libsidplay2, which is GPL
 access/libvcd_plugin.dll	exclude	-	disc access, not needed
 access/libcdda_plugin.dll	exclude	-	disc access, not needed
 access/liblibbluray_plugin.dll	exclude	-	disc access, not needed
-misc/libgnutls_plugin.dll	exclude	-	TLS for https: GnuTLS and its parts need a licence reading before they are offered; not in the first set
+misc/libgnutls_plugin.dll	exclude	-	TLS for https. The plugin statically holds GnuTLS, nettle, GMP and libtasn1 (their names are in its bytes); their licence texts have not been read, so it is not offered
 access/libhttps_plugin.dll	exclude	-	needs the TLS plugin; not in the first set
 access/libsmb_plugin.dll	exclude	-	network file shares, not needed
 access/libftp_plugin.dll	exclude	-	not needed

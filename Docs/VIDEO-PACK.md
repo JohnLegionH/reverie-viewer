@@ -22,6 +22,13 @@ carries **only** plugins that are on a reviewed list and that state the LGPL the
   libraries that were identified in each plugin, with their published licences; it may not be complete. The FFmpeg recipe in the
   VLC 3.0.24 source release (`contrib/src/ffmpeg/rules.mak`) does not pass `--enable-gpl`; the shipped binary carries no configuration
   string, so that rests on the recipe.
+- `tools/media-pack/video-libraries.tsv` names each library inside the included plugins (name, version, licence, source address and
+  the SHA-512 of its source file, taken from VLC 3.0.24's own contrib recipes and `SHA512SUMS`), and the notice file each one must ship
+  with. The notice is the library's own licence and copyright text, kept exactly as its source has it, in `tools/media-pack/notices/`.
+  An included plugin whose list note says it "embeds" something must be named by a library row. The build stops, before writing
+  anything, when a library has no notice file or an empty one; the pack carries each notice byte for byte under
+  `LICENSES/third-party/` with a `library-licences.tsv`, and `-Verify` compares them again. `-CheckList` reads only the two lists.
+  Whether the Windows release was built from exactly the contrib versions the source's recipes name is not confirmed.
 - The build also compares `libvlc.dll`'s file version, when the file carries one, with the version the list pins, and checks that
   `libvlccore.dll` states the LGPL. (`libvlc.dll` itself carries no licence sentence to check.)
 
@@ -43,6 +50,10 @@ still state the LGPL.
 
 ## What is not here yet
 
-The helper program does not load libvlc yet; the pack is not offered in a manifest, and H.264 decoding (the avcodec plugin is in the
-pack) has not been shown on a real file. TLS for https streams is left out until the GnuTLS parts have been read for their licences.
-The notices of the BSD and MIT libraries inside the plugins still have to be added to the pack.
+- **The notice texts.** `tools/media-pack/notices/` holds none yet, so the build refuses to make a pack: the licence and copyright text of
+  each library in `video-libraries.tsv` has to come from that library's own source (the addresses and hashes are in the list), not from
+  another version of it or from memory. A library with no text there stops the build; nothing is shipped without it.
+- **Decoding in the helper.** The helper does not load libvlc yet, and H.264 with AAC decoding (the avcodec plugin is in the pack) has not been
+  shown on a real file. The pack is not offered in a manifest: its final zip does not exist until the notices do.
+- **https.** The TLS plugin and the https access plugin are left out. The TLS plugin holds GnuTLS, nettle, GMP and libtasn1 inside itself
+  (their names are in its bytes); their licence texts have not been read, and nettle and GMP are not known to be plain LGPL 2.1.

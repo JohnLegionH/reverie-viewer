@@ -13,10 +13,16 @@
 
   Verify (-Verify <pack folder>): every file of a pack must be one the list allows and every plugin must still state the LGPL.
 
+  Libraries inside plugins: tools\media-pack\video-libraries.tsv names each library that sits inside an included plugin, with the notice text it has to
+  ship with (a file in tools\media-pack\notices\, its own licence and copyright text kept exactly as its source has it). Every included plugin whose
+  list note says it "embeds" something must be named by a library row. The build stops, before writing anything, when a library has no notice file or an
+  empty one; the pack then carries each notice byte for byte under LICENSES/third-party/ with a library-licences.tsv, and -Verify compares them again.
+  -CheckList only reads the two lists and reports problems in them (no VLC folder needed).
+
   A library inside a plugin (FFmpeg, libvorbis and so on) has its own licence that the plugin's sentence does not cover; the list's
   note names each one, and an "exclude" row keeps out plugins known to hold a GPL library.
 
-  Exit codes: 0 done; 1 an unexpected error; 2 a licence or list problem; 3 an input file or folder is missing; 64 wrong use.
+  Exit codes: 0 done; 1 an unexpected error; 2 a licence, notice or list problem; 3 an input file or folder is missing; 64 wrong use.
   Build mode writes nothing until every check on the VLC folder has passed. A plugin in the VLC folder that the list has no include row
   for is simply not copied; -Verify is the check that refuses such a file inside a pack.
   With -Zip the pack is also written as a zip (forward slash entry names) and its size and SHA-256 are printed for the pack manifest.
@@ -30,13 +36,16 @@ param(
     [string]$Output,
     [string]$Zip,
     [string]$Verify,
-    [string]$List = (Join-Path $PSScriptRoot 'media-pack\video-plugins.tsv')
+    [string]$List = (Join-Path $PSScriptRoot 'media-pack\video-plugins.tsv'),
+    [string]$Libraries = (Join-Path $PSScriptRoot 'media-pack\video-libraries.tsv'),
+    [string]$Notices = (Join-Path $PSScriptRoot 'media-pack\notices'),
+    [switch]$CheckList
 )
 
 $ErrorActionPreference = 'Stop'
 trap { [Console]::Error.WriteLine("build-video-pack: unexpected error: $_"); exit 1 }
 # One meaning for a relative path everywhere: the PowerShell location, as the file cmdlets use it (the .NET file calls use the process folder).
-foreach ($n in 'VlcFolder', 'SourceFolder', 'Output', 'Zip', 'Verify', 'List') {
+foreach ($n in 'VlcFolder', 'SourceFolder', 'Output', 'Zip', 'Verify', 'List', 'Libraries', 'Notices') {
     $v = Get-Variable -Name $n -ValueOnly
     if ($v) { Set-Variable -Name $n -Value $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($v) }
 }
@@ -98,6 +107,61 @@ function Read-PluginList([string]$Path) {
     return [pscustomobject]@{ Pins = $pins; Rows = $rows }
 }
 
+# The libraries inside the plugins: seven tab separated fields per row (see the list file's head). Problems stop the script with exit 2.
+function Read-LibraryList([string]$Path, $Plist) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { Stop-With 3 "the library list is not there: $Path" }
+    $rows = New-Object System.Collections.Generic.List[object]
+    $problems = New-Object System.Collections.Generic.List[string]
+    $names = @{}; $noticeFiles = @{}; $covered = @{}
+    $includePaths = @{}
+    foreach ($r in $Plist.Rows) { if ($r.Status -eq 'include') { $includePaths[$r.Path] = $r } }
+    foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
+        if ($line.Trim().Length -eq 0 -or $line.StartsWith('#')) { continue }
+        $f = $line.Split("`t")
+        if ($f.Count -ne 7) { $problems.Add("a library row needs seven tab separated fields: $line"); continue }
+        $name = $f[0]; $notice = $f[3]
+        if ($name.Trim().Length -eq 0 -or $f[1].Trim().Length -eq 0 -or $f[2].Trim().Length -eq 0) { $problems.Add("a library row needs a name, a version and a licence: $line"); continue }
+        if ($notice -cnotmatch '^[a-z0-9][a-z0-9._-]*\.txt$') { $problems.Add("not a plain notice file name (lower case letters, digits, dot, hyphen, underscore, ending in .txt): $notice ($name)"); continue }
+        if ($names.ContainsKey($name.ToLowerInvariant())) { $problems.Add("library listed twice: $name"); continue }
+        if ($noticeFiles.ContainsKey($notice)) { $problems.Add("notice file used by two libraries: $notice"); continue }
+        if ($f[5] -cnotmatch '^https?://[^\s]+$') { $problems.Add("the source address of $name is not an http or https address: $($f[5])"); continue }
+        if ($f[6] -cnotmatch '^[0-9a-f]{128}$') { $problems.Add("the source hash of $name is not 128 lower case hex digits (SHA-512)"); continue }
+        $plugins = @($f[4].Split(';') | Where-Object { $_.Length -gt 0 })
+        if ($plugins.Count -eq 0) { $problems.Add("library $name names no plugin"); continue }
+        $bad = $false
+        foreach ($pl in $plugins) {
+            if (-not $includePaths.ContainsKey($pl)) { $problems.Add("library $name names a plugin the list has no include row for: $pl"); $bad = $true } else { $covered[$pl] = $true }
+        }
+        if ($bad) { continue }
+        $names[$name.ToLowerInvariant()] = $true; $noticeFiles[$notice] = $true
+        $rows.Add([pscustomobject]@{ Name = $name; Version = $f[1]; Licence = $f[2]; Notice = $notice; Plugins = ($plugins -join ';'); Source = $f[5]; Hash = $f[6] })
+    }
+    foreach ($r in $includePaths.Values) {
+        if ($r.Note -match '\bembeds\b' -and -not $covered.ContainsKey($r.Path)) { $problems.Add("the list says $($r.Path) embeds libraries, but no library row names that plugin") }
+    }
+    if ($problems.Count -gt 0) {
+        foreach ($m in $problems) { [Console]::Error.WriteLine("build-video-pack: $m") }
+        exit 2
+    }
+    return $rows
+}
+
+function New-LibrariesText($Libs) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add("# library`tversion`tlicence`tnotice`tplugins`tsource`tsource sha512")
+    foreach ($l in ($Libs | Sort-Object { $_.Name } -CaseSensitive)) { $lines.Add("$($l.Name)`t$($l.Version)`t$($l.Licence)`tLICENSES/third-party/$($l.Notice)`t$($l.Plugins)`t$($l.Source)`t$($l.Hash)") }
+    return (($lines -join "`n") + "`n")
+}
+
+# The notice files of the libraries that are missing or blank in the repository's notices folder.
+function Get-NoticeProblems($Libs, [string]$NoticesDir) {
+    foreach ($l in $Libs) {
+        $file = Join-Path $NoticesDir $l.Notice
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { "no notice text for $($l.Name): $($l.Notice) is not in $NoticesDir" }
+        elseif ([System.IO.File]::ReadAllText($file).Trim().Length -eq 0) { "the notice text for $($l.Name) is empty: $($l.Notice)" }
+    }
+}
+
 function Get-RelativeFiles([string]$Folder) {
     $root = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\')
     $items = Get-ChildItem -LiteralPath $root -Recurse -Force -File
@@ -113,9 +177,10 @@ function New-LicencesText($Plist) {
 }
 
 # Checks a pack folder against the list; returns the problems found.
-function Test-Pack([string]$Folder, $Plist) {
+function Test-Pack([string]$Folder, $Plist, $Libs, [string]$NoticesDir) {
     $problems = New-Object System.Collections.Generic.List[string]
     $allowedTop = @('libvlc.dll', 'libvlccore.dll', 'NOTICE.txt', 'SOURCE.txt', 'plugin-licences.tsv', 'LICENSES/COPYING.LIB')
+    if (@($Libs).Count -gt 0) { $allowedTop += 'library-licences.tsv'; foreach ($l in $Libs) { $allowedTop += "LICENSES/third-party/$($l.Notice)" } }
     $byPath = @{}
     foreach ($r in $Plist.Rows) { $byPath[$r.Path.ToLowerInvariant()] = $r }
     $files = Get-RelativeFiles $Folder
@@ -139,15 +204,32 @@ function Test-Pack([string]$Folder, $Plist) {
     }
     if ($files -ccontains 'libvlccore.dll' -and (Get-StatedLicence (Join-Path $Folder 'libvlccore.dll')) -ne 'LGPL-2.1+') { $problems.Add('libvlccore.dll does not state the LGPL 2.1 or later') }
     if ($files -ccontains 'plugin-licences.tsv' -and [System.IO.File]::ReadAllText((Join-Path $Folder 'plugin-licences.tsv')) -cne (New-LicencesText $Plist)) { $problems.Add('plugin-licences.tsv is not the list the pack was made from') }
+    foreach ($l in $Libs) {
+        $rel = "LICENSES/third-party/$($l.Notice)"
+        $inPack = Join-Path $Folder $rel.Replace('/', '\')
+        $inRepo = Join-Path $NoticesDir $l.Notice
+        if ($files -cnotcontains $rel) { $problems.Add("missing from the pack: $rel ($($l.Name))"); continue }
+        if (-not (Test-Path -LiteralPath $inRepo -PathType Leaf)) { $problems.Add("no notice text for $($l.Name) to compare with: $($l.Notice)"); continue }
+        if ((Get-FileHash -LiteralPath $inPack -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $inRepo -Algorithm SHA256).Hash) { $problems.Add("$rel is not the notice text of $($l.Name) as the repository has it") }
+    }
+    if (@($Libs).Count -gt 0 -and $files -ccontains 'library-licences.tsv' -and [System.IO.File]::ReadAllText((Join-Path $Folder 'library-licences.tsv')) -cne (New-LibrariesText $Libs)) { $problems.Add('library-licences.tsv is not the list the pack was made from') }
     return $problems
 }
 
 if (-not (Test-Path -LiteralPath $List -PathType Leaf) -and $Verify) { Stop-With 3 "the plugin list is not there: $List" }
 
+if ($CheckList) {
+    $plist = Read-PluginList $List
+    $libs = @(Read-LibraryList $Libraries $plist)
+    Write-Output "lists ok: $($plist.Rows.Count) plugin rows, $($libs.Count) libraries"
+    exit 0
+}
+
 if ($Verify) {
     if (-not (Test-Path -LiteralPath $Verify -PathType Container)) { Stop-With 3 "no pack folder: $Verify" }
     $plist = Read-PluginList $List
-    $problems = Test-Pack $Verify $plist
+    $libs = @(Read-LibraryList $Libraries $plist)
+    $problems = Test-Pack $Verify $plist $libs $Notices
     if ($problems.Count -gt 0) {
         foreach ($m in $problems) { [Console]::Error.WriteLine("build-video-pack: $m") }
         exit 2
@@ -162,6 +244,7 @@ if ($Zip -and (Test-Path -LiteralPath $Zip)) { Stop-With 64 "the zip already exi
 if ($Zip -and -not (Test-Path -LiteralPath (Split-Path -Parent $Zip) -PathType Container)) { Stop-With 64 "the folder for the zip is not there: $(Split-Path -Parent $Zip)" }
 
 $plist = Read-PluginList $List
+$libs = @(Read-LibraryList $Libraries $plist)
 $vlcPlugins = Join-Path $VlcFolder 'plugins'
 foreach ($need in @((Join-Path $VlcFolder 'libvlc.dll'), (Join-Path $VlcFolder 'libvlccore.dll'), (Join-Path $SourceFolder 'COPYING.LIB'))) {
     if (-not (Test-Path -LiteralPath $need -PathType Leaf)) { Stop-With 3 "missing: $need" }
@@ -188,6 +271,11 @@ foreach ($row in $includes) {
     }
 }
 if ($bad -gt 0) { exit 2 }
+$noticeProblems = @(Get-NoticeProblems $libs $Notices)
+if ($noticeProblems.Count -gt 0) {
+    foreach ($m in $noticeProblems) { [Console]::Error.WriteLine("build-video-pack: $m") }
+    exit 2
+}
 
 # Everything checked; now write.
 New-Item -ItemType Directory -Force -Path $Output | Out-Null
@@ -200,6 +288,12 @@ foreach ($row in $includes) {
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $Output 'LICENSES') | Out-Null
 Copy-Item -LiteralPath (Join-Path $SourceFolder 'COPYING.LIB') -Destination (Join-Path $Output 'LICENSES\COPYING.LIB')
+
+if ($libs.Count -gt 0) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Output 'LICENSES\third-party') | Out-Null
+    foreach ($l in $libs) { Copy-Item -LiteralPath (Join-Path $Notices $l.Notice) -Destination (Join-Path $Output "LICENSES\third-party\$($l.Notice)") }
+    [System.IO.File]::WriteAllText((Join-Path $Output 'library-licences.tsv'), (New-LibrariesText $libs), $Utf8)
+}
 
 $pins = $plist.Pins
 $sourceText = @(
@@ -214,7 +308,7 @@ $sourceText = @(
 ) -join "`n"
 [System.IO.File]::WriteAllText((Join-Path $Output 'SOURCE.txt'), $sourceText, $Utf8)
 
-$noticeText = @(
+$noticeLines = @(
     "Video pack: libvlc $($pins['@version'])",
     '',
     'VideoLAN publishes libvlc and libvlccore under the GNU Lesser General Public License, version 2.1 or later (the licence text is',
@@ -225,12 +319,20 @@ $noticeText = @(
     'A plugin can contain libraries that keep their own licences (for example FFmpeg inside the avcodec plugin). plugin-licences.tsv',
     'gives each plugin''s own licence and a note on the libraries that were identified in it; the note may not be complete.',
     ''
-) -join "`n"
+)
+if ($libs.Count -gt 0) {
+    $noticeLines += @(
+        'library-licences.tsv names each library inside the included plugins with its version, licence and the address and SHA-512 of its source, and',
+        'LICENSES/third-party/ holds the licence and copyright text of each of them, as the library''s source has it.',
+        ''
+    )
+}
+$noticeText = $noticeLines -join "`n"
 [System.IO.File]::WriteAllText((Join-Path $Output 'NOTICE.txt'), $noticeText, $Utf8)
 
 [System.IO.File]::WriteAllText((Join-Path $Output 'plugin-licences.tsv'), (New-LicencesText $plist), $Utf8)
 
-$problems = Test-Pack $Output $plist
+$problems = Test-Pack $Output $plist $libs $Notices
 if ($problems.Count -gt 0) {
     foreach ($m in $problems) { [Console]::Error.WriteLine("build-video-pack: the finished pack fails its own check: $m") }
     exit 2
