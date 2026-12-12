@@ -15,6 +15,8 @@ public sealed record VideoWant(string Key, string Address, bool Loop);
 /// </summary>
 public sealed class VideoPlayback(MediaConsent consent)
 {
+    private static readonly IReadOnlyDictionary<string, (Uri Address, bool Loop)> Nothing = new Dictionary<string, (Uri, bool)>();
+
     private readonly HashSet<string> _told = new(StringComparer.Ordinal);
 
     /// <summary>The person's switch. Off allows nothing and takes an open question away.</summary>
@@ -28,8 +30,15 @@ public sealed class VideoPlayback(MediaConsent consent)
 
     public IReadOnlyDictionary<string, (Uri Address, bool Loop)> Decide(IReadOnlyList<VideoWant> wanted, Action changed)
     {
-        var allowed = new Dictionary<string, (Uri, bool)>(StringComparer.Ordinal);
         Waiting = false;
+        if (!On || wanted.Count == 0)
+        {
+            // off, or nothing wanted: nothing to decide, nothing allocated, and an open question goes
+            consent.Release(MediaKind.Video);
+            _told.Clear();
+            return Nothing;
+        }
+        var allowed = new Dictionary<string, (Uri, bool)>(StringComparer.Ordinal);
         var here = new HashSet<string>(StringComparer.Ordinal);
         Uri? toAsk = null;
         foreach (var want in wanted)

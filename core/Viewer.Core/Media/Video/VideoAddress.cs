@@ -13,6 +13,18 @@ public enum VideoAddressKind { Ok, Empty, Https, NotHttp }
 /// </summary>
 public static class VideoAddress
 {
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".mov", ".ogv", ".mpg", ".mpeg", ".ts", ".flv", ".wmv",
+    };
+
+    /// <summary>
+    /// Whether an address on a face names a video file (by the file name's ending; the query is not looked at). A face's media address says no
+    /// type, and a page on a face is not played by this engine, so only what names a video is offered to it. The parcel's own media carries a type.
+    /// </summary>
+    public static bool LooksLikeVideo(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) && VideoExtensions.Contains(Path.GetExtension(uri.AbsolutePath));
+
     public static VideoAddressKind Check(string? text, out Uri uri)
     {
         uri = new Uri("http://invalid.invalid/");

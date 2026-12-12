@@ -457,6 +457,7 @@ public partial class RvLocationField : PanelContainer
 public partial class RvMusicControl : HBoxContainer
 {
     private readonly StringTable _strings;
+    private readonly string _kind;
     private bool _syncing;
 
     public RvIconButton Toggle { get; }
@@ -470,21 +471,24 @@ public partial class RvMusicControl : HBoxContainer
     /// <summary>The person moved the volume slider (0 to 1).</summary>
     public event Action<double>? VolumeRequested;
 
-    public RvMusicControl(StringTable strings)
+    public RvMusicControl(StringTable strings, string kind = "music", string? label = null)
     {
-        _strings = strings;
-        Name = "music";
+        (_strings, _kind) = (strings, kind);
+        Name = kind;
         Visible = false;
-        AccessibilityName = strings.Get("topbar.music.group");
+        AccessibilityName = strings.Get($"topbar.{kind}.group");
         AddThemeConstantOverride("separation", 4);
-        Toggle = new RvIconButton(LucideIcons.Music, strings.Get("topbar.music.off")) { Name = "music_toggle", SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Toggle = new RvIconButton(LucideIcons.Music, strings.Get($"topbar.{kind}.off")) { Name = kind + "_toggle", SizeFlagsVertical = SizeFlags.ShrinkCenter };
         Toggle.Pressed += () => ToggleRequested?.Invoke();
-        Mute = new RvIconButton(LucideIcons.Volume, strings.Get("topbar.music.mute")) { Name = "music_mute", SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Mute = new RvIconButton(LucideIcons.Volume, strings.Get($"topbar.{kind}.mute")) { Name = kind + "_mute", SizeFlagsVertical = SizeFlags.ShrinkCenter };
         Mute.Pressed += () => MuteRequested?.Invoke();
-        Volume = new HSlider { Name = "music_volume", MinValue = 0, MaxValue = 1, Step = 0.01, CustomMinimumSize = new Vector2(72, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
-        Volume.AccessibilityName = strings.Get("topbar.music.volume");
-        Volume.TooltipText = strings.Get("topbar.music.volume");
+        Volume = new HSlider { Name = kind + "_volume", MinValue = 0, MaxValue = 1, Step = 0.01, CustomMinimumSize = new Vector2(72, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Volume.AccessibilityName = strings.Get($"topbar.{kind}.volume");
+        Volume.TooltipText = strings.Get($"topbar.{kind}.volume");
         Volume.ValueChanged += v => { if (!_syncing) VolumeRequested?.Invoke(v); };
+        // a word in front, so that two controls side by side (music and media) can be told apart
+        if (label is not null)
+            AddChild(new Label { Name = kind + "_label", Text = label, ThemeTypeVariation = ReverieStyle.Status, MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter });
         AddChild(Toggle);
         AddChild(Mute);
         AddChild(Volume);
@@ -496,12 +500,12 @@ public partial class RvMusicControl : HBoxContainer
         _syncing = true;
         Volume.Value = level;
         _syncing = false;
-        string toggle = _strings.Get(playing ? "topbar.music.off" : "topbar.music.on");
+        string toggle = _strings.Get(playing ? $"topbar.{_kind}.off" : $"topbar.{_kind}.on");
         Toggle.TooltipText = toggle;
         Toggle.AccessibilityName = toggle;
         Toggle.Modulate = new Color(1, 1, 1, playing ? 1f : 0.45f);   // dimmed while the stream is off
         Mute.Icon = ReverieIcons.Get(muted ? LucideIcons.Muted : LucideIcons.Volume);
-        string mute = _strings.Get(muted ? "topbar.music.unmute" : "topbar.music.mute");
+        string mute = _strings.Get(muted ? $"topbar.{_kind}.unmute" : $"topbar.{_kind}.mute");
         Mute.TooltipText = mute;
         Mute.AccessibilityName = mute;
         Volume.Modulate = new Color(1, 1, 1, muted ? 0.5f : 1f);
@@ -538,12 +542,17 @@ public partial class TopBar : PanelContainer
     /// <summary>The parcel music control: shown only while the parcel has music.</summary>
     public RvMusicControl Music { get; }
 
+    /// <summary>The parcel media control (video): shown only while the parcel or a face has media and the video pack is there.</summary>
+    public RvMusicControl? Media { get; private set; }
+    private readonly StringTable _strings;
+
     /// <summary>The search box (a search icon): opens the command list (Ctrl+Shift+K).</summary>
     public Button Search { get; }
 
     public TopBar(StringTable strings, IReadOnlyList<RvMenu> menus)
     {
         Name = "top_bar";
+        _strings = strings;
         ThemeTypeVariation = ReverieStyle.TopBar;
         MouseFilter = MouseFilterEnum.Stop;
         AccessibilityName = strings.Get("topbar.bar");
@@ -644,6 +653,24 @@ public partial class TopBar : PanelContainer
         if (Music.Visible == shown)
             return;
         Music.Visible = shown;
+        _laidOutFor = -1;   // the right zone's width changed: lay the zones out again
+    }
+
+    /// <summary>Shows or hides the parcel media control (shown only while there is media to play and a video pack to play it with).</summary>
+    public void ShowMedia(bool shown)
+    {
+        // made the first time it is wanted: with no video pack nothing of it exists
+        if (Media is null)
+        {
+            if (!shown)
+                return;
+            Media = new RvMusicControl(_strings, "media", _strings.Get("topbar.media.label"));
+            _right.AddChild(Media);
+            _right.MoveChild(Media, Music.GetIndex());
+        }
+        if (Media.Visible == shown)
+            return;
+        Media.Visible = shown;
         _laidOutFor = -1;   // the right zone's width changed: lay the zones out again
     }
 

@@ -5,16 +5,22 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Viewer.Core.Media;
 using Viewer.Core.Media.Helper;
+using Viewer.Core.Media.Video;
 using Viewer.Core.Session;
 using Viewer.Godot.Presentation;
+using Viewer.Shell.Sound;
 
 namespace Viewer.Godot;
 
 /// <summary>
 /// Media surfaces: pictures a media helper draws, shown on the faces that carry the parcel's media texture and on faces with media.
-/// This version has no engine, so there is no helper and no surface, and a frame costs one test of a field. A development build may
-/// be given a helper to try the surfaces with: NV_MEDIA_TEST_HELPER names the program, which draws a test pattern and loads nothing.
+/// With no helper there is no surface, and a frame costs one test of a field. A development build may be given a helper to try the
+/// surfaces with: NV_MEDIA_TEST_HELPER names the program. With no video pack it draws a test pattern and loads nothing. With a video pack
+/// (an installed one, or one named by NV_VIDEO_PACK) it plays the video the parcel or the face names: nothing is opened until the person
+/// has allowed the video's site (see <see cref="VideoPlayback"/>), only plain http addresses are played, and the sound goes to the
+/// speakers through <c>Main.MediaVideo.cs</c>.
 /// </summary>
 public partial class Main
 {
@@ -27,6 +33,12 @@ public partial class Main
         public ulong PlannedAt;
         public PrimLayer? Layer;
         public Guid Texture;
+        /// <summary>Set when a video pack is there: what may play, and what plays on each surface now. Null: the test pattern.</summary>
+        public VideoPlayback? Video;
+        public readonly Dictionary<string, (Uri Address, bool Loop)> Playing = new(StringComparer.Ordinal);
+        public IReadOnlyDictionary<string, (Uri Address, bool Loop)> Allowed = new Dictionary<string, (Uri, bool)>();
+        /// <summary>The parcel or a face names a video (allowed or not): the media control shows.</summary>
+        public bool HasMedia;
     }
 
     private MediaSurfaces? _media;
@@ -35,12 +47,28 @@ public partial class Main
     /// <summary>The side of the test pattern's surface, in pixels.</summary>
     private const int TestSurfaceSide = 256;
 
+    /// <summary>The side of a surface a video plays on, in pixels (the helper's largest is 1024).</summary>
+    private const int VideoSurfaceSide = 512;
+
     private void LookForMediaHelper()
     {
         _mediaHelperLooked = true;
 #if NV_AUTOMATION
         if (MediaHelperClient.ForProgram(System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER"), Log) is { } helper)
             _media = new MediaSurfaces(helper);
+#endif
+    }
+
+    /// <summary>The folder of the video pack to play with, or null: none is installed (a development build looks at the pack store, or at NV_VIDEO_PACK).</summary>
+    private string? VideoPackFolder()
+    {
+#if NV_AUTOMATION
+        string? named = System.Environment.GetEnvironmentVariable("NV_VIDEO_PACK");
+        if (!string.IsNullOrEmpty(named) && System.IO.Path.IsPathFullyQualified(named) && System.IO.File.Exists(System.IO.Path.Combine(named, "libvlc.dll")))
+            return named;
+        return _packStore?.Find("video")?.Folder;
+#else
+        return null;
 #endif
     }
 
@@ -62,12 +90,14 @@ public partial class Main
             (media.Planned, media.PlannedAt) = (now, Time.GetTicksMsec());
             PlanMediaSurfaces(media, session, layer);
         }
+        if (media.Video is not null)
+            UpdateMediaVideo(media, session is not null);
         foreach (var key in media.Shown.Keys.ToArray())
         {
             var surface = media.Shown[key];
             if (!surface.Frame.TryRead(surface.Pixels))
                 continue;
-            surface.Picture.SetData(TestSurfaceSide, TestSurfaceSide, false, Image.Format.Rgba8, surface.Pixels);
+            surface.Picture.SetData(surface.Frame.Width, surface.Frame.Height, false, Image.Format.Rgba8, surface.Pixels);
             surface.Texture.Update(surface.Picture);
             if (!surface.Drawn)
             {
@@ -78,29 +108,70 @@ public partial class Main
         }
     }
 
-    private static void PlanMediaSurfaces(MediaSurfaces media, ViewerSession? session, PrimLayer? layer)
+    /// <summary>Makes the video decision's holder the first time a video pack is there (it may be installed while the viewer runs).</summary>
+    private void EnsureVideo(MediaSurfaces media)
+    {
+        if (media.Video is not null || VideoPackFolder() is not { } pack || !media.Helper.UsePack(pack))
+            return;
+        var settings = UserSettings(null);
+        var sites = new MediaSiteSettings(settings.GetText, (key, text) => settings.SetText(key, text));
+        media.Video = new VideoPlayback(new MediaConsent(sites, new VideoAsker(this)));
+        media.Video.Refused += (key, why, address) =>
+        {
+            Log.Info("media.video.refused", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("why", why.ToString()));
+            _mediaRefusals.Enqueue((why, address));
+        };
+        media.Helper.Sound += (key, data) => _mediaMixer.Push(key, data.Span);
+        Log.Info("media.video.ready");
+    }
+
+    private void PlanMediaSurfaces(MediaSurfaces media, ViewerSession? session, PrimLayer? layer)
     {
         var helper = media.Helper;
+        EnsureVideo(media);
         var parcel = session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None;
-        var wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, session.ObjectsWithMedia(), id => session.World.ObjectByFullId(id) is not null);
-        bool changed = helper.Show(wanted, TestSurfaceSide);
+        var objects = session is null ? [] : session.ObjectsWithMedia();
+        var wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, objects, id => session.World.ObjectByFullId(id) is not null);
+        int side = TestSurfaceSide;
+        if (media.Video is { } video)
+        {
+            side = VideoSurfaceSide;
+            video.On = UserSettings(null).Get(AudioLevels.MediaOn);
+            var wants = VideoWants(parcel, objects, wanted);
+            media.HasMedia = wants.Count > 0;
+            // nothing is opened for a video before its site is allowed: only what is allowed gets a surface (and so a helper)
+            media.Allowed = video.Decide(wants, () => media.PlannedAt = 0);
+            wanted = wanted.Where(media.Allowed.ContainsKey).ToList();
+        }
+        bool changed = helper.Show(wanted, side);
         var gone = new List<(Image Picture, ImageTexture Texture)>();
         foreach (var key in media.Shown.Keys.ToArray())
         {
-            if (helper.Keys.Contains(key) && ReferenceEquals(helper.Open(key, TestSurfaceSide, TestSurfaceSide), media.Shown[key].Frame))
+            if (helper.Keys.Contains(key) && ReferenceEquals(helper.Open(key, side, side), media.Shown[key].Frame))
                 continue;
             gone.Add((media.Shown[key].Picture, media.Shown[key].Texture));
             media.Shown.Remove(key);
+            _mediaMixer.Drop(key);
             changed = true;
         }
         foreach (var key in helper.Keys.ToArray())
         {
-            if (media.Shown.ContainsKey(key) || helper.Open(key, TestSurfaceSide, TestSurfaceSide) is not { } frame)
+            if (media.Shown.ContainsKey(key) || helper.Open(key, side, side) is not { } frame)
                 continue;
-            var picture = Image.CreateEmpty(TestSurfaceSide, TestSurfaceSide, false, Image.Format.Rgba8);
-            media.Shown[key] = (frame, new byte[TestSurfaceSide * TestSurfaceSide * 4], picture, ImageTexture.CreateFromImage(picture), false);
+            var picture = Image.CreateEmpty(frame.Width, frame.Height, false, Image.Format.Rgba8);
+            media.Shown[key] = (frame, new byte[frame.Width * frame.Height * 4], picture, ImageTexture.CreateFromImage(picture), false);
             changed = true;
         }
+        // what plays on a surface now: started once its surface is open, again when its address changes, forgotten when the surface goes
+        foreach (var key in media.Playing.Keys.ToArray())
+            if (!helper.Keys.Contains(key))
+                media.Playing.Remove(key);
+        foreach (var (key, want) in media.Allowed)
+            if (helper.Keys.Contains(key) && (!media.Playing.TryGetValue(key, out var playing) || playing != want) && helper.PlayUrl(key, want.Address, want.Loop))
+            {
+                media.Playing[key] = want;
+                Log.Info("media.video.play", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("site", want.Address.Host));
+            }
         // presenting every textured object again is costly: only when what a face may show is different
         if (layer is not null && (changed || media.Layer != layer || media.Texture != parcel.TextureId))
         {
@@ -118,6 +189,33 @@ public partial class Main
             old.Dispose();
             picture.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The videos the planned surfaces name: the parcel's media address on the parcel's surface, a face's address on its own. A page (a text
+    /// type) or an address that is not a video file is not a video here; nothing but a video of the parcel or a face is ever offered to the engine.
+    /// </summary>
+    private static List<VideoWant> VideoWants(Viewer.Core.Media.ParcelMediaInfo parcel, IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects, IReadOnlyList<string> keys)
+    {
+        var wants = new List<VideoWant>();
+        foreach (var key in keys)
+        {
+            if (key == MediaSurfacePlan.ParcelKey)
+            {
+                if (!parcel.Type.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+                    wants.Add(new VideoWant(key, parcel.Url, parcel.Loop));
+                continue;
+            }
+            foreach (var (id, faces) in objects)
+                foreach (var entry in faces)
+                    if (MediaSurfacePlan.FaceKey(id, entry.Face) == key)
+                    {
+                        string address = entry.CurrentUrl.Length > 0 ? entry.CurrentUrl : entry.HomeUrl;
+                        if (VideoAddress.LooksLikeVideo(address))
+                            wants.Add(new VideoWant(key, address, entry.AutoLoop));
+                    }
+        }
+        return wants;
     }
 
     private void EndMediaSurfaces()

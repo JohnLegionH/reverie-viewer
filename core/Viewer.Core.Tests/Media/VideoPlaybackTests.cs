@@ -169,6 +169,19 @@ public sealed class VideoPlaybackTests
         Assert.False(rig.Playback.Waiting);
     }
 
+    [Theory]
+    [InlineData("http://media.example.org/clip.mp4", true)]
+    [InlineData("http://media.example.org/a/clip.WEBM?x=1.html", true)]
+    [InlineData("https://media.example.org/clip.mkv", true)]
+    [InlineData("http://media.example.org/page.html", false)]
+    [InlineData("http://media.example.org/", false)]
+    [InlineData("http://media.example.org/clip.mp4.html", false)]
+    [InlineData("clip.mp4", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_an_address_that_names_a_video_file_is_taken_for_a_face_video(string? address, bool expected) =>
+        Assert.Equal(expected, VideoAddress.LooksLikeVideo(address));
+
     [Fact]
     public void A_sound_answer_does_not_allow_video_from_the_same_site()
     {
