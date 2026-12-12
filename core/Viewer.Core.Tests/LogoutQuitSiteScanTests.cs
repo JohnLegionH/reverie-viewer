@@ -37,7 +37,9 @@ public class LogoutQuitSiteScanTests
     public void Quitting_asks_before_the_session_is_touched()
     {
         string request = Method("Main.cs", "public void RequestClose()");
-        Assert.Contains("Logout.Request(CloseNow)", request);
+        Assert.DoesNotContain("Logout.Request(", request);   // the quit question comes first (QuitConfirmationTests); the Save Changes? questions follow it
+        string ask = Method("Main.cs", "private void AskSaveThenClose()");
+        Assert.Contains("Logout.Request(CloseNow)", ask);
         string now = Method("Main.cs", "private void CloseNow()");
         foreach (string step in new[] { "_reconnect?.Forget()", "_close.Request()", "GetTree().Quit(", "_itemProperties?.Commit()", "LetGoOfSelections()", "SavePlaces()" })
         {
@@ -62,7 +64,7 @@ public class LogoutQuitSiteScanTests
         string main = Host("Main.cs");
         Assert.Matches(@"new ShellController\(strings, RequestClose,", main);   // Me > Quit and Ctrl+Q run the shell's app.quit command
         Assert.Matches(@"what == NotificationWMCloseRequest && _close is not null\)[^\n]*\n\s*RequestClose\(\)", main);   // the window's close button
-        Assert.Contains("_main!.RequestClose()", File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "Automation", "AutomationHost.cs")));
+        Assert.Contains("_main!.RequestCloseUnasked()", File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "Automation", "AutomationHost.cs")));
     }
 
     /// <summary>The gesture editor counts as unsaved work and asks, as the official gesture editor does

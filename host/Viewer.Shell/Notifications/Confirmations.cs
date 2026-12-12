@@ -45,6 +45,32 @@ public static class Confirmations
     public static Notification LandmarkInfo(string details, Action teleport) =>
         Ask("landmark.info.title", "landmark.info.body", details, "teleport.confirm.button", "button.close", teleport);
 
+    /// <summary>The question before a quit in world, in the official viewer's words (notifications.xml, ConfirmQuit: "Are you sure you want to
+    /// quit?", Quit and Don't Quit, Quit the default). It carries the "Don't show me this again" tick box: ticked, <paramref name="skipNextTime"/>
+    /// runs when the question is answered, with either button (the official notification stores its ignore state when it is answered,
+    /// llnotifications.cpp:711-714). Asking twice shows one question (the notification is unique).</summary>
+    public static Notification Quit(Action quit, Action skipNextTime)
+    {
+        bool skip = false;
+        return new()
+        {
+            Kind = NotificationKind.Alert,
+            Confirmation = true,
+            Body = NoticeText.Of("confirm.quit.body"),
+            Buttons = [new NoticeButton(NoticeText.Of("confirm.quit.yes"), Yes), new NoticeButton(NoticeText.Of("confirm.quit.no"), No)],
+            DefaultButton = Yes,
+            CancelButton = No,
+            UniqueKey = "ConfirmQuit",
+            SkipNextTime = true,
+            SkipChosen = on => skip = on,
+            Responder = a =>
+            {
+                if (skip) skipNextTime();
+                if (a.Button == Yes) quit();
+            },
+        };
+    }
+
     private static Notification Ask(string titleKey, string bodyKey, string? arg, string yesKey, string noKey, Action confirm) => new()
     {
         Kind = NotificationKind.Alert,
