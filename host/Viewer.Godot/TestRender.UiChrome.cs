@@ -88,6 +88,8 @@ public partial class TestRender
             else if (!Inside(viewport, rr))
                 fails.Add($"{name} {rr} is not inside the window {viewport}");
         }
+        if (Rect("floater_" + PreferencesFeature.FloaterId) is { } prefsBox)
+            rects["preferences"] = new[] { prefsBox.Position.X, prefsBox.Position.Y, prefsBox.Size.X, prefsBox.Size.Y };
         // the rows stack top to bottom without drawing over each other (a bar taller than the room the layout gave it covers its neighbour)
         var column = new[] { "top_bar", "main_view", "chat_bar" };
         for (int i = 0; i + 1 < column.Length; i++)
@@ -133,6 +135,36 @@ public partial class TestRender
                 }
                 else
                     fails.Add($"the Preferences button {name} is not found");
+        }
+        // the Preferences window keeps the size it had before the Confirmations section was added to General: the window opens at the size its
+        // General page needed without that section (the section scrolls inside it), so its rectangle equals what the page without the section gives,
+        // and it never covers the dock where the page without the section did not
+        if (shell.FindChild("floater_" + PreferencesFeature.FloaterId, true, false) is FloaterFrame prefsFrame
+            && prefsFrame.FindChild("section_confirm", true, false) is Control confirmSection
+            && shell.Shell.Floaters.RectOf(PreferencesFeature.FloaterId) is { } actualRect && shell.Shell.Floaters.SpecOf(PreferencesFeature.FloaterId) is { } prefsSpec)
+        {
+            var withSection = prefsFrame.NeededSize();
+            confirmSection.Visible = false;
+            var without = prefsFrame.NeededSize();
+            confirmSection.Visible = true;
+            if (Math.Abs(withSection.X - without.X) > 0.5f || Math.Abs(withSection.Y - without.Y) > 0.5f)
+                fails.Add($"the Preferences window asks for {withSection} with the Confirmations section and {without} without it: the section must scroll, not size the window");
+            // the same manager arithmetic as the viewer's, run on the page without the section
+            var reference = new FloaterManager();
+            reference.Register(prefsSpec);
+            reference.SetBounds(shell.Shell.Floaters.Bounds);
+            reference.Open(PreferencesFeature.FloaterId);
+            reference.FitToContent(PreferencesFeature.FloaterId, without.X, without.Y);
+            var refRect = reference.RectOf(PreferencesFeature.FloaterId)!.Value;
+            if (Math.Abs(refRect.W - actualRect.W) > 0.5f || Math.Abs(refRect.H - actualRect.H) > 0.5f)
+                fails.Add($"the Preferences window is {actualRect.W}x{actualRect.H} with the Confirmations section, {refRect.W}x{refRect.H} without it");
+            if (Rect("dock") is { } dockNow)
+            {
+                var framed = prefsFrame.GetGlobalRect();
+                var wasAt = new Rect2(framed.Position.X, framed.Position.Y, refRect.W, refRect.H);   // the window as it would be, at the place it has
+                if (framed.Intersects(dockNow) && !wasAt.Intersects(dockNow))
+                    fails.Add($"the Preferences window {framed} covers the dock {dockNow}, which the window without the Confirmations section {wasAt} does not");
+            }
         }
         _result["ui_chrome"] = new Dictionary<string, object?>
         {

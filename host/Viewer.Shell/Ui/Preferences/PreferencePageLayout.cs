@@ -5,8 +5,10 @@ namespace Viewer.Shell;
 
 /// <summary>One group of settings on a Preferences page: a flat header over its rows. A collapsed group (the page's "More") holds what few
 /// people change; it is closed until opened and says in one line what it holds while it is closed. <paramref name="Beside"/> names a tick box
-/// that shares the row of another setting of the section (the setting's key, then the tick box's key) instead of having a row of its own.</summary>
-public sealed record PrefSection(string Id, bool Collapsed, IReadOnlyList<string> Keys, IReadOnlyDictionary<string, string>? Beside = null)
+/// that shares the row of another setting of the section (the setting's key, then the tick box's key) instead of having a row of its own.
+/// A section with <paramref name="Scrolls"/> set is one the window does not grow for: the window opens at the size the page needs without it, and the
+/// section is reached by scrolling the page.</summary>
+public sealed record PrefSection(string Id, bool Collapsed, IReadOnlyList<string> Keys, IReadOnlyDictionary<string, string>? Beside = null, bool Scrolls = false)
 {
     /// <summary>The settings that are drawn in another setting's row, not in a row of their own.</summary>
     public IReadOnlyCollection<string> InRowOfAnother => Beside?.Values.ToArray() ?? [];
@@ -27,6 +29,7 @@ public static class PreferencePageLayout
 {
     private static PrefSection S(string id, params string[] keys) => new(id, false, keys);
     private static PrefSection Paired(string id, IReadOnlyDictionary<string, string> beside, params string[] keys) => new(id, false, keys, beside);
+    private static PrefSection Scrolled(string id, params string[] keys) => new(id, false, keys, null, true);
     private static PrefSection More(params string[] keys) => new("more", true, keys);
 
     /// <summary>The sections of a page, top to bottom; empty for a page drawn by its own code.</summary>
@@ -38,7 +41,7 @@ public static class PreferencePageLayout
             S("nametags", Settings.NameTagMode.Key, Settings.NameTagShowSelf.Key, Settings.NameTagGroupTitles.Key, Settings.NameTagDisplayNames.Key,
                 Settings.NameTagUserNames.Key, Settings.NameTagFriends.Key),
             S("login", Settings.LoginStartLocationKey),
-            S("confirm", Settings.ConfirmQuit.Key),
+            Scrolled("confirm", Settings.ConfirmQuit.Key),
         ],
         PrefPage.Graphics =>
         [
