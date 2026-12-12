@@ -26,7 +26,7 @@ public partial class Main
     private AudioStreamGenerator? _mediaStream;   // kept in a field: its playback points at it (Main.AudioGenerators.cs)
     private AudioStreamGeneratorPlayback? _mediaPlayback;
     private ConfirmationDialog? _mediaAsk;
-    private AcceptDialog? _mediaRefusal;
+    private ConfirmationDialog? _mediaRefusal;
     private (string Site, Action<bool> Answered)? _mediaWaitingAsk;
     private Action<bool>? _mediaAnswer;
     private readonly Queue<(VideoAddressKind Why, string Address)> _mediaRefusals = new();
@@ -138,7 +138,8 @@ public partial class Main
         {
             if (_mediaRefusal is null)
             {
-                _mediaRefusal = new AcceptDialog { Name = "media_refusal", Title = strings.Get("media.refused.title"), OkButtonText = strings.Get("media.refused.ok"), DialogAutowrap = true };
+                _mediaRefusal = new ConfirmationDialog { Name = "media_refusal", Title = strings.Get("media.refused.title"), OkButtonText = strings.Get("media.refused.ok"), DialogAutowrap = true };
+                _mediaRefusal.GetCancelButton().Visible = false;   // a notice with one button
                 AddChild(_mediaRefusal);
             }
             _mediaRefusal.DialogText = strings.Get(refusal.Why == VideoAddressKind.Https ? "media.refused.https" : "media.refused.other", SiteOf(refusal.Address));

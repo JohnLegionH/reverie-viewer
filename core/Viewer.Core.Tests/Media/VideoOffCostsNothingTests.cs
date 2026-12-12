@@ -86,8 +86,7 @@ public sealed class VideoOffCostsNothingTests
         Assert.Matches(new Regex(@"if \(_mediaPlayer is null\)\s*\{\s*if \(!_mediaMixer\.HasSound\)\s*return;\s*_mediaPlayer = new AudioStreamPlayer"), video);
         Assert.Single(Regex.Matches(video, @"new AudioStreamPlayer"));
         // the question and the refusal box are made when first shown
-        Assert.Single(Regex.Matches(video, @"new ConfirmationDialog"));
-        Assert.Single(Regex.Matches(video, @"new AcceptDialog"));
+        Assert.Equal(2, Regex.Matches(video, @"new ConfirmationDialog").Count);   // the question and the one-button refusal notice, each made when first shown
 
         // the top bar's media control is made the first time it is to be shown, and in no other place: no entry and no node before that
         Assert.Single(Regex.Matches(topBar, @"new RvMusicControl\(_strings, ""media"""));

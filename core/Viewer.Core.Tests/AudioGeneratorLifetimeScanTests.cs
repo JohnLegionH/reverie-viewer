@@ -52,8 +52,8 @@ public class AudioGeneratorLifetimeScanTests
         var all = HostFiles().ToList();
         var fields = all.SelectMany(f => Regex.Matches(f.Text, @"AudioStreamGenerator\?\s+(_\w+Stream)\b").Select(m => m.Groups[1].Value)).Distinct().ToList();
         var playbacks = all.SelectMany(f => Regex.Matches(f.Text, @"AudioStreamGeneratorPlayback\?\s+(_\w+Playback)\b").Select(m => m.Groups[1].Value)).Distinct().ToList();
-        Assert.Equal(2, fields.Count);      // wind and parcel music
-        Assert.Equal(2, playbacks.Count);
+        Assert.Equal(3, fields.Count);      // wind, parcel music and video sound
+        Assert.Equal(3, playbacks.Count);
         string release = Host("Main.AudioGenerators.cs");
         int quit = release.IndexOf("private void ReleaseAudioGenerators()", StringComparison.Ordinal);
         Assert.True(quit >= 0, "Main.AudioGenerators.cs has ReleaseAudioGenerators");
