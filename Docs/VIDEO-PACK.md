@@ -48,6 +48,19 @@ SHA-256 for the pack manifest. Nothing is overwritten or deleted: an output fold
 `tools\build-video-pack.ps1 -Verify <pack folder>` checks a pack again: every file must be one the list allows and every plugin must
 still state the LGPL.
 
+## The manifest entry and where the hashes come from
+
+`tools/media-pack/video-pack-manifest.json` is the pack's entry in the format the pack store reads (`id` video, `platform` win-x64, size and
+SHA-256 of the zip that `build-video-pack.ps1 -Zip` printed). **Its `url` is a placeholder (example.org): nothing is published, and where the
+pack will be hosted is not decided.** Set the real address when the zip is published; a rebuilt zip has another hash (the zip is not
+reproducible), so the entry is made again from the zip that is published. A test compares the entry with the zip when `NV_VIDEO_PACK_ZIP` names it.
+
+The hashes that pin the inputs (`@archive-sha256` and `@source-sha256` in `tools/media-pack/video-plugins.tsv`) were checked against VideoLAN's
+signed release, not only against the `.sha256` files the download mirrors serve: `gpg --verify` of each archive's `.asc` (fetched through the
+mirror redirect, which does not matter for a signature) with VideoLAN's release signing key 2026, fingerprint
+`A341 FD76 84DB C1FF D69B C25A 1D77 C0AE 835B 911E`, fetched from VideoLAN's own site. Both archives gave a good signature and the SHA-256 the list
+pins. The key itself is trusted by the address it came from; a second source for its fingerprint was not found.
+
 ## The helper and the test clip
 
 The media helper loads `libvlc` from the pack folder it is told (`pack <folder>`), plays a local file on a surface (`play <id> <file>`) through
@@ -78,6 +91,20 @@ What each library's own files state (read from the archives; `video-libraries.ts
 
 - **Whether the Windows release was built from exactly the versions the recipes name.** The texts are those of the source archives of the recipe's
   versions; the shipped binaries carry no version strings that settle it.
-- **The pack is not offered in a manifest** (see the pack store); nothing is published.
-- **https.** The TLS plugin and the https access plugin are left out. Their libraries' licences are read (GnuTLS 3.8.13, nettle 3.10.2, GMP 6.3.0,
-  libtasn1 4.21.0), but how the plugin as a whole may be distributed is a decision that has not been made.
+- **The pack is listed in a manifest file but not published**: the entry's address is a placeholder until a hosting place is chosen.
+- **https.** The TLS plugin and the https access plugin are left out; see the next section.
+
+## https: what the TLS plugin holds and what its libraries' files say
+
+`plugins/misc/libgnutls_plugin.dll` holds GnuTLS 3.8.13, nettle 3.10.2, GMP 6.3.0 and libtasn1 4.21.0 inside itself (VLC's build recipe builds GnuTLS
+with its own libtasn1 and unistring code and without its tools, and builds nettle against GMP). `plugins/access/libhttps_plugin.dll` needs it. What
+the libraries' own files state (the versions of VLC 3.0.24's recipes, read from their source archives):
+
+- GnuTLS: the main libraries are LGPL 2.1 or later; the tools and tests are GPL 3 or later. Its README adds that nettle and GMP are dual licensed
+  (LGPL 3 or later, or GPL 2 or later) and that binaries linking them must adhere to either the LGPL 3 or later or the GPL 2 or later.
+- nettle and GMP: each source file says it may be used under the LGPL 3 or later, or the GPL 2 or later, "or both in parallel".
+- libtasn1: the library is LGPL 2.1 or later; the tools and tests are GPL 3 or later.
+- VLC: the plugin file states the LGPL 2.1 or later (VLC's own `modules/misc/gnutls.c` says the same). VLC 3.0.24's `NEWS` only lists version updates of
+  GnuTLS, nettle and GMP; neither it nor `COPYING` says what terms the plugin as a whole is distributed under.
+
+The plugin is therefore not in the pack. Whether the pack may carry it, and under which terms, is a decision for the project's owner.
