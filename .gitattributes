@@ -14,3 +14,6 @@ native/joltc/linux-arm64/* -text
 
 # The vendored avatar data folder is kept byte-for-byte as the upstream viewer has it.
 vendor/second-life-character/** -text
+
+# Third-party licence texts of the video pack are kept exactly as their source archives have them.
+tools/media-pack/notices/* -text

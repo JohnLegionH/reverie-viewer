@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Legion Builds
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# Where each licence text in tools\media-pack\notices\ came from: the library (as named in video-libraries.tsv), the name of the file in the
+# top folder of that library's source archive (the archive named by that row's address, accepted only when its SHA-512 matched the one in the row),
+# and the SHA-256 of the file. The texts are copied byte for byte; a test compares each file here with this hash.
+# Columns, tab separated: notice file, library, file in the source archive, SHA-256.
+ffmpeg.txt	FFmpeg	COPYING.LGPLv2.1	246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30
+ffmpeg-license.md.txt	FFmpeg	LICENSE.md	2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af
+lame.txt	LAME	COPYING	bfe4a52dc4645385f356a8e83cc54216a293e3b6f1cb4f79f5fc0277abf937fd
+lame-license.txt	LAME	LICENSE	7a40cbd8818c57e5285e83c772a459a996d1662c824a879836b97b473c07cae4
+openjpeg.txt	OpenJPEG	LICENSE	a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6
+gsm.txt	libgsm	COPYRIGHT	81c68a3374937ed9b5e4929c709e81a2c4b35b5d1f450ecf8c473e2daea46ff6
+zlib.txt	zlib	LICENSE	e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2
+libebml.txt	libebml	LICENSE.LGPL	dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551
+libmatroska.txt	libmatroska	LICENSE.LGPL	dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551
+libogg.txt	libogg	COPYING	d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814
+libvorbis.txt	libvorbis	COPYING	ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a
+libdvbpsi.txt	libdvbpsi	COPYING	dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551
+opus.txt	Opus	COPYING	01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551
+flac.txt	FLAC	COPYING.Xiph	6e58d3036f05e2a0d58af854c12a505ddbe75011d71a598a2170987f3b15408d
+libtheora.txt	libtheora	COPYING	8417fad7da775735564e209484a2e011e0fa201e94f01fdbee6e4977e478e6fc
+libtheora-license.txt	libtheora	LICENSE	654a0238f789f4435c4818f50005b141d013c5a09a31d861efc1d0d67ba975a4
+libvpx.txt	libvpx	LICENSE	8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615
+libvpx-patents.txt	libvpx	PATENTS	cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c
+dav1d.txt	dav1d	COPYING	dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5
+mpg123.txt	mpg123	COPYING	c22482728a634a8dfdb4ff72a96d4c1ed64cd8f3e79335c401751ac591609366
+speexdsp.txt	SpeexDSP	COPYING	2654a4264b2bfe298dedc508748d140111840c315cc8eb646a3a68c13fa75b01

@@ -825,6 +825,124 @@ public sealed class VideoPackScriptTests
         Assert.DoesNotContain(Rows().Where(r => r[1] == "include"), r => r[0].EndsWith("/" + name + ".dll", StringComparison.Ordinal));
     }
 
+    // Several notice files for one library, and the notices the repository carries.
+
+    private static Rig TwoNoticeRig(string second = "example-more.txt", bool writeSecond = true)
+    {
+        var r = GoodRig();
+        r.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds Example Library";
+        r.Library("Example Library", "example.txt;" + second, "codec/libavcodec_plugin.dll", null);
+        Directory.CreateDirectory(r.Notices);
+        File.WriteAllBytes(Path.Combine(r.Notices, "example.txt"), Encoding.UTF8.GetBytes("First text\r\nkept as it is.\r\n"));
+        if (writeSecond) File.WriteAllBytes(Path.Combine(r.Notices, second), Encoding.UTF8.GetBytes("Second text, another file of the same library.\n"));
+        return r;
+    }
+
+    [Fact]
+    public void A_library_can_ship_several_notice_files_each_byte_for_byte_and_all_are_checked_again_on_the_pack()
+    {
+        var r = TwoNoticeRig();
+        var run = r.Build();
+        Assert.Equal(0, run.ExitCode);
+        foreach (string name in new[] { "example.txt", "example-more.txt" })
+        {
+            Assert.Contains("LICENSES/third-party/" + name, r.Files(r.Out));
+            Assert.Equal(File.ReadAllBytes(Path.Combine(r.Notices, name)), File.ReadAllBytes(Path.Combine(r.Out, "LICENSES", "third-party", name)));
+        }
+        Assert.Contains("\tLICENSES/third-party/example.txt;LICENSES/third-party/example-more.txt\t", File.ReadAllText(Path.Combine(r.Out, "library-licences.tsv")));
+        Assert.Equal(0, r.Verify(r.Out).ExitCode);
+        File.Delete(Path.Combine(r.Out, "LICENSES", "third-party", "example-more.txt"));   // a pack that lost one of the two texts
+        var check = r.Verify(r.Out);
+        Assert.Equal(2, check.ExitCode);
+        Assert.Contains("example-more.txt", check.Output);
+    }
+
+    [Fact]
+    public void A_library_whose_second_notice_file_is_missing_stops_the_build_before_any_file_is_written()
+    {
+        var r = TwoNoticeRig(writeSecond: false);
+        var run = r.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("example-more.txt", run.Output);
+        Assert.Empty(r.Files(r.Out));
+    }
+
+    [Fact]
+    public void A_notice_file_named_twice_in_one_row_or_by_two_libraries_stops_the_build()
+    {
+        var twice = TwoNoticeRig("example.txt", writeSecond: false);
+        var run = twice.Build();
+        Assert.Equal(2, run.ExitCode);
+        Assert.Contains("listed twice", run.Output);
+        var shared = TwoNoticeRig();
+        shared.Rows.Add("demux/libother_plugin.dll\tinclude\tLGPL-2.1+\tembeds Other Library");
+        shared.Plugin("demux/libother_plugin.dll");
+        shared.Library("Other Library", "example-more.txt", "demux/libother_plugin.dll", null);
+        var run2 = shared.Build();
+        Assert.Equal(2, run2.ExitCode);
+        Assert.Contains("used by two libraries", run2.Output);
+        Assert.Empty(shared.Files(shared.Out));
+    }
+
+    [Fact]
+    public void The_pack_credits_the_jpeg_group_when_it_ships_ffmpeg_and_not_otherwise()
+    {
+        var r = LibraryRig();
+        Assert.Equal(0, r.Build().ExitCode);
+        Assert.DoesNotContain("Independent JPEG Group", File.ReadAllText(Path.Combine(r.Out, "NOTICE.txt")));
+        var f = GoodRig();
+        f.Rows[1] = "codec/libavcodec_plugin.dll\tinclude\tLGPL-2.1+\tembeds FFmpeg";
+        f.Library("FFmpeg", "ffmpeg.txt;ffmpeg-license.md.txt", "codec/libavcodec_plugin.dll", null);
+        Directory.CreateDirectory(f.Notices);
+        File.WriteAllText(Path.Combine(f.Notices, "ffmpeg.txt"), "stand-in LGPL text");
+        File.WriteAllText(Path.Combine(f.Notices, "ffmpeg-license.md.txt"), "stand-in licence note");
+        Assert.Equal(0, f.Build().ExitCode);
+        string notice = File.ReadAllText(Path.Combine(f.Out, "NOTICE.txt"));
+        Assert.Contains("based in part on the work of the Independent JPEG Group", notice);
+    }
+
+    private static string[][] RealLibraryRows() => File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-libraries.tsv"))
+        .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).ToArray();
+
+    private static string NoticesFolder => Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "notices");
+
+    [Fact]
+    public void Every_notice_text_the_library_list_names_is_in_the_repository_with_the_hash_of_the_file_it_was_copied_from_and_nothing_else_is_there()
+    {
+        // video-library-notices.tsv: notice file, library, the file's name in the library's source archive, SHA-256 of that file
+        var table = File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-library-notices.tsv"))
+            .Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).ToList();
+        var named = RealLibraryRows().SelectMany(f => f[3].Split(';').Select(n => (Notice: n, Library: f[0]))).ToList();
+        Assert.Equal(17, RealLibraryRows().Length);
+        Assert.Equal(named.Select(n => n.Notice).OrderBy(n => n, StringComparer.Ordinal), table.Select(t => t[0]).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.Equal(named.Select(n => n.Notice).OrderBy(n => n, StringComparer.Ordinal), Directory.GetFiles(NoticesFolder).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal)!);
+        foreach (var row in table)
+        {
+            Assert.Equal(4, row.Length);
+            Assert.Equal(named.Single(n => n.Notice == row[0]).Library, row[1]);
+            byte[] bytes = File.ReadAllBytes(Path.Combine(NoticesFolder, row[0]));
+            Assert.True(Encoding.UTF8.GetString(bytes).Trim().Length > 100, row[0] + " is a real text, not a stand-in");
+            Assert.Equal(row[3], Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+        }
+    }
+
+    [Fact]
+    public void The_licences_the_list_gives_are_the_ones_the_libraries_own_files_state_and_the_four_that_are_not_lgpl_21_or_later_bsd_or_mit_are_named()
+    {
+        var rows = RealLibraryRows();
+        var licences = rows.ToDictionary(f => f[0], f => f[2]);
+        string[] accepted = ["LGPL-2.1+", "BSD-2-Clause", "BSD-3-Clause"];
+        Assert.Equal(["LAME", "libgsm", "mpg123", "zlib"], licences.Where(l => !accepted.Contains(l.Value)).Select(l => l.Key).OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(("LGPL-2.0+", "LGPL-2.1-only", "TU-Berlin-permissive", "Zlib"), (licences["LAME"], licences["mpg123"], licences["libgsm"], licences["zlib"]));
+        // each text says what the list says: the LGPL texts are the LGPL, the BSD texts have the BSD conditions
+        foreach (var f in rows)
+        {
+            string text = string.Concat(f[3].Split(';').Select(n => File.ReadAllText(Path.Combine(NoticesFolder, n))));
+            if (f[2].StartsWith("LGPL", StringComparison.Ordinal)) Assert.Contains("General Public License", text);
+            if (f[2].StartsWith("BSD", StringComparison.Ordinal)) Assert.Contains("Redistribution and use in source and binary forms", text);
+        }
+    }
+
     // The viewer is not touched.
 
     internal static IEnumerable<string> FilesMentioning(string folder, params string[] words)

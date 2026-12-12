@@ -16,7 +16,9 @@
   Libraries inside plugins: tools\media-pack\video-libraries.tsv names each library that sits inside an included plugin, with the notice text it has to
   ship with (a file in tools\media-pack\notices\, its own licence and copyright text kept exactly as its source has it). Every included plugin whose
   list note says it "embeds" something must be named by a library row. The build stops, before writing anything, when a library has no notice file or an
-  empty one; the pack then carries each notice byte for byte under LICENSES/third-party/ with a library-licences.tsv, and -Verify compares them again.
+  empty one; the pack then carries each notice byte for byte under LICENSES/third-party/ with a library-licences.tsv, and -Verify compares them again. A library with
+  several texts names them all in that column, separated by a semicolon. When a library named FFmpeg is in the pack, NOTICE.txt also carries the credit to the Independent JPEG Group that FFmpeg's own
+  licence note asks for.
   -CheckList only reads the two lists and reports problems in them (no VLC folder needed).
 
   A library inside a plugin (FFmpeg, libvorbis and so on) has its own licence that the plugin's sentence does not cover; the list's
@@ -120,10 +122,14 @@ function Read-LibraryList([string]$Path, $Plist) {
         $f = $line.Split("`t")
         if ($f.Count -ne 7) { $problems.Add("a library row needs seven tab separated fields: $line"); continue }
         $name = $f[0]; $notice = $f[3]
+        $noticeList = @($notice.Split(';'))
         if ($name.Trim().Length -eq 0 -or $f[1].Trim().Length -eq 0 -or $f[2].Trim().Length -eq 0) { $problems.Add("a library row needs a name, a version and a licence: $line"); continue }
-        if ($notice -cnotmatch '^[a-z0-9][a-z0-9._-]*\.txt$') { $problems.Add("not a plain notice file name (lower case letters, digits, dot, hyphen, underscore, ending in .txt): $notice ($name)"); continue }
+        $badNotice = @($noticeList | Where-Object { $_ -cnotmatch '^[a-z0-9][a-z0-9._-]*\.txt$' })
+        if ($badNotice.Count -gt 0) { $problems.Add("not a plain notice file name (lower case letters, digits, dot, hyphen, underscore, ending in .txt; several are separated by ;): $($badNotice[0]) ($name)"); continue }
         if ($names.ContainsKey($name.ToLowerInvariant())) { $problems.Add("library listed twice: $name"); continue }
-        if ($noticeFiles.ContainsKey($notice)) { $problems.Add("notice file used by two libraries: $notice"); continue }
+        $usedTwice = @($noticeList | Where-Object { $noticeFiles.ContainsKey($_) })
+        if ($usedTwice.Count -gt 0) { $problems.Add("notice file used by two libraries: $($usedTwice[0])"); continue }
+        if (@($noticeList | Select-Object -Unique).Count -ne $noticeList.Count) { $problems.Add("notice file listed twice for $($name): $notice"); continue }
         if ($f[5] -cnotmatch '^https?://[^\s]+$') { $problems.Add("the source address of $name is not an http or https address: $($f[5])"); continue }
         if ($f[6] -cnotmatch '^[0-9a-f]{128}$') { $problems.Add("the source hash of $name is not 128 lower case hex digits (SHA-512)"); continue }
         $plugins = @($f[4].Split(';') | Where-Object { $_.Length -gt 0 })
@@ -133,8 +139,8 @@ function Read-LibraryList([string]$Path, $Plist) {
             if (-not $includePaths.ContainsKey($pl)) { $problems.Add("library $name names a plugin the list has no include row for: $pl"); $bad = $true } else { $covered[$pl] = $true }
         }
         if ($bad) { continue }
-        $names[$name.ToLowerInvariant()] = $true; $noticeFiles[$notice] = $true
-        $rows.Add([pscustomobject]@{ Name = $name; Version = $f[1]; Licence = $f[2]; Notice = $notice; Plugins = ($plugins -join ';'); Source = $f[5]; Hash = $f[6] })
+        $names[$name.ToLowerInvariant()] = $true; foreach ($nf in $noticeList) { $noticeFiles[$nf] = $true }
+        $rows.Add([pscustomobject]@{ Name = $name; Version = $f[1]; Licence = $f[2]; Notice = $notice; NoticeFiles = $noticeList; Plugins = ($plugins -join ';'); Source = $f[5]; Hash = $f[6] })
     }
     foreach ($r in $includePaths.Values) {
         if ($r.Note -match '\bembeds\b' -and -not $covered.ContainsKey($r.Path)) { $problems.Add("the list says $($r.Path) embeds libraries, but no library row names that plugin") }
@@ -149,16 +155,18 @@ function Read-LibraryList([string]$Path, $Plist) {
 function New-LibrariesText($Libs) {
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("# library`tversion`tlicence`tnotice`tplugins`tsource`tsource sha512")
-    foreach ($l in ($Libs | Sort-Object { $_.Name } -CaseSensitive)) { $lines.Add("$($l.Name)`t$($l.Version)`t$($l.Licence)`tLICENSES/third-party/$($l.Notice)`t$($l.Plugins)`t$($l.Source)`t$($l.Hash)") }
+    foreach ($l in ($Libs | Sort-Object { $_.Name } -CaseSensitive)) { $lines.Add("$($l.Name)`t$($l.Version)`t$($l.Licence)`t$((@($l.NoticeFiles) | ForEach-Object { "LICENSES/third-party/$_" }) -join ';')`t$($l.Plugins)`t$($l.Source)`t$($l.Hash)") }
     return (($lines -join "`n") + "`n")
 }
 
 # The notice files of the libraries that are missing or blank in the repository's notices folder.
 function Get-NoticeProblems($Libs, [string]$NoticesDir) {
     foreach ($l in $Libs) {
-        $file = Join-Path $NoticesDir $l.Notice
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { "no notice text for $($l.Name): $($l.Notice) is not in $NoticesDir" }
-        elseif ([System.IO.File]::ReadAllText($file).Trim().Length -eq 0) { "the notice text for $($l.Name) is empty: $($l.Notice)" }
+        foreach ($nf in $l.NoticeFiles) {
+            $file = Join-Path $NoticesDir $nf
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { "no notice text for $($l.Name): $nf is not in $NoticesDir" }
+            elseif ([System.IO.File]::ReadAllText($file).Trim().Length -eq 0) { "the notice text for $($l.Name) is empty: $nf" }
+        }
     }
 }
 
@@ -180,7 +188,7 @@ function New-LicencesText($Plist) {
 function Test-Pack([string]$Folder, $Plist, $Libs, [string]$NoticesDir) {
     $problems = New-Object System.Collections.Generic.List[string]
     $allowedTop = @('libvlc.dll', 'libvlccore.dll', 'NOTICE.txt', 'SOURCE.txt', 'plugin-licences.tsv', 'LICENSES/COPYING.LIB')
-    if (@($Libs).Count -gt 0) { $allowedTop += 'library-licences.tsv'; foreach ($l in $Libs) { $allowedTop += "LICENSES/third-party/$($l.Notice)" } }
+    if (@($Libs).Count -gt 0) { $allowedTop += 'library-licences.tsv'; foreach ($l in $Libs) { foreach ($nf in $l.NoticeFiles) { $allowedTop += "LICENSES/third-party/$nf" } } }
     $byPath = @{}
     foreach ($r in $Plist.Rows) { $byPath[$r.Path.ToLowerInvariant()] = $r }
     $files = Get-RelativeFiles $Folder
@@ -205,13 +213,15 @@ function Test-Pack([string]$Folder, $Plist, $Libs, [string]$NoticesDir) {
     if ($files -ccontains 'libvlccore.dll' -and (Get-StatedLicence (Join-Path $Folder 'libvlccore.dll')) -ne 'LGPL-2.1+') { $problems.Add('libvlccore.dll does not state the LGPL 2.1 or later') }
     if ($files -ccontains 'plugin-licences.tsv' -and [System.IO.File]::ReadAllText((Join-Path $Folder 'plugin-licences.tsv')) -cne (New-LicencesText $Plist)) { $problems.Add('plugin-licences.tsv is not the list the pack was made from') }
     foreach ($l in $Libs) {
-        $rel = "LICENSES/third-party/$($l.Notice)"
+      foreach ($nf in $l.NoticeFiles) {
+        $rel = "LICENSES/third-party/$nf"
         $inPack = Join-Path $Folder $rel.Replace('/', '\')
-        $inRepo = Join-Path $NoticesDir $l.Notice
+        $inRepo = Join-Path $NoticesDir $nf
         if ($files -cnotcontains $rel) { $problems.Add("missing from the pack: $rel ($($l.Name))"); continue }
-        if (-not (Test-Path -LiteralPath $inRepo -PathType Leaf)) { $problems.Add("no notice text for $($l.Name) to compare with: $($l.Notice)"); continue }
+        if (-not (Test-Path -LiteralPath $inRepo -PathType Leaf)) { $problems.Add("no notice text for $($l.Name) to compare with: $nf"); continue }
         if ([System.IO.File]::ReadAllText($inPack).Trim().Length -eq 0) { $problems.Add("the notice text for $($l.Name) in the pack is empty: $rel"); continue }
         if ((Get-FileHash -LiteralPath $inPack -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $inRepo -Algorithm SHA256).Hash) { $problems.Add("$rel is not the notice text of $($l.Name) as the repository has it") }
+      }
     }
     if (@($Libs).Count -gt 0 -and $files -cnotcontains 'library-licences.tsv') { $problems.Add('missing from the pack: library-licences.tsv') }
     if (@($Libs).Count -gt 0 -and $files -ccontains 'library-licences.tsv' -and [System.IO.File]::ReadAllText((Join-Path $Folder 'library-licences.tsv')) -cne (New-LibrariesText $Libs)) { $problems.Add('library-licences.tsv is not the list the pack was made from') }
@@ -293,7 +303,7 @@ Copy-Item -LiteralPath (Join-Path $SourceFolder 'COPYING.LIB') -Destination (Joi
 
 if ($libs.Count -gt 0) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Output 'LICENSES\third-party') | Out-Null
-    foreach ($l in $libs) { Copy-Item -LiteralPath (Join-Path $Notices $l.Notice) -Destination (Join-Path $Output "LICENSES\third-party\$($l.Notice)") }
+    foreach ($l in $libs) { foreach ($nf in $l.NoticeFiles) { Copy-Item -LiteralPath (Join-Path $Notices $nf) -Destination (Join-Path $Output "LICENSES\third-party\$nf") } }
     [System.IO.File]::WriteAllText((Join-Path $Output 'library-licences.tsv'), (New-LibrariesText $libs), $Utf8)
 }
 
@@ -328,6 +338,10 @@ if ($libs.Count -gt 0) {
         'LICENSES/third-party/ holds the licence and copyright text of each of them, as the library''s source has it.',
         ''
     )
+}
+if (@($libs | Where-Object { $_.Name -ceq 'FFmpeg' }).Count -gt 0) {
+    # FFmpeg's own licence file asks for this credit when only executables are distributed (three libavcodec files come from the IJG's libjpeg)
+    $noticeLines += @('This software is based in part on the work of the Independent JPEG Group (parts of FFmpeg''s libavcodec; see LICENSES/third-party/ffmpeg-license.md.txt).', '')
 }
 $noticeText = $noticeLines -join "`n"
 [System.IO.File]::WriteAllText((Join-Path $Output 'NOTICE.txt'), $noticeText, $Utf8)
