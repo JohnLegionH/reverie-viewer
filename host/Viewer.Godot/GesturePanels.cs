@@ -227,8 +227,11 @@ public partial class GesturePanel : VBoxContainer
                     Kept?.Invoke();
                     break;
                 }
+                if (_closeAfterSave)
+                    break;   // the save the question asked for is on its way: it is not sent twice
                 _closeAfterSave = true;
-                SaveRequested(_doc);   // MarkSaved closes the window; SaveFailed calls the close off
+                try { SaveRequested(_doc); }   // MarkSaved closes the window; SaveFailed calls the close off
+                catch (Exception) { SaveFailed(); throw; }
                 break;
             case 1:
                 _dirty = false;   // the official editor forces its flag too (mDirty = false, llpreviewgesture.cpp:283)
@@ -239,6 +242,9 @@ public partial class GesturePanel : VBoxContainer
                 break;
         }
     }
+
+    /// <summary>The window's session ended: no answer to a save will come, so none closes the window.</summary>
+    public void ClearPendingSave() => _closeAfterSave = false;
 
     /// <summary>A save did not go through (too many steps, a refusal, a session that has ended): a question waiting on it is called off.</summary>
     public void SaveFailed()

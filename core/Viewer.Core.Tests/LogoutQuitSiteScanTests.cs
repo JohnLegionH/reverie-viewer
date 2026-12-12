@@ -80,7 +80,10 @@ public class LogoutQuitSiteScanTests
         Assert.Contains("script.unsaved", panel);
         // a save that fails (or cannot start) while the question waits calls the logout or quit off, as for the notecard and the script
         Assert.Contains("public void SaveFailed()", panel);
-        Assert.Matches(@"panel\.SaveFailed\(\)", Method("Main.Gestures.cs", "private void SaveGesture(GestureDocument doc)"));
+        string save = Method("Main.Gestures.cs", "private void SaveGesture(GestureDocument doc)");
+        Assert.Equal(3, Regex.Matches(save, @"\bSaveFailed\(\)").Count);   // no session, too many steps, the grid's refusal
+        Assert.Contains("ClearPendingSave()", Method("Main.Gestures.cs", "private void DetachGestures()"));   // the session ended under a save
+        Assert.Contains("if (_closeAfterSave)", Regex.Match(panel, @"case 0:.*?case 1:", RegexOptions.Singleline).Value);   // Save is not sent twice
     }
 
     /// <summary>The Appearance window is not asked about at logout or quit: the official wearable editor is a side panel and not a
@@ -90,6 +93,12 @@ public class LogoutQuitSiteScanTests
     {
         string source = Host("AppearancePanels.cs");
         Assert.DoesNotContain("SetUnsavedCheck(", source);
-        Assert.Matches(@"Floaters\.Closed \+= id =>[^;]*DiscardAndClose\(\)", Regex.Replace(source, @"\s+", " "));
+        Assert.Matches(@"Floaters\.Closed \+= id => \{ if \(id == FloaterId\) panel\.DroppedByClose\(\); \};", Regex.Replace(source, @"\s+", " "));
+        // the panel's own question and its pending actions go with the window, and a save on its way is left to finish
+        string dropped = Method("AppearancePanels.cs", "public void DroppedByClose()");
+        Assert.Contains("SaveState: EditSaveState.Saving", dropped);
+        Assert.Contains("UnsavedPrompt.Visible = false", dropped);
+        Assert.Contains("_afterDecision = _afterCancel = _afterSave = null", dropped);
+        Assert.Contains("DiscardAndClose()", dropped);
     }
 }

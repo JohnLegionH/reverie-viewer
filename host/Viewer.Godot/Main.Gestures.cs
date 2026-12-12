@@ -77,6 +77,7 @@ public partial class Main
         _gestureSet?.Clear();
         _gestureSet = null;
         _gesturesFor = null;
+        _gesturePanel?.ClearPendingSave();   // a save the question asked for will not be answered: the window must not close on a later Save
         if (_gesturePanel is not null && _shell is not null)
             _shell.Shell.Floaters.Close(GesturePanel.FloaterId, force: true);
         if (_gestureList is not null && _shell is not null)
