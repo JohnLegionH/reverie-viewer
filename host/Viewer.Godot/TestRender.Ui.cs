@@ -72,7 +72,7 @@ public partial class TestRender
         "inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
         "permission", "inspect", "land", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview",
         "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "build",
-        "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
+        "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
@@ -405,6 +405,8 @@ public partial class TestRender
             throw new ArgumentException("--tr-ui must be one of " + string.Join(", ", UiScenes) + ", " + string.Join(", ", ReverieScenes));
         // the Sound page at interface sizes 150 and 200 % is drawn in a picture 1.5 and 2 times as large (the same window, larger on screen);
         // "-open" has its collapsed sections open, as the page keeps them
+        // "media-settings-sites": the media settings window with its content scrolled to the allowed-sites section
+        bool sitesView = scene.StartsWith("media-settings-sites", StringComparison.Ordinal);
         int pct = scene.EndsWith("-150", StringComparison.Ordinal) ? 150 : scene.EndsWith("-200", StringComparison.Ordinal) ? 200 : 100;
         bool soundOpen = scene.StartsWith("preferences-sound-open", StringComparison.Ordinal);
         if (scene.StartsWith("preferences-sound", StringComparison.Ordinal))
@@ -423,6 +425,8 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100)
             scene = "preferences-sound";
+        if (scene == "media-settings-sites")
+            scene = "media-settings";
         // --tr-ui-small-window: not a larger picture but the same one, the window staying the smallest supported size on screen, so at
         // 150 and 200 percent the layout has that much less room (a by-hand look, not a case of the render set: it has no golden)
         bool smallWindow = OS.GetCmdlineUserArgs().Contains("--tr-ui-small-window");
@@ -705,6 +709,17 @@ public partial class TestRender
                     _failures.Add("hover: the message does not stand wholly inside the window");
             }
         }
+        if (sitesView && shell.FindChild("sites_section", true, false) is Control sitesSection)
+        {
+            Node? sitesUp = sitesSection;
+            while (sitesUp is not null and not ScrollContainer)
+                sitesUp = sitesUp.GetParent();
+            if (sitesUp is not ScrollContainer sitesScroll)
+                _failures.Add("media-settings-sites: the window's scrolling content is not found");
+            else
+                sitesScroll.ScrollVertical = (int)(sitesSection.GetGlobalRect().Position.Y - sitesScroll.GetGlobalRect().Position.Y + sitesScroll.ScrollVertical - 6);
+            await Frames(4);
+        }
         if (scene == "preferences-sound" && soundOpen && shell.FindChild("page_sound", true, false) is PrefPageView soundView
             && soundView.FindChild("section_more", true, false) is Control moreSection)
         {
@@ -901,6 +916,8 @@ public partial class TestRender
         }
         if (hoverShown is not null && !wrongToken)
             await CheckHoverBehaviour(shell, hoverShown, rig.Viewport, strings, scene != "hover-off");   // after the picture: what a person does in the window
+        if (scene == "media-settings" && !wrongToken && !sitesView)
+            await MediaSettingsFit(shell, pct);   // after the picture: the buttons at the smallest, default and a larger window size
         shell.QueueFree();
         if (scene == "preferences" && !wrongToken)
         {

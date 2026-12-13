@@ -98,6 +98,8 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         siteButtons.AddChild(_siteDelete);
         sites.AddChild(siteButtons);
 
+        // OK, Apply and Cancel are not part of the scrolling content: the window gives them to the floater as its footer (Footer), so they
+        // stay in view at any window size and interface scale, as the official floater keeps them on the floater itself
         var buttons = new HBoxContainer { Name = "buttons", Alignment = BoxContainer.AlignmentMode.End };
         _ok = Btn("ok", "edit.media.ok", () => { if (Apply()) _close(FloaterId); });
         _apply = Btn("apply", "edit.media.apply", () => Apply());
@@ -105,8 +107,11 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         buttons.AddChild(_ok);
         buttons.AddChild(_apply);
         buttons.AddChild(cancel);
-        AddChild(buttons);
+        Footer = buttons;
     }
+
+    /// <summary>The OK, Apply and Cancel row, to be put under the scrolling content (<c>ShellRoot.AddFloater</c>'s footer): it is not a child of this window.</summary>
+    public Control Footer { get; }
 
     // ---- building blocks ----
 
