@@ -105,8 +105,10 @@ internal sealed class VlcEngine : IDisposable
             if (isUrl)
             {
                 // the engine is told to fetch http through the gate, which lets only the sites the person allowed through: a request or redirect for
-                // any other http site is not made, and the viewer is told. Other schemes are not given to the engine (see PlayUrl), but a redirect
-                // or playlist entry that names one is only caught when it comes as a redirect the gate sees; the engine is not otherwise restricted.
+                // any other http site is not made, and the viewer is told. Other schemes are not given to the engine (see PlayUrl). A redirect or
+                // a playlist entry in another scheme finds nothing to open it: the pack holds no playlist reader and no access module but
+                // http (and the local file one the test fixtures use), which tools/media-pack/video-plugins.tsv lists. libvlc takes no option that
+                // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
                 _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null));
                 api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
                 api.MediaAddOption(_media, ":no-http-forward-cookies");
@@ -176,6 +178,13 @@ internal sealed class VlcEngine : IDisposable
                 int state = _engine._api.PlayerState(_player);
                 if (state is not (StateEnded or StateError)) continue;
                 if (state == StateError) { failed("libvlc could not play that file"); return; }
+                // an address that led to no picture and no sound (a playlist or manifest, a list of other addresses) ends with a plain message
+                // instead of an empty "ended": the engine plays nothing but the one http address it was given
+                if (_sites is not null && Interlocked.Read(ref _frames) == 0 && Interlocked.Read(ref _samples) == 0)
+                {
+                    failed("nothing was played: that address does not lead to a video from an allowed site");
+                    return;
+                }
                 lock (_gate)
                     ended(_frames, _samples, _samples == 0 ? 0 : (int)Math.Round(Math.Sqrt(_sumOfSquares / _samples)));
                 return;

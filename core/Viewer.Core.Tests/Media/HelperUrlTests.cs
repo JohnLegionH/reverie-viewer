@@ -148,11 +148,14 @@ public sealed class HelperUrlTests
         public readonly ConcurrentQueue<string> Heads = new();
 
         private readonly Func<string, Uri?>? _redirect;
+        private readonly Func<string, byte[]?>? _page;
 
         /// <param name="redirect">For a path, the address to send the engine to instead (a 302), or null to serve the clip.</param>
-        public ClipServer(string path, Func<string, Uri?>? redirect = null)
+        /// <param name="page">For a path, a text page (a playlist) to serve instead of the clip, or null to serve the clip.</param>
+        public ClipServer(string path, Func<string, Uri?>? redirect = null, Func<string, byte[]?>? page = null)
         {
             _redirect = redirect;
+            _page = page;
             _file = File.ReadAllBytes(path);
             _listener.Start();
             _ = Task.Run(async () =>
@@ -190,6 +193,12 @@ public sealed class HelperUrlTests
                     if (_redirect?.Invoke(head.ToString().Split(' ')[1]) is { } elsewhere)
                     {
                         await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: {elsewhere}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"), _stop.Token);
+                        return;
+                    }
+                    if (_page?.Invoke(head.ToString().Split(' ')[1]) is { } text)
+                    {
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\nConnection: close\r\nContent-Length: {text.Length}\r\n\r\n"), _stop.Token);
+                        await stream.WriteAsync(text, _stop.Token);
                         return;
                     }
                     long from = 0, to = _file.Length - 1;
@@ -372,5 +381,80 @@ public sealed class HelperUrlTests
         Assert.StartsWith("ended 1 ", ended);
         Assert.DoesNotContain(lines, l => l.StartsWith("needsite", StringComparison.Ordinal));
         Assert.True(one.Requests >= 2, "the redirect and then the clip");
+    }
+
+    /// <summary>Counts the connections made to a loopback port and the datagrams sent to a loopback UDP port.</summary>
+    private sealed class Listeners : IDisposable
+    {
+        private readonly TcpListener _tcpA = new(IPAddress.Loopback, 0), _tcpB = new(IPAddress.Loopback, 0);
+        private readonly UdpClient _udp = new(new IPEndPoint(IPAddress.Loopback, 0));
+        private int _connections, _datagrams;
+        private readonly CancellationTokenSource _stop = new();
+
+        public Listeners()
+        {
+            foreach (var l in new[] { _tcpA, _tcpB })
+            {
+                l.Start();
+                _ = Task.Run(async () =>
+                {
+                    try { while (true) { using var c = await l.AcceptTcpClientAsync(_stop.Token); Interlocked.Increment(ref _connections); } }
+                    catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException) { }
+                });
+            }
+            _ = Task.Run(async () =>
+            {
+                try { while (true) { await _udp.ReceiveAsync(_stop.Token); Interlocked.Increment(ref _datagrams); } }
+                catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException) { }
+            });
+        }
+
+        public int PortA => ((IPEndPoint)_tcpA.LocalEndpoint).Port;
+        public int PortB => ((IPEndPoint)_tcpB.LocalEndpoint).Port;
+        public int UdpPort => ((IPEndPoint)_udp.Client.LocalEndPoint!).Port;
+        public int Connections => Volatile.Read(ref _connections);
+        public int Datagrams => Volatile.Read(ref _datagrams);
+
+        public void Dispose()
+        {
+            _stop.Cancel();
+            _tcpA.Stop();
+            _tcpB.Stop();
+            _udp.Dispose();
+        }
+    }
+
+    [VideoPackFact]
+    public void A_playlist_that_names_a_local_file_and_other_schemes_opens_and_requests_nothing_and_playback_ends_with_a_plain_message()
+    {
+        // a real clip in a folder of its own: if the engine opened it by any entry below, it would decode and the helper would report its pictures
+        string folder = Path.Combine(Path.GetTempPath(), "scheme-gate-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        string canary = Path.Combine(folder, "canary.mp4");
+        File.Copy(ClipFile, canary);
+        using var listeners = new Listeners();
+        string uriOfCanary = new Uri(canary).AbsoluteUri;
+        string playlist = string.Join("\n",
+            "#EXTM3U",
+            canary,                                            // a drive path
+            uriOfCanary,                                       // file:
+            $"ftp://127.0.0.1:{listeners.PortA}/clip.mp4",
+            $"rtsp://127.0.0.1:{listeners.PortB}/clip",
+            $"udp://@127.0.0.1:{listeners.UdpPort}",
+            "smb://127.0.0.1/share/clip.mp4") + "\n";
+        using var server = new ClipServer(ClipFile, page: path => path == "/list.m3u" ? Encoding.ASCII.GetBytes(playlist) : null);
+        var lines = new List<string>();
+        var (link, next, frame) = StartHelper(lines);
+        using var _ = link;
+        using var __ = frame;
+        link.Send($"playurl 1 0 {server.At("127.0.0.1", "/list.m3u")}");
+        string last = next(l => l.StartsWith("ended ", StringComparison.Ordinal) || l.StartsWith("error 1 ", StringComparison.Ordinal) || l.StartsWith("needsite ", StringComparison.Ordinal));
+        Thread.Sleep(500);   // nothing may arrive late
+        // nothing was requested from any of the other schemes' addresses, and nothing of the local file was played
+        Assert.Equal(0, listeners.Connections);
+        Assert.Equal(0, listeners.Datagrams);
+        Assert.DoesNotContain(lines, l => l.StartsWith("ended ", StringComparison.Ordinal));
+        Assert.True(last.StartsWith("error 1 ", StringComparison.Ordinal), $"playback ends with a plain message, not '{last}'; the helper said: {string.Join(" | ", lines)}");
+        Assert.Contains("nothing was played", last, StringComparison.Ordinal);
     }
 }
