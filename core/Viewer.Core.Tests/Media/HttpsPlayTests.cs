@@ -52,7 +52,7 @@ public sealed class HttpsPlayTests
         {
             if (root is not null)
             {
-                _rootFile = Path.Combine(Path.GetTempPath(), "nv-https-test-root-" + Guid.NewGuid().ToString("N") + ".pem");
+                _rootFile = TestTemp.NewFilePath("https-test-root", ".pem");
                 File.WriteAllText(_rootFile, root.ExportCertificatePem());
             }
             Link = _rootFile is null ? HelperProcessLink.Start(Program) : HelperProcessLink.Start(Program, "--test-trust-root", _rootFile);
@@ -91,7 +91,7 @@ public sealed class HttpsPlayTests
         {
             Link.Dispose();
             Frame.Dispose();
-            if (_rootFile is not null) File.Delete(_rootFile);
+            if (_rootFile is not null) TestTemp.Delete(_rootFile);
         }
     }
 
