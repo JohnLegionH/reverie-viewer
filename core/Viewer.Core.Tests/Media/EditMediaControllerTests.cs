@@ -235,6 +235,7 @@ public sealed class EditMediaControllerTests
         var r = Make();
         r.C.SelectFaceIndexes([2]);
         Assert.False(r.C.SetMedia(new MediaPatch(HomeUrl: "")));
+        Assert.False(r.C.SetMedia(new MediaPatch(HomeUrl: "   ")));
         Assert.Empty(r.Sent);
     }
 }

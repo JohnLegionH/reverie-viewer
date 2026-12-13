@@ -61,7 +61,6 @@ public sealed partial class EditController
     public bool SetMedia(MediaPatch patch)
     {
         MediaRefusal = null;
-        _removing = null;
         if (!MediaState().Editable)
         {
             MediaRefusal = "edit.media.cannot";
@@ -77,6 +76,8 @@ public sealed partial class EditController
             if (changed.Count > 0)
                 any |= SendMedia(o, list, changed);
         }
+        if (any)
+            _removing = null;   // media was set again: a Remove still waiting is no longer what the faces should end up as
         return any;
     }
 

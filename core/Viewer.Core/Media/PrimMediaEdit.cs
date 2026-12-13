@@ -126,7 +126,7 @@ public static class PrimMediaEdit
             if (f < 0 || f >= faceCount)
                 continue;
             var had = slots[f];
-            if (had is null && string.IsNullOrEmpty(patch.HomeUrl))
+            if (had is null && string.IsNullOrWhiteSpace(patch.HomeUrl))
                 continue;
             var now = Merge(had ?? Default(f), patch) with { Face = f };
             if (had is not null && Same(had, now))
