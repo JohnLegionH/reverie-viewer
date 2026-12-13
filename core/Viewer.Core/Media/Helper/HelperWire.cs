@@ -31,6 +31,8 @@ public static class HelperWire
         "play" => string.Create(CultureInfo.InvariantCulture, $"play {c.Id} {c.Map}"),
         // a plain http address to play on a surface, repeating or not (the address is the rest of the line)
         "playurl" => string.Create(CultureInfo.InvariantCulture, $"playurl {c.Id} {(c.Loop ? 1 : 0)} {c.Map}"),
+        // one more site that a surface may fetch from (the person allowed it); the helper fetches from no other site than the video's own and these
+        "allow" => string.Create(CultureInfo.InvariantCulture, $"allow {c.Id} {c.Map}"),
         _ => c.Verb,
     };
 
@@ -45,6 +47,7 @@ public static class HelperWire
         if (line.Split(' ', 3) is ["play", var surface, { Length: > 0 } file] && Number(surface, out int played)) return new("play", played, Map: file);
         if (line.Split(' ', 4) is ["playurl", var shown, var repeat and ("0" or "1"), { Length: > 0 } address] && Number(shown, out int urlSurface))
             return new("playurl", urlSurface, Map: address, Loop: repeat == "1");
+        if (parts is ["allow", var granted, { Length: > 0 } site] && Number(granted, out int allowed)) return new("allow", allowed, Map: site);
         if (parts is ["close", var gone] && Number(gone, out int closed)) return new("close", closed);
         if (parts is ["open", var id, var width, var height, var map] && Number(id, out int n) && Side(width, out int w) && Side(height, out int h) && map.Length > 0)
             return new("open", n, w, h, map);
@@ -64,6 +67,8 @@ public static class HelperWire
         if (parts is ["pack", "loaded"]) return new("pack", 0);
         // a block of the surface's sound: 16-bit mono samples at SoundRate, base64
         if (parts is ["sound", var heard, { Length: > 0 } block] && int.TryParse(heard, NumberStyles.None, CultureInfo.InvariantCulture, out int sounding)) return new("sound", sounding, Detail: block);
+        // a surface's video leads to a site the helper was not told to allow: it stopped before any request to that site, and says where
+        if (parts is ["needsite", var stopped, { Length: > 0 } address] && int.TryParse(stopped, NumberStyles.None, CultureInfo.InvariantCulture, out int needing)) return new("needsite", needing, Detail: address);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)
         {

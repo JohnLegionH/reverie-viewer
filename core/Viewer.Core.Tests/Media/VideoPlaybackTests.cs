@@ -190,4 +190,63 @@ public sealed class VideoPlaybackTests
         Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
         Assert.Single(rig.Asker.Asked);
     }
+
+    [Fact]
+    public void A_site_named_by_a_redirect_is_asked_about_and_the_surface_does_not_play_until_it_is_allowed()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        var want = Want("parcel", "http://media.example.org/clip.mp4");
+        Assert.Single(rig.Decide(want));
+        rig.Playback.NeedSite("parcel", new Uri("http://cdn.example.org/real.mp4"));
+        Assert.Empty(rig.Decide(want));   // the surface closes, so the helper stops
+        var asked = Assert.Single(rig.Asker.Asked);
+        Assert.Equal((MediaKind.Video, "cdn.example.org"), (asked.Kind, asked.Site));
+        Assert.Empty(rig.Decide(want));   // still waiting, not asked again
+        Assert.Single(rig.Asker.Asked);
+        asked.Answer(true);
+        Assert.Single(rig.Decide(want));
+        Assert.Equal(["cdn.example.org"], rig.Playback.ExtraSites("parcel"));
+    }
+
+    [Fact]
+    public void A_refusal_for_the_redirect_site_ends_playback_and_is_not_asked_again()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        var want = Want("parcel", "http://media.example.org/clip.mp4");
+        rig.Decide(want);
+        rig.Playback.NeedSite("parcel", new Uri("http://cdn.example.org/real.mp4"));
+        rig.Decide(want);
+        rig.Asker.Asked[0].Answer(false);
+        Assert.Empty(rig.Decide(want));
+        Assert.Empty(rig.Decide(want));
+        Assert.Single(rig.Asker.Asked);
+        Assert.Empty(rig.Playback.ExtraSites("parcel"));
+    }
+
+    [Fact]
+    public void A_new_address_for_the_surface_forgets_what_the_old_one_led_to()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        rig.Decide(Want("parcel", "http://media.example.org/clip.mp4"));
+        rig.Playback.NeedSite("parcel", new Uri("http://cdn.example.org/real.mp4"));
+        Assert.Empty(rig.Decide(Want("parcel", "http://media.example.org/clip.mp4")));
+        Assert.Single(rig.Decide(Want("parcel", "http://media.example.org/other.mp4")));
+        Assert.Single(rig.Asker.Asked);
+    }
+
+    [Fact]
+    public void A_redirect_to_https_is_refused_with_the_plain_message_and_not_asked_about()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        var want = Want("parcel", "http://media.example.org/clip.mp4");
+        rig.Decide(want);
+        rig.Playback.NeedSite("parcel", new Uri("https://cdn.example.org/real.mp4"));
+        Assert.Empty(rig.Decide(want));
+        Assert.Empty(rig.Asker.Asked);
+        Assert.Equal(VideoAddressKind.Https, Assert.Single(rig.Refusals).Why);
+    }
 }

@@ -1,0 +1,150 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using Viewer.Core.Media.Helper;
+using Xunit;
+
+namespace Viewer.Core.Tests.Media;
+
+/// <summary>
+/// The gate the video engine fetches through: nothing reaches a site the person has not allowed, not even by a redirect. Two local servers
+/// stand for two sites (127.0.0.1 and localhost are different host names, so different sites).
+/// </summary>
+public sealed class SiteGateTests
+{
+    /// <summary>A small http server on the loopback address; <c>answer</c> gives the reply for each path.</summary>
+    private sealed class Site : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stop = new();
+        private int _requests;
+        public readonly ConcurrentQueue<string> Paths = new();
+
+        public Site(Func<string, string> answer)
+        {
+            _listener.Start();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        var client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                using var c = client;
+                                var stream = c.GetStream();
+                                var head = new StringBuilder();
+                                var one = new byte[1];
+                                while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+                                    if (await stream.ReadAsync(one, _stop.Token) == 0) return; else head.Append((char)one[0]);
+                                Interlocked.Increment(ref _requests);
+                                string path = head.ToString().Split(' ')[1];
+                                Paths.Enqueue(path);
+                                await stream.WriteAsync(Encoding.ASCII.GetBytes(answer(path)), _stop.Token);
+                            }
+                            catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException or SocketException) { }
+                        });
+                    }
+                }
+                catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException) { }
+            });
+        }
+
+        public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+        public int Requests => Volatile.Read(ref _requests);
+        public Uri At(string host, string path) => new($"http://{host}:{Port}{path}");
+        public void Dispose() { _stop.Cancel(); _listener.Stop(); }
+    }
+
+    private static string Ok(string body) => $"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n{body}";
+    private static string Moved(Uri to) => $"HTTP/1.1 302 Found\r\nLocation: {to}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+
+    private static HttpClient Through(SiteGate gate) =>
+        new(new HttpClientHandler { Proxy = new WebProxy(gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+
+    [Fact]
+    public async Task A_site_that_is_allowed_is_fetched_through_the_gate()
+    {
+        using var site = new Site(path => Ok("hello " + path));
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => Assert.Fail("nothing is blocked here"));
+        using var client = Through(gate);
+        Assert.Equal("hello /a?x=1", await client.GetStringAsync(site.At("127.0.0.1", "/a?x=1")));
+        Assert.Equal(1, site.Requests);
+    }
+
+    [Fact]
+    public async Task A_request_for_a_site_that_is_not_allowed_makes_no_connection_and_is_reported()
+    {
+        using var other = new Site(_ => Ok("secret"));
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(other.At("localhost", "/x"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Equal(other.At("localhost", "/x"), Assert.Single(blocked));
+        Assert.Equal(0, other.Requests);
+    }
+
+    [Fact]
+    public async Task A_redirect_to_another_site_is_not_followed_and_not_passed_on_and_the_second_site_sees_nothing()
+    {
+        using var second = new Site(_ => Ok("second"));
+        using var first = new Site(path => Moved(second.At("localhost", "/target")));
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(first.At("127.0.0.1", "/clip.mp4"));
+        Assert.Equal(1, first.Requests);
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);   // the engine is not told where to go
+        Assert.Null(reply.Headers.Location);
+        Assert.Equal(second.At("localhost", "/target"), Assert.Single(blocked));
+        Assert.Equal(0, second.Requests);
+    }
+
+    [Fact]
+    public async Task A_redirect_inside_the_same_site_is_followed()
+    {
+        using var real = new Site(path => path == "/start" ? "HTTP/1.1 302 Found\r\nLocation: /end\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" : Ok("the end"));
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => Assert.Fail("a same-site redirect is not blocked"));
+        using var client = Through(gate);
+        using var first = await client.GetAsync(real.At("127.0.0.1", "/start"));
+        Assert.Equal(HttpStatusCode.Found, first.StatusCode);
+        Assert.Equal("/end", first.Headers.Location!.ToString());
+        Assert.Equal("the end", await client.GetStringAsync(real.At("127.0.0.1", "/end")));
+    }
+
+    [Fact]
+    public async Task A_redirect_to_an_https_address_is_blocked_too()
+    {
+        using var first = new Site(_ => "HTTP/1.1 301 Moved\r\nLocation: https://127.0.0.1:1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(first.At("127.0.0.1", "/a"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Equal("https", Assert.Single(blocked).Scheme);
+    }
+
+    [Fact]
+    public async Task A_tunnel_request_is_refused_and_never_connects()
+    {
+        using var site = new Site(_ => Ok("x"));
+        using var gate = new SiteGate(_ => true, _ => { });
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(gate.Proxy.Host, gate.Proxy.Port);
+        var stream = tcp.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT 127.0.0.1:{site.Port} HTTP/1.1\r\nHost: 127.0.0.1:{site.Port}\r\n\r\n"));
+        var buffer = new byte[64];
+        int n = await stream.ReadAsync(buffer);
+        Assert.StartsWith("HTTP/1.1 4", Encoding.ASCII.GetString(buffer, 0, n));
+        Assert.Equal(0, site.Requests);
+    }
+}

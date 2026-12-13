@@ -104,7 +104,9 @@ while (!quit && Console.ReadLine() is { } line)
                         shown.Playing = engine.PlayUrl(shown.Frame, command.Map, command.Loop,
                             block => Console.WriteLine($"sound {id} {Convert.ToBase64String(block)}"),
                             (frames, samples, rms) => Console.WriteLine($"ended {id} frames={frames} samples={samples} rms={rms}"),
-                            reason => Console.WriteLine($"error {id} {reason}"));
+                            reason => Console.WriteLine($"error {id} {reason}"),
+                            site => { lock (shown.Allowed) return shown.Allowed.Contains(site); },
+                            address => Console.WriteLine($"needsite {id} {address}"));
                         Console.WriteLine($"playing {id}");
                     }
                     catch (InvalidOperationException e)
@@ -112,6 +114,10 @@ while (!quit && Console.ReadLine() is { } line)
                         Console.WriteLine($"error {id} {e.Message}");
                     }
                 }
+                break;
+            case "allow":
+                if (surfaces.TryGetValue(command.Id, out var granted))
+                    lock (granted.Allowed) granted.Allowed.Add(command.Map.ToLowerInvariant());
                 break;
             case "open":
                 try
@@ -144,6 +150,8 @@ internal sealed class Surface(SharedFrame frame, byte[] pixels)
     public SharedFrame Frame { get; } = frame;
     public byte[] Pixels { get; } = pixels;
     public VlcEngine.Session? Playing { get; set; }
+    /// <summary>The further sites this surface may fetch from (the person allowed them); the video's own site is always allowed. Locked on itself: the gate asks from its own threads.</summary>
+    public HashSet<string> Allowed { get; } = new(StringComparer.Ordinal);
 }
 
 internal static class Linux

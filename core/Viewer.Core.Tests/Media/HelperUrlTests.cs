@@ -94,10 +94,52 @@ public sealed class HelperUrlTests
         Assert.Equal(["playing 1"], said);
     }
 
+    [Fact]
+    public void An_allow_command_and_a_need_site_reply_cross_the_wire()
+    {
+        var allow = new HelperCommand("allow", 4, Map: "cdn.example.org");
+        Assert.Equal("allow 4 cdn.example.org", HelperWire.Format(allow));
+        Assert.Equal(allow, HelperWire.Parse("allow 4 cdn.example.org"));
+        foreach (var line in new[] { "allow", "allow 4", "allow x cdn.example.org", "allow 4 two words", "allow -1 cdn.example.org" })
+            Assert.Null(HelperWire.Parse(line));
+        Assert.Equal(new HelperReply("needsite", 4, Detail: "http://cdn.example.org:8080/a/b.mp4?x=1"), HelperWire.ParseReply("needsite 4 http://cdn.example.org:8080/a/b.mp4?x=1"));
+        foreach (var line in new[] { "needsite", "needsite 4", "needsite x http://a/", "needsite 4 " })
+            Assert.Null(HelperWire.ParseReply(line));
+    }
+
+    [Fact]
+    public void The_client_tells_the_helper_a_site_only_for_an_open_surface_and_a_plain_host_name()
+    {
+        var (client, link) = Rig();
+        Assert.False(client.AllowSite("parcel", "cdn.example.org"));
+        client.Open("parcel", 16, 16);
+        Assert.False(client.AllowSite("other", "cdn.example.org"));
+        foreach (var bad in new[] { "", "a b", "cdn.example.org\nquit", "http://cdn.example.org", "cdn.example.org:80", "a\rb" })
+            Assert.False(client.AllowSite("parcel", bad), bad);
+        Assert.DoesNotContain(link.Sent, line => line.StartsWith("allow", StringComparison.Ordinal));
+        Assert.True(client.AllowSite("parcel", "CDN.example.org"));
+        Assert.Equal("allow 1 cdn.example.org", link.Sent[^1]);
+    }
+
+    [Fact]
+    public void A_need_site_reply_reaches_the_event_by_surface_key_and_is_logged_without_its_address()
+    {
+        var (client, link) = Rig();
+        client.Open("parcel", 16, 16);
+        client.Open("face:1:0", 16, 16);
+        var needed = new List<(string Key, Uri Address)>();
+        client.NeedSite += (key, address) => needed.Add((key, address));
+        link.Replies.Enqueue("needsite 2 http://cdn.example.org/b.mp4?token=1");
+        link.Replies.Enqueue("needsite 9 http://cdn.example.org/b.mp4");   // a surface that is not open
+        link.Replies.Enqueue("needsite 1 not an address");
+        client.Poll();
+        Assert.Equal([("face:1:0", new Uri("http://cdn.example.org/b.mp4?token=1"))], needed);
+    }
+
     // ---- with the pack: the real engine plays the clip from a local http server
 
     /// <summary>Serves one file over http on the loopback address, with byte ranges, and counts the requests.</summary>
-    private sealed class ClipServer : IDisposable
+    internal sealed class ClipServer : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _stop = new();
@@ -105,8 +147,12 @@ public sealed class HelperUrlTests
         private int _requests;
         public readonly ConcurrentQueue<string> Heads = new();
 
-        public ClipServer(string path)
+        private readonly Func<string, Uri?>? _redirect;
+
+        /// <param name="redirect">For a path, the address to send the engine to instead (a 302), or null to serve the clip.</param>
+        public ClipServer(string path, Func<string, Uri?>? redirect = null)
         {
+            _redirect = redirect;
             _file = File.ReadAllBytes(path);
             _listener.Start();
             _ = Task.Run(async () =>
@@ -123,7 +169,8 @@ public sealed class HelperUrlTests
             });
         }
 
-        public Uri Address => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/test-clip.mp4");
+        public Uri Address => At("127.0.0.1", "/test-clip.mp4");
+        public Uri At(string host, string path) => new($"http://{host}:{((IPEndPoint)_listener.LocalEndpoint).Port}{path}");
         public int Requests => Volatile.Read(ref _requests);
 
         private async Task Serve(TcpClient client)
@@ -140,6 +187,11 @@ public sealed class HelperUrlTests
                         if (await stream.ReadAsync(one, _stop.Token) == 0) return; else head.Append((char)one[0]);
                     Interlocked.Increment(ref _requests);
                     Heads.Enqueue(head.ToString().Replace("\r\n", " / "));
+                    if (_redirect?.Invoke(head.ToString().Split(' ')[1]) is { } elsewhere)
+                    {
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: {elsewhere}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"), _stop.Token);
+                        return;
+                    }
                     long from = 0, to = _file.Length - 1;
                     bool ranged = false;
                     foreach (var line in head.ToString().Split("\r\n"))
@@ -251,5 +303,72 @@ public sealed class HelperUrlTests
             Assert.StartsWith("error 1 ", Next(l => l.StartsWith("error 1 ", StringComparison.Ordinal)));
         }
         Assert.Equal(0, server.Requests);
+    }
+
+    /// <summary>Starts the real helper with the pack and one open surface; returns the link and a way to wait for a line.</summary>
+    private static (HelperProcessLink Link, Func<Func<string, bool>, string> Next, SharedFrame Frame) StartHelper(List<string> lines)
+    {
+        var link = HelperProcessLink.Start(Program);
+        var clock = Stopwatch.StartNew();
+        string Next(Func<string, bool> match)
+        {
+            while (clock.Elapsed < TimeSpan.FromSeconds(90))
+            {
+                while (link.TryReceive(out var line))
+                {
+                    lines.Add(line);
+                    if (match(line)) return line;
+                }
+                Thread.Sleep(10);
+            }
+            throw new TimeoutException(string.Join("|", lines));
+        }
+        var frame = SharedFrame.Create(64, 64);
+        link.Send(HelperWire.Format(new HelperCommand("open", 1, 64, 64, frame.Name)));
+        Next(l => l == "opened 1");
+        link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));
+        Next(l => l == "pack loaded");
+        return (link, Next, frame);
+    }
+
+    [VideoPackFact]
+    public void A_redirect_to_another_site_stops_the_helper_with_no_request_to_that_site_until_the_person_allows_it()
+    {
+        using var second = new ClipServer(ClipFile);   // the second site, "localhost", serves the real clip
+        using var first = new ClipServer(ClipFile, path => path == "/go" ? second.At("localhost", "/test-clip.mp4") : null);
+        var lines = new List<string>();
+        var (link, next, frame) = StartHelper(lines);
+        using var _ = link;
+        using var __ = frame;
+        link.Send($"playurl 1 0 {first.At("127.0.0.1", "/go")}");
+        string asked = next(l => l.StartsWith("needsite 1 ", StringComparison.Ordinal));
+        Assert.Equal($"needsite 1 {second.At("localhost", "/test-clip.mp4")}", asked);
+        Assert.True(first.Requests >= 1, "the first site was fetched (it is the allowed one)");
+        Thread.Sleep(500);   // nothing may arrive late: the engine had nothing to follow
+        Assert.Equal(0, second.Requests);
+        Assert.DoesNotContain(lines, l => l.StartsWith("ended ", StringComparison.Ordinal));
+        // refusal: the viewer sends nothing more; the second site never sees a request
+        // allowance: the viewer tells the helper and plays again, and now the redirect is followed
+        link.Send("allow 1 localhost");
+        link.Send($"playurl 1 0 {first.At("127.0.0.1", "/go")}");
+        string ended = next(l => l.StartsWith("ended 1 ", StringComparison.Ordinal));
+        Assert.InRange(HelperWire.ParseReply(ended)!.Frames, 45, 55);
+        Assert.True(second.Requests >= 1, "after the answer the second site was fetched");
+    }
+
+    [VideoPackFact]
+    public void A_redirect_inside_the_same_site_is_followed_by_the_helper_without_asking()
+    {
+        var lines = new List<string>();
+        var (link, next, frame) = StartHelper(lines);
+        using var _ = link;
+        using var __ = frame;
+        // the same server redirects /go to its own clip, by the same host name
+        using var one = new ClipServer(ClipFile, path => path == "/go" ? new Uri("/test-clip.mp4", UriKind.Relative) : null);
+        link.Send($"playurl 1 0 {one.At("127.0.0.1", "/go")}");
+        string ended = next(l => l.StartsWith("ended 1 ", StringComparison.Ordinal) || l.StartsWith("needsite ", StringComparison.Ordinal) || l.StartsWith("error ", StringComparison.Ordinal));
+        Assert.StartsWith("ended 1 ", ended);
+        Assert.DoesNotContain(lines, l => l.StartsWith("needsite", StringComparison.Ordinal));
+        Assert.True(one.Requests >= 2, "the redirect and then the clip");
     }
 }

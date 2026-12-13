@@ -123,6 +123,14 @@ public partial class Main
                 _mediaRefusals.Enqueue((why, address));
         };
         media.Helper.Sound += (key, data) => _mediaMixer.Push(key, data.Span);
+        // the helper stopped a video because it leads to another site (a redirect, a playlist or manifest entry): the person is asked about that
+        // site as about any other, and nothing was requested from it; the surface plays again when it is allowed
+        media.Helper.NeedSite += (key, address) =>
+        {
+            Log.Info("media.video.needsite", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("site", address.Host));
+            media.Video?.NeedSite(key, address);
+            media.PlannedAt = 0;
+        };
         Log.Info("media.video.ready");
     }
 
@@ -168,7 +176,7 @@ public partial class Main
             if (!helper.Keys.Contains(key))
                 media.Playing.Remove(key);
         foreach (var (key, want) in media.Allowed)
-            if (helper.Keys.Contains(key) && (!media.Playing.TryGetValue(key, out var playing) || playing != want) && helper.PlayUrl(key, want.Address, want.Loop))
+            if (helper.Keys.Contains(key) && (!media.Playing.TryGetValue(key, out var playing) || playing != want) && PlayVideo(media, key, want))
             {
                 media.Playing[key] = want;
                 Log.Info("media.video.play", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("site", want.Address.Host));
@@ -190,6 +198,14 @@ public partial class Main
             old.Dispose();
             picture.Dispose();
         }
+    }
+
+    /// <summary>Tells the helper the further sites the person allowed for this surface, then starts the video.</summary>
+    private static bool PlayVideo(MediaSurfaces media, string key, (Uri Address, bool Loop) want)
+    {
+        foreach (var site in media.Video?.ExtraSites(key) ?? [])
+            media.Helper.AllowSite(key, site);
+        return media.Helper.PlayUrl(key, want.Address, want.Loop);
     }
 
     /// <summary>

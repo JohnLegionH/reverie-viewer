@@ -28,6 +28,35 @@ public sealed class VideoPlayback(MediaConsent consent)
     /// <summary>True while a question is open.</summary>
     public bool Waiting { get; private set; }
 
+    // for each surface: the address it asked for when the helper stopped it, and the further sites that address led to (a redirect, a playlist)
+    private readonly Dictionary<string, (string Address, List<Uri> Sites)> _further = new(StringComparer.Ordinal);
+    // surface and address (as in _told) whose video led somewhere that is never played (https): it stays stopped
+    private readonly HashSet<string> _ended = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _lastAddress = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The helper stopped the surface because its video leads to another site (a redirect, or a playlist or manifest naming one). Nothing was
+    /// requested from that site. It is asked about like any site; until it is allowed the surface plays nothing, and a refusal ends playback.
+    /// A site that is not plain http is refused with the plain message instead of being asked about.
+    /// </summary>
+    public void NeedSite(string key, Uri address)
+    {
+        var kind = VideoAddress.Check(address.AbsoluteUri, out _);
+        if (kind != VideoAddressKind.Ok)
+        {
+            if (_told.Add(key + "\n" + address.AbsoluteUri)) Refused?.Invoke(key, kind, address.AbsoluteUri);
+            _ended.Add(key + "\n" + _lastAddress.GetValueOrDefault(key, ""));
+            return;
+        }
+        string asked = _lastAddress.GetValueOrDefault(key, "");
+        if (!_further.TryGetValue(key, out var known) || known.Address != asked) _further[key] = known = (asked, []);
+        if (!known.Sites.Any(u => RadioUrl.Site(u) == RadioUrl.Site(address))) known.Sites.Add(address);
+    }
+
+    /// <summary>The further sites of a surface the person has allowed: the helper is told them before the video starts again.</summary>
+    public IReadOnlyList<string> ExtraSites(string key) =>
+        _further.TryGetValue(key, out var known) ? known.Sites.Select(RadioUrl.Site).Where(site => consent.AnswerFor(MediaKind.Video, site) == SiteAnswer.Play).ToList() : [];
+
     public IReadOnlyDictionary<string, (Uri Address, bool Loop)> Decide(IReadOnlyList<VideoWant> wanted, Action changed)
     {
         Waiting = false;
@@ -36,6 +65,9 @@ public sealed class VideoPlayback(MediaConsent consent)
             // off, or nothing wanted: nothing to decide, nothing allocated, and an open question goes
             consent.Release(MediaKind.Video);
             _told.Clear();
+            _further.Clear();
+            _lastAddress.Clear();
+            _ended.Clear();
             return Nothing;
         }
         var allowed = new Dictionary<string, (Uri, bool)>(StringComparer.Ordinal);
@@ -56,9 +88,17 @@ public sealed class VideoPlayback(MediaConsent consent)
             }
             if (!On)
                 continue;
+            _lastAddress[want.Key] = want.Address;
+            if (_ended.Contains(told))
+                continue;
+            if (_further.TryGetValue(want.Key, out var known) && known.Address != want.Address) _further.Remove(want.Key);   // another video: what the old one led to is forgotten
             switch (consent.AnswerFor(MediaKind.Video, RadioUrl.Site(uri)))
             {
                 case SiteAnswer.Play:
+                    // every site the video led to must be allowed too; one refused ends it, one not yet answered is asked about
+                    var more = _further.TryGetValue(want.Key, out var leads) ? leads.Sites : [];
+                    if (more.Any(u => consent.AnswerFor(MediaKind.Video, RadioUrl.Site(u)) == SiteAnswer.DontPlay)) break;
+                    if (more.FirstOrDefault(u => consent.AnswerFor(MediaKind.Video, RadioUrl.Site(u)) == SiteAnswer.Ask) is { } unanswered) { toAsk ??= unanswered; break; }
                     allowed[want.Key] = (uri, want.Loop);
                     break;
                 case SiteAnswer.Ask:
@@ -68,6 +108,9 @@ public sealed class VideoPlayback(MediaConsent consent)
         }
         // a refusal is told again if the address comes back after it was gone
         _told.IntersectWith(here);
+        _ended.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
+        foreach (var gone in _further.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _further.Remove(gone);
+        foreach (var gone in _lastAddress.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _lastAddress.Remove(gone);
         if (toAsk is not null)
         {
             // only the first unanswered site is asked about: asking about a second one would take the open question away

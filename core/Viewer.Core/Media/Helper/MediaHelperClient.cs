@@ -113,6 +113,19 @@ public sealed class MediaHelperClient : IDisposable
     /// </summary>
     public event Action<string, ReadOnlyMemory<byte>>? Sound;
 
+    /// <summary>Tells the helper that a surface may fetch from one more site (the person allowed it). False for an unknown surface or a site that is not a plain host name.</summary>
+    public bool AllowSite(string key, string site)
+    {
+        if (_link is null || !_surfaces.TryGetValue(key, out var surface)) return false;
+        site = site.ToLowerInvariant();
+        if (site.Length == 0 || site.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_'))) return false;
+        _link.Send(HelperWire.Format(new HelperCommand("allow", surface.Id, Map: site)));
+        return true;
+    }
+
+    /// <summary>The helper stopped a surface because its video leads to a site it was not told to allow: the surface's key and the address. Raised from <see cref="Poll"/>.</summary>
+    public event Action<string, Uri>? NeedSite;
+
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
 
     public bool Running => _link is not null;
@@ -200,6 +213,11 @@ public sealed class MediaHelperClient : IDisposable
                 RaiseSound(line);
                 continue;
             }
+            if (line.StartsWith("needsite ", StringComparison.Ordinal))
+            {
+                RaiseNeedSite(line);
+                continue;
+            }
             _log?.Info("media.helper.said", CoreLog.F("line", line));
             Said?.Invoke(line);
         }
@@ -210,6 +228,19 @@ public sealed class MediaHelperClient : IDisposable
         _link = null;
         foreach (var surface in _surfaces.Values) surface.Frame.Dispose();
         _surfaces.Clear();
+    }
+
+    private void RaiseNeedSite(string line)
+    {
+        if (HelperWire.ParseReply(line) is not { Kind: "needsite" } reply || !Uri.TryCreate(reply.Detail, UriKind.Absolute, out var address)) return;
+        foreach (var (key, surface) in _surfaces)
+        {
+            if (surface.Id != reply.Id) continue;
+            // the address may carry a token in its query: only the site is logged
+            _log?.Info("media.helper.needsite", CoreLog.F("site", address.Host));
+            NeedSite?.Invoke(key, address);
+            return;
+        }
     }
 
     private void RaiseSound(string line)
