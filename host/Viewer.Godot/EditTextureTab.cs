@@ -253,8 +253,15 @@ public sealed class EditTextureTab
     public object MediaRowState() => new
     {
         text = _mediaName.Text, add = !_mediaAdd.Disabled, edit = !_mediaEdit.Disabled, remove = !_mediaRemove.Disabled,
-        window = _mediaShell?.Shell.Floaters.IsOpen(MediaSettingsWindow.FloaterId) ?? false,
+        window = _mediaShell?.Shell.Floaters.IsOpen(MediaSettingsWindow.FloaterId) ?? false, waiting = _removeWaiting, note = _mediaNote.Visible ? _mediaNote.Text : "",
     };
+
+    /// <summary>Remove as pressed with the question answered yes (the automation's stand-in); true when it was sent.</summary>
+    public bool RemoveMediaConfirmed()
+    {
+        SendRemove(_edit());
+        return _removeWaiting;
+    }
 
     /// <summary>Add: with several faces selected the official viewer asks first, then opens the settings window (onClickBtnAddMedia).</summary>
     public void AddMedia()
@@ -283,7 +290,11 @@ public sealed class EditTextureTab
         if (_edit() is not { } e || !PrimMediaEdit.CanRemove(e.MediaState().Editable, e.MediaState().Row))
             return;
         if (Ask is { } ask)
-            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => SendRemove(_edit())));
+        {
+            // Yes acts on the faces the question was asked about: if the selection moved while it was open, nothing is removed
+            string asked = e.MediaSelectionKey();
+            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => { if (_edit() is { } now && now.MediaSelectionKey() == asked) SendRemove(now); }));
+        }
         else
             SendRemove(e);
     }
@@ -308,8 +319,13 @@ public sealed class EditTextureTab
     /// <summary>Called every frame by the Build window; does nothing unless a Remove is waiting for the region.</summary>
     public void PollMedia()
     {
-        if (!_removeWaiting || _edit() is not { } e)
+        if (!_removeWaiting)
             return;
+        if (_edit() is not { } e)
+        {
+            _removeWaiting = false;
+            return;
+        }
         switch (e.RemoveOutcome())
         {
             case EditController.MediaRemoveOutcome.Done:

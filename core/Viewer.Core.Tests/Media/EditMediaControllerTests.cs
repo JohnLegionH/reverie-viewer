@@ -202,4 +202,39 @@ public sealed class EditMediaControllerTests
         Assert.Equal(EditController.MediaRemoveOutcome.None, r.C.RemoveOutcome());
         Assert.NotNull(r.C.MediaRefusal);
     }
+
+    [Fact]
+    public void A_pending_Remove_is_dropped_when_the_selection_moves_to_other_faces()
+    {
+        var r = Make();
+        r.Media = [PrimMediaEdit.Default(3) with { HomeUrl = "http://b.example.org/" }];
+        r.C.SelectFaceIndexes([3]);
+        Assert.True(r.C.RemoveMedia());
+        r.C.SelectFaceIndexes([1]);
+        r.Media = [];
+        Assert.Equal(EditController.MediaRemoveOutcome.None, r.C.RemoveOutcome());
+    }
+
+    [Fact]
+    public void Adding_media_back_while_a_Remove_waits_does_not_end_in_a_false_failure()
+    {
+        var r = Make();
+        long now = 1000;
+        r.C.NowMs = () => now;
+        r.Media = [PrimMediaEdit.Default(3) with { HomeUrl = "http://b.example.org/" }];
+        r.C.SelectFaceIndexes([3]);
+        Assert.True(r.C.RemoveMedia());
+        Assert.True(r.C.SetMedia(new MediaPatch(HomeUrl: "http://c.example.org/")));
+        now += r.C.RemoveWaitMs + 1;
+        Assert.Equal(EditController.MediaRemoveOutcome.None, r.C.RemoveOutcome());
+    }
+
+    [Fact]
+    public void An_empty_address_does_not_put_media_on_a_face_without_it()
+    {
+        var r = Make();
+        r.C.SelectFaceIndexes([2]);
+        Assert.False(r.C.SetMedia(new MediaPatch(HomeUrl: "")));
+        Assert.Empty(r.Sent);
+    }
 }

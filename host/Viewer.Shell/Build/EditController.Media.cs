@@ -61,6 +61,7 @@ public sealed partial class EditController
     public bool SetMedia(MediaPatch patch)
     {
         MediaRefusal = null;
+        _removing = null;
         if (!MediaState().Editable)
         {
             MediaRefusal = "edit.media.cannot";
@@ -90,6 +91,10 @@ public sealed partial class EditController
     public Func<long> NowMs { get; set; } = () => Environment.TickCount64;
 
     private List<(Guid Object, int Face)>? _removing;
+    private string _removeKey = "";
+
+    /// <summary>The selected faces as text, to tell whether the selection is still the one a question or a pending Remove was about.</summary>
+    public string MediaSelectionKey() => string.Join(";", FaceTargets().Select(t => $"{t.Prim.Id.LocalId}:{string.Join(",", t.Faces.OrderBy(f => f))}"));
     private long _removeDeadline;
 
     /// <summary>Checks the pending Remove against what the region now holds. Done and Failed are reported once, then the state is None.</summary>
@@ -97,6 +102,11 @@ public sealed partial class EditController
     {
         if (_removing is null)
             return MediaRemoveOutcome.None;
+        if (MediaSelectionKey() != _removeKey)
+        {
+            _removing = null;   // the selection moved on: the answer is no longer about what is selected
+            return MediaRemoveOutcome.None;
+        }
         bool gone = _removing.All(r => !(MediaOf?.Invoke(r.Object) ?? []).Any(e => e.Face == r.Face));
         if (gone)
         {
@@ -135,7 +145,10 @@ public sealed partial class EditController
             }
         }
         if (any)
+        {
             _removeDeadline = NowMs() + RemoveWaitMs;
+            _removeKey = MediaSelectionKey();
+        }
         return any;
     }
 

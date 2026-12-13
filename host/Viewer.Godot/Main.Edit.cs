@@ -489,7 +489,7 @@ public partial class Main
                 }).ToArray();
                 break;
             case "media_remove":   // Remove as pressed, the question answered yes
-                done = e.RemoveMedia();
+                done = _editPanel.TextureTab.RemoveMediaConfirmed();
                 break;
             case "linked": e.EditLinked = text == "on"; break;
             case "copy_selection": e.CopySelection = text == "on"; break;

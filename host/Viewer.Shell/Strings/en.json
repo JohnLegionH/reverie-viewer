@@ -1268,7 +1268,7 @@
   "edit.media.site_too_many": "That is the most allowed sites the region keeps ({0}), so this site was not added.",
   "edit.media.site_too_big": "This site was not added. The region keeps at most {0} bytes of allowed sites in all, counting one extra for each site, and {1} are left.",
   "edit.media.remove_failed": "The region did not take the media off, so it is still shown.",
-  "edit.media.too_many_sites": "There are more allowed sites than the region accepts, so the change was not sent.",
+  "edit.media.too_many_sites": "The allowed sites are more, or longer, than the region accepts, so the change was not sent.",
   "edit.media.title": "Media settings",
   "edit.media.s.address": "Address and size",
   "edit.media.s.play": "Playing",

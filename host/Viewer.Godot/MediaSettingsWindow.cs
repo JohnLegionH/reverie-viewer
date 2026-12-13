@@ -383,6 +383,8 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         switch (field)
         {
             case "home": _home.Text = value; Touch("home"); break;
+            case "site_add": _siteEntry.Text = value; AddSite(); break;
+            case "whitelist_on": _whitelistOn.ButtonPressed = value == "true"; break;
             case "auto_play": _autoPlay.ButtonPressed = value == "true"; break;
             case "auto_loop": _autoLoop.ButtonPressed = value == "true"; break;
             case "auto_zoom": _autoZoom.ButtonPressed = value == "true"; break;

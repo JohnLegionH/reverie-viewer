@@ -358,16 +358,43 @@ try {
                detail = "window opened with home '$($shown.home)'; row now '$($r.text)'; B's own state: $line" }
         }
 
+        # 5b the limits as a person meets them: an address that is short in letters and long in bytes, and a site list that is full
+        Step "5b" "limits are bytes, with a plain message" {
+            Select-Face $A $script:boxA "1"
+            [void](Wait-Until { $x = Row $A; if ($x -and $x.edit) { $x } } 10)
+            [void](Edit $A @{ action = "media_open"; text = "edit" })
+            Start-Sleep -Milliseconds 800
+            $accent = [string][char]0x00E9
+            $long = "http://media.example.org/" + ($accent * 600)    # 625 letters, 1,225 bytes
+            [void](Edit $A @{ action = "media_field"; text = "home=$long" })
+            $w1 = (Edit $A @{ action = "media_window" }).done
+            Shot2 $A "7-address-too-long-in-bytes"
+            [void](Edit $A @{ action = "media_field"; text = "home=$url2" })
+            $w2 = (Edit $A @{ action = "media_window" }).done
+            [void](Edit $A @{ action = "media_field"; text = "whitelist_on=true" })
+            [void](Edit $A @{ action = "media_field"; text = ("site_add=" + ($accent * 600)) })
+            $w3 = (Edit $A @{ action = "media_window" }).done
+            Shot2 $A "8-site-too-big"
+            for ($n = 0; $n -lt 3; $n++) { [void](Edit $A @{ action = "media_field"; text = ("site_add=site$n.example.org/*") }) }
+            $w4 = (Edit $A @{ action = "media_window" }).done
+            [void](Edit $A @{ action = "media_ok" })
+            @{ pass = ((-not $w1.ok_enabled) -and $w1.limit -match "bytes" -and $w2.ok_enabled -and -not $w2.limit -and $w3.limit -match "not added" -and @($w3.sites).Count -eq 0 -and @($w4.sites).Count -eq 3)
+               detail = "long address: OK enabled $($w1.ok_enabled), message '$($w1.limit)'; short address again: OK enabled $($w2.ok_enabled); 600 accented letters as a site: '$($w3.limit)', sites $(@($w3.sites).Count); three sites added: $(@($w4.sites).Count)" }
+        }
+
         # 6 A removes it; B sees none
         Step "6" "A removes, B sees none" {
             Select-Face $A $script:boxA "1"
             [void](Wait-Until { $x = Row $A; if ($x -and $x.remove) { $x } } 10)
+            [void](Edit $A @{ action = "media_open"; text = "edit" })
+            Start-Sleep -Milliseconds 500
             $sent = (Edit $A @{ action = "media_remove" }).done
-            $r = Wait-Until { $x = Row $A; if ($x -and $x.text -eq "None") { $x } } 15
+            $r0 = Row $A    # straight after the press: the region has not answered, so the media is still shown and the window still open
+            $r = Wait-Until { $x = Row $A; if ($x -and $x.text -eq "None" -and -not $x.window) { $x } } 15
             Shot2 $A "6-row-after-remove"
             $id = [string]$script:boxA.id
             $none = Wait-Until { if (-not (Seen $B $id 1)) { "none" } } 30
-            @{ pass = ([bool]$sent -and [bool]$r -and [bool]$none); detail = "remove sent $sent; A's row '$($r.text)'; B holds no media for the face: $([bool]$none)" }
+            @{ pass = ([bool]$sent -and [bool]$r -and [bool]$none); detail = "remove sent $sent; straight after: row '$($r0.text)', window open $($r0.window), waiting $($r0.waiting); later: row '$($r.text)', window open $($r.window); B holds no media for the face: $([bool]$none)" }
         }
 
         # 7 A adds media again and relogs: it is still there
