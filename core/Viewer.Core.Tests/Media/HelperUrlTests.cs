@@ -265,7 +265,9 @@ public sealed class HelperUrlTests
         Assert.True(server.Requests >= 1, "the helper fetched the clip from the local server");
         Assert.True(seen.Count >= 10, $"the surface showed changing pictures ({seen.Count})");
         // the sound arrived at the viewer's side: about two seconds of 16-bit mono at 44100 Hz, with the tone's level
-        Assert.InRange(soundBytes / 2, 80_000, 100_000);
+        // what the engine decoded, what the pipe delivered, and the wall clock are three different things: say which one fails
+        Assert.True(soundBytes / 2 == reply.Samples, $"the pipe lost sound: the helper decoded {reply.Samples} samples, the viewer's side received {soundBytes / 2}");
+        Assert.True(reply.Samples is >= 80_000 and <= 100_000, $"the engine decoded {reply.Samples} samples of the clip's two seconds (range 80000-100000)");
         double rms = Math.Sqrt(sumOfSquares / (soundBytes / 2));
         Assert.InRange(rms, 9_000, 12_500);
         // played at the speed of the clip (two seconds), not as fast as it decodes

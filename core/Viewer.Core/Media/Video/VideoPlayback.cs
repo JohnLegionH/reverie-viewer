@@ -57,6 +57,21 @@ public sealed class VideoPlayback(MediaConsent consent)
     public IReadOnlyList<string> ExtraSites(string key) =>
         _further.TryGetValue(key, out var known) ? known.Sites.Select(RadioUrl.Site).Where(site => consent.AnswerFor(MediaKind.Video, site) == SiteAnswer.Play).ToList() : [];
 
+    // kept out of Decide: a lambda over its parameter would make the compiler allocate a closure on every call, also the early ones that return at once
+    private void ForgetGone(IReadOnlyList<VideoWant> wanted)
+    {
+        _ended.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
+        foreach (var gone in _further.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _further.Remove(gone);
+        foreach (var gone in _lastAddress.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _lastAddress.Remove(gone);
+    }
+
+    private void ForgetRedirects()
+    {
+        _further.Clear();
+        _lastAddress.Clear();
+        _ended.Clear();
+    }
+
     public IReadOnlyDictionary<string, (Uri Address, bool Loop)> Decide(IReadOnlyList<VideoWant> wanted, Action changed)
     {
         Waiting = false;
@@ -65,9 +80,8 @@ public sealed class VideoPlayback(MediaConsent consent)
             // off, or nothing wanted: nothing to decide, nothing allocated, and an open question goes
             consent.Release(MediaKind.Video);
             _told.Clear();
-            _further.Clear();
-            _lastAddress.Clear();
-            _ended.Clear();
+            if (_further.Count > 0 || _lastAddress.Count > 0 || _ended.Count > 0)
+                ForgetRedirects();
             return Nothing;
         }
         var allowed = new Dictionary<string, (Uri, bool)>(StringComparer.Ordinal);
@@ -108,9 +122,7 @@ public sealed class VideoPlayback(MediaConsent consent)
         }
         // a refusal is told again if the address comes back after it was gone
         _told.IntersectWith(here);
-        _ended.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
-        foreach (var gone in _further.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _further.Remove(gone);
-        foreach (var gone in _lastAddress.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _lastAddress.Remove(gone);
+        ForgetGone(wanted);
         if (toAsk is not null)
         {
             // only the first unanswered site is asked about: asking about a second one would take the open question away

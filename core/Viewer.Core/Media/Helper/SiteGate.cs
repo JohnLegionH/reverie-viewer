@@ -17,7 +17,7 @@ namespace Viewer.Core.Media.Helper;
 public sealed class SiteGate : IDisposable
 {
     private const int MaxHead = 16 * 1024;
-    private static readonly string[] NotPassedOn = ["host", "proxy-connection", "proxy-authorization", "connection", "keep-alive", "te", "upgrade"];
+    private static bool NotPassedOn(string header) => header is "host" or "proxy-connection" or "proxy-authorization" or "connection" or "keep-alive" or "te" or "upgrade";
 
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
@@ -71,7 +71,7 @@ public sealed class SiteGate : IDisposable
             foreach (var line in lines.Skip(1))
             {
                 int colon = line.IndexOf(':');
-                if (colon > 0 && !NotPassedOn.Contains(line[..colon].Trim().ToLowerInvariant())) up.Append(line).Append("\r\n");
+                if (colon > 0 && !NotPassedOn(line[..colon].Trim().ToLowerInvariant())) up.Append(line).Append("\r\n");
             }
             up.Append("Connection: close\r\n\r\n");
             using var upstream = new TcpClient();
