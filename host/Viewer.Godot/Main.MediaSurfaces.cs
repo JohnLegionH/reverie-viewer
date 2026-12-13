@@ -129,6 +129,9 @@ public partial class Main
         {
             Log.Info("media.video.needsite", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("site", address.Host));
             media.Video?.NeedSite(key, address);
+            // a site the person allowed before: the video is sent again at once, now with that site allowed (a site not answered yet closes the surface instead)
+            if (media.Video?.ExtraSites(key).Contains(address.Host.ToLowerInvariant()) == true)
+                media.Playing.Remove(key);
             media.PlannedAt = 0;
         };
         Log.Info("media.video.ready");

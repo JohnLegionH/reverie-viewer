@@ -104,8 +104,9 @@ internal sealed class VlcEngine : IDisposable
             if (_media == IntPtr.Zero) throw new InvalidOperationException(isUrl ? "libvlc cannot open that address" : "libvlc cannot open that file");
             if (isUrl)
             {
-                // every request the engine makes (the address, a redirect, a playlist or manifest entry, a segment) goes through the gate, which
-                // lets only the sites the person allowed through: the first request for any other site is not made, and the viewer is told
+                // the engine is told to fetch http through the gate, which lets only the sites the person allowed through: a request or redirect for
+                // any other http site is not made, and the viewer is told. Other schemes are not given to the engine (see PlayUrl), but a redirect
+                // or playlist entry that names one is only caught when it comes as a redirect the gate sees; the engine is not otherwise restricted.
                 _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null));
                 api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
                 api.MediaAddOption(_media, ":no-http-forward-cookies");

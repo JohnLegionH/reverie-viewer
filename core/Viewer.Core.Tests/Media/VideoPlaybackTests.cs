@@ -249,4 +249,18 @@ public sealed class VideoPlaybackTests
         Assert.Empty(rig.Asker.Asked);
         Assert.Equal(VideoAddressKind.Https, Assert.Single(rig.Refusals).Why);
     }
+
+    [Fact]
+    public void A_redirect_site_that_was_allowed_before_keeps_the_surface_allowed_and_is_named_for_the_helper()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        rig.Store.Set(MediaKind.Video, "cdn.example.org", SiteAnswer.Play);
+        var want = Want("parcel", "http://media.example.org/clip.mp4");
+        rig.Decide(want);
+        rig.Playback.NeedSite("parcel", new Uri("http://cdn.example.org/real.mp4"));
+        Assert.Single(rig.Decide(want));
+        Assert.Empty(rig.Asker.Asked);
+        Assert.Equal(["cdn.example.org"], rig.Playback.ExtraSites("parcel"));
+    }
 }

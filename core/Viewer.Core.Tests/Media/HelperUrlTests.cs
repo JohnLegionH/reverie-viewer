@@ -114,7 +114,7 @@ public sealed class HelperUrlTests
         Assert.False(client.AllowSite("parcel", "cdn.example.org"));
         client.Open("parcel", 16, 16);
         Assert.False(client.AllowSite("other", "cdn.example.org"));
-        foreach (var bad in new[] { "", "a b", "cdn.example.org\nquit", "http://cdn.example.org", "cdn.example.org:80", "a\rb" })
+        foreach (var bad in new[] { "", "a b", "cdn.example.org\nquit", "http://cdn.example.org", "cdn.example.org/x", "a\rb" })
             Assert.False(client.AllowSite("parcel", bad), bad);
         Assert.DoesNotContain(link.Sent, line => line.StartsWith("allow", StringComparison.Ordinal));
         Assert.True(client.AllowSite("parcel", "CDN.example.org"));

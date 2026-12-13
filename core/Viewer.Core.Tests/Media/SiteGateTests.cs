@@ -147,4 +147,21 @@ public sealed class SiteGateTests
         Assert.StartsWith("HTTP/1.1 4", Encoding.ASCII.GetString(buffer, 0, n));
         Assert.Equal(0, site.Requests);
     }
+
+    [Theory]
+    [InlineData("HTTP/1.1 302 Found\nLocation: rtsp://127.0.0.1/x\r\nContent-Length: 0\r\n\r\n")]       // a bare line feed ends the status line
+    [InlineData("HTTP/1.1 302 Found\r\nLocation : http://localhost:1/x\r\nContent-Length: 0\r\n\r\n")]  // a space before the colon
+    [InlineData("HTTP/1.1  302 Found\r\nLocation: http://localhost:1/x\r\nContent-Length: 0\r\n\r\n")]  // two spaces in the status line
+    [InlineData("HTTP/1.1 302 Found\r\nLocation: /ok\r\nLocation: http://localhost:1/x\r\nContent-Length: 0\r\n\r\n")]  // the last of two Location headers
+    [InlineData("garbage\r\nContent-Length: 0\r\n\r\n")]                                               // a status line that cannot be read
+    public async Task A_redirect_written_in_an_unusual_way_is_still_stopped(string answer)
+    {
+        using var first = new Site(_ => answer);
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(first.At("127.0.0.1", "/a"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Single(blocked);
+    }
 }

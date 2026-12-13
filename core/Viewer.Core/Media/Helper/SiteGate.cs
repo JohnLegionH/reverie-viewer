@@ -11,7 +11,8 @@ namespace Viewer.Core.Media.Helper;
 /// A plain http proxy on the loopback address that a video engine fetches through, so that the engine can only reach sites the person has allowed.
 /// A request for a site that is not allowed is not forwarded (no connection is made to it) and is reported through <c>blocked</c>; a redirect
 /// that names such a site is not passed on to the engine but reported the same way. Same-site requests and redirects pass.
-/// Only GET and HEAD of absolute http addresses pass; a tunnel (CONNECT, so https) never does. Every upstream request asks for the
+/// Only GET and HEAD of absolute http addresses pass; a tunnel (CONNECT, so https) never does. A site is a host name: the port is not part of it,
+/// and a name that resolves to a local address is reached once the person has allowed the name. Every upstream request asks for the
 /// connection to be closed after the answer, so the engine's request is the only one on a connection.
 /// </summary>
 public sealed class SiteGate : IDisposable
@@ -80,9 +81,9 @@ public sealed class SiteGate : IDisposable
             await origin.WriteAsync(Encoding.Latin1.GetBytes(up.ToString()), _stop.Token);
             var answer = await ReadHead(origin, request[0]);
             if (answer is null) { await Reply(down, 502); return; }
-            if (Redirect(answer.Value.Head, target) is { } to && (to.Scheme != Uri.UriSchemeHttp || !_allowed(to.Host.ToLowerInvariant())))
+            if (Redirects(answer.Value.Head, target).FirstOrDefault(to => to.Scheme != Uri.UriSchemeHttp || !_allowed(to.Host.ToLowerInvariant())) is { } stopped)
             {
-                _blocked(to);
+                _blocked(stopped);
                 await Reply(down, 403);
                 return;
             }
@@ -109,16 +110,27 @@ public sealed class SiteGate : IDisposable
         return null;
     }
 
-    /// <summary>Where a 3xx answer says to go, as a full address; null for any other answer.</summary>
-    private static Uri? Redirect(byte[] head, Uri from)
+    /// <summary>
+    /// Where an answer says to go, as full addresses: every Location header of an answer that is a redirect or whose status line cannot be read
+    /// (read tolerantly: a bare line feed ends a line, spaces may repeat). Empty for an ordinary answer. An address that cannot be read comes back
+    /// as about:blank, which is never allowed.
+    /// </summary>
+    private static List<Uri> Redirects(byte[] head, Uri from)
     {
-        var lines = Encoding.Latin1.GetString(head).Split("\r\n");
-        var status = lines[0].Split(' ');
-        if (status.Length < 2 || !int.TryParse(status[1], out int code) || code is < 300 or > 399) return null;
+        var lines = Encoding.Latin1.GetString(head).Replace("\r", "").Split('\n');
+        var status = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool readable = status.Length >= 2 && int.TryParse(status[1], out _);
+        bool redirect = readable && int.Parse(status[1]) is >= 300 and <= 399;
+        var found = new List<Uri>();
+        if (readable && !redirect) return found;
         foreach (var line in lines.Skip(1))
-            if (line.StartsWith("location:", StringComparison.OrdinalIgnoreCase))
-                return Uri.TryCreate(from, line[9..].Trim(), out var to) ? to : new Uri("about:blank");
-        return null;
+        {
+            int colon = line.IndexOf(':');
+            if (colon > 0 && line[..colon].Trim().Equals("location", StringComparison.OrdinalIgnoreCase))
+                found.Add(Uri.TryCreate(from, line[(colon + 1)..].Trim(), out var to) ? to : new Uri("about:blank"));
+        }
+        if (!readable && found.Count == 0) found.Add(new Uri("about:blank"));
+        return found;
     }
 
     private async Task Reply(NetworkStream stream, int code)
