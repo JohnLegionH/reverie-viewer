@@ -260,6 +260,13 @@ public static class TopBarLayout
     /// <summary>True when even the menus and the status area do not fit one row: the status area goes to the second row, after the location.</summary>
     public static bool StatusOnSecondRow(float width, float left, float centre, float right) => left + right + ZoneGap > width;
 
+    /// <summary>
+    /// True when the parcel music and video controls go to a row of their own: the status area, with those controls in it, does not fit even a row
+    /// to itself, so they leave it (the status area stays where it is, without them).
+    /// </summary>
+    public static bool MediaOnOwnRow(float width, float left, float centre, float rightWithMedia) =>
+        StatusOnSecondRow(width, left, centre, rightWithMedia) && rightWithMedia > width;
+
     /// <summary>The bar's height for the width.</summary>
     public static float Height(float width, float left, float centre, float right) =>
         LocationOnOwnRow(width, left, centre, right) ? 2 * RowHeight : RowHeight;

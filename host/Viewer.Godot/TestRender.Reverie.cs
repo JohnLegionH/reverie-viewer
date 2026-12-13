@@ -14,7 +14,7 @@ public partial class TestRender
 {
     /// <summary>The Reverie scenes --tr-ui accepts (with --tr-theme=reverie-dark or reverie-light): the top bar at 100 % and 200 %,
     /// the top bar with the World menu open, and the component gallery (every component in every state).</summary>
-    public static readonly string[] ReverieScenes = ["reverie-topbar-100", "reverie-topbar-200", "reverie-topbar-menu", "reverie-topbar-video", "reverie-topbar-video-200", "reverie-gallery"];
+    public static readonly string[] ReverieScenes = ["reverie-topbar-100", "reverie-topbar-200", "reverie-topbar-menu", "reverie-topbar-video", "reverie-topbar-video-200", "reverie-topbar-both", "reverie-topbar-both-200", "reverie-gallery"];
 
     /// <summary>Text in scripts the carried fonts do not have (CJK, Hangul, Arabic) and an emoji: the gallery shows it and the case
     /// fails when no font in the chain has a glyph for it (it would draw as boxes).</summary>
@@ -29,7 +29,7 @@ public partial class TestRender
             throw new ArgumentException("the Reverie scenes take --tr-theme=reverie-dark or reverie-light");
         var strings = StringTable.English();
         bool gallery = scene == "reverie-gallery";
-        int pct = scene is "reverie-topbar-200" or "reverie-topbar-video-200" ? 200 : 100;
+        int pct = scene is "reverie-topbar-200" or "reverie-topbar-video-200" or "reverie-topbar-both-200" ? 200 : 100;
         var size = gallery ? new Vector2I(1280, 800) : new Vector2I(1280, 400);
         UiTheme.Apply(ThemePresets.Get(look), pct);
         var rig = MakeRig(size);
@@ -65,6 +65,14 @@ public partial class TestRender
                 bar.ShowMedia(true);
                 bar.Media!.Show(true, false, 0.8);
             }
+            else if (scene.StartsWith("reverie-topbar-both", StringComparison.Ordinal))
+            {
+                // a parcel with music and video: both controls showing
+                bar.ShowMusic(true);
+                bar.Music.Show(true, false, 0.6);
+                bar.ShowMedia(true);
+                bar.Media!.Show(true, false, 0.8);
+            }
             bar.SetAnchorsPreset(Control.LayoutPreset.TopWide);
             root.AddChild(bar);
             await Frames(3);
@@ -74,13 +82,25 @@ public partial class TestRender
             // the narrow-window rule: at 200 % the 1280-pixel picture is 640 interface units wide, too narrow for one row; at 100 % it fits
             // (the video scenes only say what happened: the control's width may tip the location onto its own row at 100 %)
             bool shouldWrap = pct == 200;
-            if (bar.LocationOnOwnRow != shouldWrap && !scene.StartsWith("reverie-topbar-video", StringComparison.Ordinal))
+            if (bar.LocationOnOwnRow != shouldWrap && !scene.StartsWith("reverie-topbar-video", StringComparison.Ordinal) && !scene.StartsWith("reverie-topbar-both", StringComparison.Ordinal))
                 problems.Add($"location row: on its own row {bar.LocationOnOwnRow}, expected {shouldWrap}");
             if (bar.GetCombinedMinimumSize().X > rig.Viewport.Size2DOverride.X + 0.5f)
                 problems.Add($"the top bar needs {bar.GetCombinedMinimumSize().X} units, more than the {rig.Viewport.Size2DOverride.X} it has: something is cut off");
+            // every part of the bar inside the window, and no two parts on top of each other
+            var parts = bar.Parts().ToList();
+            float windowWidth = rig.Viewport.Size2DOverride.X;
+            foreach (var (name, rect) in parts)
+                if (rect.Position.X < -0.5f || rect.End.X > windowWidth + 0.5f)
+                    problems.Add($"{name} is cut off: it spans {rect.Position.X:F0} to {rect.End.X:F0} in a window {windowWidth:F0} wide");
+            for (int a = 0; a < parts.Count; a++)
+                for (int b = a + 1; b < parts.Count; b++)
+                    if (parts[a].Rect.Intersection(parts[b].Rect) is { Size: var overlap } && overlap.X > 0.5f && overlap.Y > 0.5f)
+                        problems.Add($"{parts[a].Name} and {parts[b].Name} overlap");
+            if (scene.StartsWith("reverie-topbar-both", StringComparison.Ordinal) && (!bar.Music.Visible || bar.Media is not { Visible: true }))
+                problems.Add("the music and video controls are not both showing");
             if (scene == "reverie-topbar-menu" && bar.Menus.OpenMenu != 3)
                 problems.Add("the World menu did not open on its click");
-            _result["top_bar"] = new { location_own_row = bar.LocationOnOwnRow, location = bar.Location.DisplayText, open_menu = bar.Menus.OpenMenu };
+            _result["top_bar"] = new { media_on_own_row = bar.MediaOnOwnRow, location_own_row = bar.LocationOnOwnRow, location = bar.Location.DisplayText, open_menu = bar.Menus.OpenMenu };
         }
         await Frames(10);
         _failures.AddRange(problems);
