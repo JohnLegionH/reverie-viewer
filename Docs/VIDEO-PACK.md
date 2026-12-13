@@ -65,7 +65,14 @@ pins. The key itself is trusted by the address it came from; a second source for
 
 The media helper loads `libvlc` from the pack folder it is told (`pack <folder>`), plays an http or https address on a surface (`playurl <id> <loop> <address>`) through
 libvlc's memory callbacks, writes each picture into the surface's shared picture, and answers `ended <id> frames=N samples=N rms=N` (the sound is
-measured, not yet played). `fixtures/media/test-clip.mp4` is a 2 second H.264 + AAC clip made by `tools/media-pack/make-test-clip.ps1` with the
+measured, not yet played). A face's media entry carries no type, so the viewer sorts a face's address before anything is requested: a video file ending
+(`.mp4`, `.webm` and so on) is played as above; a page, picture or document ending (`.html`, `.jpg`, `.pdf` and so on) is not offered to the engine; any other
+address (no ending, a stream or watch address, a playlist) is asked about like a video and, once the person has allowed its site, sent as
+`playjudged <id> <loop> <address>`. For that command the helper's gate reads the `Content-Type` of the site's 200 or 206 answer: `video/*`,
+`application/ogg` and `application/mp4` pass to the engine; a page, a playlist, a generic type such as `application/octet-stream` and a missing type do
+not, and not one byte of that answer reaches the engine. The helper says `refused <id> notvideo <address>` and the viewer tells the person in plain words.
+This is stricter than the ending test for the unknown case on purpose: the site must positively say video. (Sniffing the first bytes of an unlabelled
+answer is not done.) `fixtures/media/test-clip.mp4` is a 2 second H.264 + AAC clip made by `tools/media-pack/make-test-clip.ps1` with the
 encoders Windows ships; `fixtures/media/README.md` says what is in it. The decoding tests run when `NV_VIDEO_PACK` names a built pack folder and are
 skipped, with that reason, when it does not.
 
