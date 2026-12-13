@@ -95,7 +95,62 @@ public class LogoutUnsavedTests
         Assert.True(editor.Asking);
         Assert.Empty(logouts);
         Assert.True(shell.Floaters.IsOpen(First));
-        Assert.True(shell.Floaters.IsOpen(Other));
+    }
+
+    /// <summary>The official viewer closes every window in the same pass that posts the questions (LLFloaterView::closeAllChildren,
+    /// indra/llui/llfloater.cpp:2833-2860, called from LLAppViewer::requestQuit, llappviewer.cpp:4169): the windows with nothing
+    /// unsaved are gone while the questions show, minimized ones included (LLFloater::closeFloater unminimizes first, llfloater.cpp:717).</summary>
+    [Fact]
+    public void The_other_windows_close_as_the_question_shows()
+    {
+        var (shell, logouts) = Shell();
+        var editor = new Editor(shell.Floaters, First);
+        var clean = new Editor(shell.Floaters, Second);
+        editor.Model.Text = "new";
+        shell.Floaters.SetMinimized(Other, true);
+        shell.Logout.Request(() => logouts.Add("out"));
+        Assert.True(editor.Asking);
+        Assert.False(clean.Asking);
+        Assert.False(shell.Floaters.IsOpen(Other));
+        Assert.False(shell.Floaters.IsOpen(Second));
+        Assert.Equal([First], shell.Floaters.OpenFloaters.Select(f => f.Id).ToArray());
+        Assert.Empty(logouts);
+    }
+
+    /// <summary>A window with a close question of its own but no unsaved check (the Appearance window) is not asked about at logout
+    /// or quit: the official viewer's wearable editor is a side panel, not a floater with canClose, and closing it reverts its edits
+    /// (LLPanelEditWearable::onClose, indra/newview/llpaneleditwearable.cpp:884-888). Such a window closes past its guard.</summary>
+    [Fact]
+    public void A_window_that_only_asks_when_closed_by_hand_closes_without_asking()
+    {
+        var (shell, logouts) = Shell();
+        var editor = new Editor(shell.Floaters, First);
+        editor.Model.Text = "new";
+        bool guardAsked = false;
+        shell.Floaters.Register(new FloaterSpec("appearance", "script.title", new UiSize(300, 300), new UiSize(100, 100)));
+        shell.Floaters.SetCloseGuard("appearance", () => { guardAsked = true; return false; });
+        shell.Floaters.Open("appearance");
+        shell.Logout.Request(() => logouts.Add("out"));
+        Assert.False(guardAsked);
+        Assert.False(shell.Floaters.IsOpen("appearance"));
+        Assert.True(editor.Asking);
+    }
+
+    /// <summary>A second close request while the question waits asks nothing new and does not run the first (the official editors post
+    /// their question once, mSaveDialogShown, llpreviewscript.cpp:900-905), and the answer then runs the latest request once.</summary>
+    [Fact]
+    public void A_second_request_while_the_question_waits_runs_once_after_the_answer()
+    {
+        var (shell, _) = Shell();
+        var editor = new Editor(shell.Floaters, First);
+        editor.Model.Text = "new";
+        var ran = new List<string>();
+        shell.Logout.Request(() => ran.Add("first"));
+        shell.Logout.Request(() => ran.Add("second"));
+        Assert.Empty(ran);
+        Assert.True(shell.Logout.Pending);
+        editor.Answer(ScriptCloseAnswer.DontSave);
+        Assert.Equal(["second"], ran);
     }
 
     [Fact]
@@ -111,16 +166,18 @@ public class LogoutUnsavedTests
     }
 
     [Fact]
-    public void Keeping_the_editor_calls_the_logout_off_and_leaves_every_window()
+    public void Keeping_the_editor_calls_the_logout_off_and_closed_windows_stay_closed()
     {
         var (shell, logouts) = Shell();
         var editor = new Editor(shell.Floaters, First);
         editor.Model.Text = "new";
-        var before = Windows(shell);
         shell.Logout.Request(() => logouts.Add("out"));
+        var asking = Windows(shell);   // the other window is gone by now; the editor stays
         editor.Answer(ScriptCloseAnswer.Cancel);
         Assert.Empty(logouts);
-        Assert.Equal(before, Windows(shell));
+        Assert.Equal(asking, Windows(shell));
+        Assert.False(shell.Floaters.IsOpen(Other));   // Cancel does not bring back what was closed (LLAppViewer::abortQuit, llappviewer.cpp:4230-4235)
+        Assert.True(shell.Floaters.IsOpen(First));
         Assert.Equal("new", editor.Model.Text);
         // a later close by hand is only a close: the logout is not remembered
         shell.Floaters.Close(First);
@@ -197,6 +254,8 @@ public class LogoutUnsavedTests
         shell.Logout.Request(() => logouts.Add("out"));
         Assert.False(editor.Asking);
         Assert.Equal(["out"], logouts);
+        Assert.True(shell.Floaters.IsOpen(Other));   // nothing to ask: no window is closed here
+        Assert.True(shell.Floaters.IsOpen(First));
     }
 
     [Fact]
@@ -233,13 +292,13 @@ public class LogoutUnsavedTests
     }
 
     [Fact]
-    public void Text_typed_in_another_editor_while_the_question_waits_is_asked_about_too()
+    public void A_window_opened_with_unsaved_text_while_the_question_waits_is_asked_about_too()
     {
         var (shell, logouts) = Shell();
         var a = new Editor(shell.Floaters, First);
-        var b = new Editor(shell.Floaters, Second);
         a.Model.Text = "one";
         shell.Logout.Request(() => logouts.Add("out"));
+        var b = new Editor(shell.Floaters, Second);   // opened after the pass that closed the others
         b.Model.Text = "typed later";
         a.Answer(ScriptCloseAnswer.DontSave);
         Assert.Empty(logouts);

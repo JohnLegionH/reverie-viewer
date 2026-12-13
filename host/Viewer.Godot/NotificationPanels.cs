@@ -249,6 +249,15 @@ internal static class AlertDialogView
         var scroll = new ScrollContainer { Name = "message_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         scroll.AddChild(text);
         box.AddChild(scroll);
+        if (n.SkipNextTime)
+        {
+            // the official okcancelignore template's tick box, "Don't show me this again" (lltoastalertpanel.cpp, setCheckBoxes in lltoastpanel.cpp)
+            string skipText = strings.Get("alert.skip_next_time");
+            var skip = new CheckBox { Name = "skip_next_time", Text = skipText, FocusMode = Control.FocusModeEnum.All };
+            skip.AccessibilityName = skipText;
+            skip.Toggled += on => n.SkipChosen?.Invoke(on);
+            box.AddChild(skip);
+        }
         var row = new HFlowContainer { Name = "buttons", Alignment = FlowContainer.AlignmentMode.End };   // wraps in a narrow window
         row.AddThemeConstantOverride("h_separation", 8);
         row.AddThemeConstantOverride("v_separation", 8);
