@@ -138,6 +138,8 @@ public sealed partial class PrefPageView : ScrollContainer
                 : null;
             Section(content, section.Id, section.Collapsed, summary, null, out var body, section.TitleKey(page));
             bodies[section.Id] = body;
+            if (section.Scrolls)
+                body.GetParent().SetMeta(FloaterFrame.ScrollsInsteadOfSizing, true);
             // one note for a section whose settings all need the same thing (a restart), rather than the same line under each
             var shared = defs.Select(NoteKeyOf).Where(n => n is not null && n != "prefs.backend.notice").GroupBy(n => n).FirstOrDefault(g => g.Count() >= 2)?.Key;
             if (shared is not null)

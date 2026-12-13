@@ -171,7 +171,90 @@ public partial class GesturePanel : VBoxContainer
         SaveButton.ThemeTypeVariation = UiTheme.PrimaryButton;
         foot.AddChild(SaveButton);
         AddChild(foot);
+
+        // "Save Changes?", as the official gesture editor asks when it is closed with changes (LLPreviewGesture::canClose and
+        // handleSaveChangesDialog, indra/newview/llpreviewgesture.cpp:228-294); the same words and buttons as the script and notecard windows
+        UnsavedPrompt = new VBoxContainer { Name = "unsaved", Visible = false };
+        var promptAnswers = new HFlowContainer { Name = "unsaved_buttons" };
+        UnsavedPrompt.AddChild(new Label { Name = "question", Text = strings.Get("script.unsaved"), SizeFlagsHorizontal = SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(48, 0) });
+        PromptSave = Btn("prompt_save", "script.unsaved.save", () => Answer(0));
+        PromptSave.ThemeTypeVariation = UiTheme.PrimaryButton;
+        promptAnswers.AddChild(PromptSave);
+        PromptDontSave = Btn("prompt_dont_save", "script.unsaved.dont_save", () => Answer(1));
+        promptAnswers.AddChild(PromptDontSave);
+        PromptCancel = Btn("prompt_cancel", "script.unsaved.cancel", () => Answer(2));
+        promptAnswers.AddChild(PromptCancel);
+        UnsavedPrompt.AddChild(promptAnswers);
+        AddChild(UnsavedPrompt);
+        UnsavedQuestion.GiveUpRoom(UnsavedPrompt, foot, Options);   // the answer buttons keep their full height in the smallest window
         Sync();
+    }
+
+    public VBoxContainer UnsavedPrompt { get; }
+    public Button PromptSave { get; }
+    public Button PromptDontSave { get; }
+    public Button PromptCancel { get; }
+
+    /// <summary>Called when the question is answered with Cancel, or a save the question asked for did not go through.</summary>
+    public Action? Kept { get; set; }
+    /// <summary>Called to close the window once its question is answered (Don't Save, or the save went through).</summary>
+    public Action? Closing { get; set; }
+
+    private bool _closeAfterSave;
+
+    /// <summary>True while the question shows.</summary>
+    public bool Asking => UnsavedPrompt.Visible;
+
+    /// <summary>The close guard: true when the window may close; otherwise "Save Changes?" is shown and the window stays.</summary>
+    public bool MayClose()
+    {
+        if (!_dirty)
+            return true;
+        UnsavedPrompt.Visible = true;
+        PromptSave.GrabFocus();
+        return false;
+    }
+
+    /// <summary>The answer to "Save Changes?": 0 Save (then close once saved), 1 Don't Save (close), 2 Cancel (stay).</summary>
+    public void Answer(int option)
+    {
+        UnsavedPrompt.Visible = false;
+        switch (option)
+        {
+            case 0:
+                if (SaveRequested is null)
+                {
+                    Kept?.Invoke();
+                    break;
+                }
+                if (_closeAfterSave)
+                    break;   // the save the question asked for is on its way: it is not sent twice
+                _closeAfterSave = true;
+                try { SaveRequested(_doc); }   // MarkSaved closes the window; SaveFailed calls the close off
+                catch (Exception) { SaveFailed(); throw; }
+                break;
+            case 1:
+                _closeAfterSave = false;   // a save already on its way no longer closes the window when it ends
+                _dirty = false;   // the official editor forces its flag too (mDirty = false, llpreviewgesture.cpp:283)
+                Closing?.Invoke();
+                break;
+            default:
+                _closeAfterSave = false;
+                Kept?.Invoke();
+                break;
+        }
+    }
+
+    /// <summary>The window's session ended: no answer to a save will come, so none closes the window.</summary>
+    public void ClearPendingSave() => _closeAfterSave = false;
+
+    /// <summary>A save did not go through (too many steps, a refusal, a session that has ended): a question waiting on it is called off.</summary>
+    public void SaveFailed()
+    {
+        if (!_closeAfterSave)
+            return;
+        _closeAfterSave = false;
+        Kept?.Invoke();
     }
 
     private LineEdit Field(GridContainer grid, string name, string key)
@@ -196,6 +279,8 @@ public partial class GesturePanel : VBoxContainer
     public void Show(GestureDocument doc, bool active, bool canEdit, IReadOnlyList<(Guid Id, string Name)> animations, IReadOnlyList<(Guid Id, string Name)> sounds)
     {
         _doc = doc;
+        _closeAfterSave = false;
+        UnsavedPrompt.Visible = false;
         _canEdit = canEdit;
         _animations = animations;
         _sounds = sounds;
@@ -223,6 +308,11 @@ public partial class GesturePanel : VBoxContainer
     {
         _dirty = false;
         Sync();
+        if (_closeAfterSave)
+        {
+            _closeAfterSave = false;
+            Closing?.Invoke();
+        }
     }
 
     public void SetActive(bool on)

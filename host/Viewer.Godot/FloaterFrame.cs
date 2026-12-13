@@ -175,11 +175,32 @@ public partial class FloaterFrame : PanelContainer
     {
         var chrome = GetThemeStylebox("panel").GetMinimumSize();
         float h = TitleBar.GetCombinedMinimumSize().Y + (_foot?.GetCombinedMinimumSize().Y ?? 0) + (_footer?.GetCombinedMinimumSize().Y ?? 0);
-        var pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
-        if (_pad is not null)
-            pad += ScrolledAway(_pad);
+        // content marked as scrolling is left out of the measure (and put back before anything is drawn), so it never makes the window larger
+        var left = new List<Control>();
+        foreach (var node in FindChildren("*", "Control", true, false))
+            if (node is Control { Visible: true } c && c.HasMeta(ScrollsInsteadOfSizing))
+            {
+                c.Visible = false;
+                left.Add(c);
+            }
+        Vector2 pad;
+        try
+        {
+            pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
+            if (_pad is not null)
+                pad += ScrolledAway(_pad);
+        }
+        finally
+        {
+            foreach (var c in left)
+                c.Visible = true;
+        }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }
+
+    /// <summary>The name of the node meta that marks content the window does not grow for: it is shown in full by scrolling inside the window.
+    /// A window opens at the size the rest of its content needs.</summary>
+    public const string ScrollsInsteadOfSizing = "scrolls_instead_of_sizing";
 
     /// <summary>How much more room the content inside the scroll areas under a node needs than those areas ask for.</summary>
     private static Vector2 ScrolledAway(Node node)

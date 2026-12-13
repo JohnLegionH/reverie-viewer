@@ -4,10 +4,12 @@
 namespace Viewer.Shell;
 
 /// <summary>
-/// A logout the person asked for, held while a window still has unsaved changes. Behaviour as the official viewer's quit
-/// (llappviewer.cpp requestQuit, idleShutdown, abortQuit): every such window is brought up with its own "Save Changes?"
-/// question, the logout goes once they have all closed (saved, or not), and keeping any one of them calls it off. The
-/// other windows stay open until the world is left. Main thread only.
+/// A logout or quit the person asked for, held while a window still has unsaved changes. Behaviour as the official viewer's quit
+/// (llappviewer.cpp requestQuit, idleShutdown, abortQuit): every window is closed in one pass (LLFloaterView::closeAllChildren,
+/// indra/llui/llfloater.cpp:2833-2860); one with unsaved changes stays and shows its own "Save Changes?" question, the logout or
+/// quit goes once those have all closed (saved, or not), and keeping any one of them calls it off. The windows already closed
+/// stay closed (abortQuit, llappviewer.cpp:4230-4235, does not bring them back). With nothing unsaved no window is touched.
+/// Main thread only.
 /// </summary>
 public sealed class UnsavedLogout
 {
@@ -25,7 +27,8 @@ public sealed class UnsavedLogout
     /// <summary>True while a logout waits for the answers.</summary>
     public bool Pending => _logOut is not null;
 
-    /// <summary>The person asked to log out: it goes at once when nothing is unsaved, else after the questions.</summary>
+    /// <summary>The person asked to log out or quit: it goes at once when nothing is unsaved, else the other windows close and the
+    /// questions are asked, and it goes after them. A second request while the questions wait replaces the first and asks nothing new.</summary>
     public void Request(Action logOut)
     {
         Forget();
@@ -37,6 +40,8 @@ public sealed class UnsavedLogout
         }
         _logOut = logOut;
         _asked.UnionWith(unsaved);
+        foreach (var other in _floaters.OpenFloaters.Select(f => f.Id).Where(id => !unsaved.Contains(id)).ToArray())
+            _floaters.Close(other, force: true);   // past its guard: a window that only asks when closed by hand is closed here as the official one is
         foreach (var id in unsaved)
         {
             _floaters.Open(id);    // a minimized window comes back whole, in front

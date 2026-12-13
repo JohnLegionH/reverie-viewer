@@ -94,7 +94,7 @@ public partial class AutomationHost : Node
                 _ = Answer(item.Call, item.Reply);
         }
         if (_quitIn > 0 && --_quitIn == 0)
-            _main!.RequestClose();   // as the window's close: a session in world is logged out first
+            _main!.RequestCloseUnasked();   // as the window's close: a session in world is logged out first
     }
 
     private async Task Answer(AutomationCall call, TaskCompletionSource<AutomationReply> reply)

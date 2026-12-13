@@ -77,6 +77,7 @@ public partial class Main
         _gestureSet?.Clear();
         _gestureSet = null;
         _gesturesFor = null;
+        _gesturePanel?.ClearPendingSave();   // a save the question asked for will not be answered: the window must not close on a later Save
         if (_gesturePanel is not null && _shell is not null)
             _shell.Shell.Floaters.Close(GesturePanel.FloaterId, force: true);
         if (_gestureList is not null && _shell is not null)
@@ -230,6 +231,11 @@ public partial class Main
         // the official window is 460 by 550 (floater_preview_gesture.xml)
         _shell.AddFloater(new FloaterSpec(GesturePanel.FloaterId, "gesture.title", new UiSize(480, 560), new UiSize(400, 440)), _gesturePanel);
         _gesturePanel.SaveRequested = SaveGesture;
+        // unsaved changes ask "Save Changes?" when the window is closed, and at a logout or quit (llpreviewgesture.cpp canClose)
+        _shell.Shell.Floaters.SetCloseGuard(GesturePanel.FloaterId, () => _gesturePanel.MayClose());
+        _shell.Shell.Floaters.SetUnsavedCheck(GesturePanel.FloaterId, () => _gesturePanel.IsDirty);
+        _gesturePanel.Closing = () => _shell.Shell.Floaters.Close(GesturePanel.FloaterId, force: true);
+        _gesturePanel.Kept = () => _shell.Shell.Floaters.CallOffClose(GesturePanel.FloaterId);
         _gesturePanel.PreviewRequested = doc => { if (_gesturesFor is { IsEnded: false } s) { PlayGesture(s, Copy(doc)); _gesturePanel.ShowStatus("gesture.playing"); } };
         _gesturePanel.ActiveChanged = SetGestureActive;
         return _gesturePanel;
@@ -247,6 +253,8 @@ public partial class Main
             itemId = linked;
         string name = session.Inventory.Item(itemId)?.Name ?? "";
         var panel = Gestures();
+        if (panel.Asking)
+            _shell.Shell.Floaters.CallOffClose(GesturePanel.FloaterId);   // the window changes gestures: no answer for a waiting logout or quit
         _gestureItem = itemId;
         _shell.SetFloaterTitle(GesturePanel.FloaterId, name.Length > 0 ? name : _shell.Shell.Strings.Get("gesture.title"));
         _shell.Shell.Floaters.Open(GesturePanel.FloaterId);
@@ -281,12 +289,16 @@ public partial class Main
     private void SaveGesture(GestureDocument doc)
     {
         if (_gesturesFor is not { IsEnded: false } session || session.Gestures is not { } transport || _gesturePanel is not { } panel || _gestureItem == Guid.Empty)
+        {
+            _gesturePanel?.SaveFailed();   // nothing to save to: a question waiting on this save is called off
             return;
+        }
         Guid item = _gestureItem;
         var copy = Copy(doc);
         if (!GestureFormat.FitsSave(GestureFormat.Write(copy)))
         {
             panel.ShowStatus("gesture.save.too_big");   // GestureSaveFailedTooManySteps
+            panel.SaveFailed();
             return;
         }
         panel.ShowStatus("gesture.saving");
@@ -301,6 +313,7 @@ public partial class Main
                 if (result.Status != NotecardSaveStatus.Saved)
                 {
                     panel.ShowStatus("gesture.save.failed");
+                    panel.SaveFailed();
                     return;
                 }
                 panel.MarkSaved();

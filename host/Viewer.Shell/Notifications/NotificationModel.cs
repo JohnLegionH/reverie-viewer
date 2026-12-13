@@ -72,6 +72,13 @@ public sealed class Notification
     /// <summary>The button Esc answers as (its index, -1 for a plain close); null: Esc does nothing.</summary>
     public int? CancelButton { get; init; }
 
+    /// <summary>True when the dialog carries the "Don't show me this again" tick box (the official okcancelignore template's ignore
+    /// element, indra/newview/skins/default/xui/en/notifications.xml: template okcancelignore).</summary>
+    public bool SkipNextTime { get; init; }
+
+    /// <summary>Told each time the tick box changes (true: ticked). The poster keeps the state and acts on it when the question is answered.</summary>
+    public Action<bool>? SkipChosen { get; init; }
+
     /// <summary>True for a question that asks the user to confirm an action (drawn as a sized, wrapping dialog, not a toast card).</summary>
     public bool Confirmation { get; init; }
 
