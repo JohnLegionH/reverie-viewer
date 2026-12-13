@@ -223,7 +223,7 @@ public sealed class SiteGate : IDisposable
             }
             // an address that named no video file plays only if the site's own answer says video; anything else, a missing or generic type
             // included, is refused here before a byte of the body reaches the engine
-            if (_judgeType && (StatusCode(final) is 200 or 206) && !IsVideoType(ContentType(final)))
+            if (_judgeType && (StatusCode(final) is (>= 200 and <= 299) or 101) && !IsVideoType(ContentType(final)))
             {
                 _refused?.Invoke(target, GateRefusal.NotVideo);
                 await Reply(down, 403);
@@ -261,17 +261,18 @@ public sealed class SiteGate : IDisposable
         return null;
     }
 
-    /// <summary>The media type of an answer's first Content-Type header, in lower case without its parameters; null when there is none or it is empty.</summary>
+    /// <summary>The media type of an answer's Content-Type header, in lower case without its parameters; null when there is none, it is empty, or there is more than one header (the engine might read another one than this gate did).</summary>
     internal static string? ContentType(byte[] head)
     {
+        string? found = null;
         foreach (var line in Encoding.Latin1.GetString(head).Replace("\r", "").Split('\n').Skip(1))
         {
             int colon = line.IndexOf(':');
             if (colon <= 0 || !line[..colon].Trim().Equals("content-type", StringComparison.OrdinalIgnoreCase)) continue;
-            string type = line[(colon + 1)..].Split(';')[0].Trim().ToLowerInvariant();
-            return type.Length == 0 ? null : type;
+            if (found is not null) return null;
+            found = line[(colon + 1)..].Split(';')[0].Trim().ToLowerInvariant();
         }
-        return null;
+        return string.IsNullOrEmpty(found) ? null : found;
     }
 
     /// <summary>Whether a media type says video: video/*, or the two application types that hold video (Ogg and MP4). Generic types (application/octet-stream), playlists, pages and no type at all do not.</summary>

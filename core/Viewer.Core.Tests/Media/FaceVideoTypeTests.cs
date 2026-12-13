@@ -39,6 +39,9 @@ public sealed class FaceVideoTypeTests
     [InlineData("http://media.example.org/picture.jpg", VideoGuess.NotVideo)]
     [InlineData("http://media.example.org/clip.mp4.html", VideoGuess.NotVideo)]
     [InlineData("clip.mp4", VideoGuess.NotVideo)]
+    [InlineData("ftp://media.example.org/stream", VideoGuess.NotVideo)]
+    [InlineData("ftp://media.example.org/clip.mp4", VideoGuess.Video)]
+    [InlineData("file:///clip.mp4", VideoGuess.Video)]
     [InlineData("", VideoGuess.NotVideo)]
     [InlineData(null, VideoGuess.NotVideo)]
     public void A_face_address_is_a_video_by_its_ending_not_a_video_by_a_page_or_picture_ending_and_otherwise_the_site_decides(string? address, VideoGuess expected) =>
@@ -408,6 +411,34 @@ public sealed class FaceVideoTypeTests
         using var end = await gated.Client.GetAsync(site.At("127.0.0.1", "/end"));
         Assert.Equal(Body, await end.Content.ReadAsStringAsync());
         Assert.Empty(gated.Refused);
+    }
+
+    [Theory]
+    [InlineData("203 Non-Authoritative Information")]
+    [InlineData("205 Reset Content")]
+    [InlineData("226 IM Used")]
+    public async Task A_judged_answer_with_any_success_status_that_does_not_say_video_is_refused_not_only_200_and_206(string status)
+    {
+        using var site = new Site(_ => Answer("text/html", status: status));
+        using var gated = new Gated(s => s == "127.0.0.1", judge: true);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
+    }
+
+    [Theory]
+    [InlineData("Content-Type: video/mp4\r\nContent-Type: text/html\r\n")]
+    [InlineData("Content-Type: text/html\r\nContent-Type: video/mp4\r\n")]
+    [InlineData("Content-Type: video/mp4\r\nContent-Type: video/mp4\r\n")]
+    public async Task A_judged_answer_with_more_than_one_content_type_is_refused_whatever_they_say(string headers)
+    {
+        using var site = new Site(_ => $"HTTP/1.1 200 OK\r\n{headers}Connection: close\r\nContent-Length: {Body.Length}\r\n\r\n{Body}");
+        using var gated = new Gated(s => s == "127.0.0.1", judge: true);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
     }
 
     [Fact]

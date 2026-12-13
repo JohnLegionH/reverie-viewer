@@ -46,9 +46,12 @@ public static class VideoAddress
     /// </summary>
     public static VideoGuess FaceGuess(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text) || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) || uri.Host.Length == 0) return VideoGuess.NotVideo;
+        if (string.IsNullOrWhiteSpace(text) || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri)) return VideoGuess.NotVideo;
         string ending = Path.GetExtension(uri.AbsolutePath);
-        return VideoExtensions.Contains(ending) ? VideoGuess.Video : NotVideoExtensions.Contains(ending) ? VideoGuess.NotVideo : VideoGuess.Unknown;
+        if (VideoExtensions.Contains(ending)) return VideoGuess.Video;   // as before: a video ending is offered whatever the scheme, and refused with its message if it is not http or https
+        // only an http or https address with a host can be left to the site's answer; any other scheme, and a page or picture ending, is not wanted
+        bool web = (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length > 0;
+        return web && !NotVideoExtensions.Contains(ending) ? VideoGuess.Unknown : VideoGuess.NotVideo;
     }
 
     public static VideoAddressKind Check(string? text, out Uri uri)
