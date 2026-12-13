@@ -33,6 +33,8 @@ public partial class Main
         public ulong PlannedAt;
         /// <summary>The (surface, site, address played) a stopped surface was already replayed with after the person allowed the site.</summary>
         public readonly HashSet<(string Key, string Site, string Address)> SentSites = [];
+        /// <summary>Surfaces that are to start again at once because the person allowed the site that stopped them (their SentSites stay).</summary>
+        public readonly HashSet<string> Replaying = new(StringComparer.Ordinal);
         public PrimLayer? Layer;
         public Guid Texture;
         /// <summary>Set when a video pack is there: what may play, and what plays on each surface now. Null: the test pattern.</summary>
@@ -135,7 +137,10 @@ public partial class Main
             // (once only: a site the helper was told and stopped at again is not sent again, or the video would restart for ever)
             string host = address.Host.ToLowerInvariant();
             if (media.Video?.ExtraSites(key).Contains(host) == true && media.Playing.TryGetValue(key, out var played) && media.SentSites.Add((key, host, played.Address.AbsoluteUri)))
+            {
                 media.Playing.Remove(key);
+                media.Replaying.Add(key);
+            }
             media.PlannedAt = 0;
         };
         Log.Info("media.video.ready");
@@ -182,9 +187,14 @@ public partial class Main
         foreach (var key in media.Playing.Keys.ToArray())
             if (!helper.Keys.Contains(key))
                 media.Playing.Remove(key);
+        // what was replayed is forgotten with the surface or its address: a later stop at the same site asks and replays again
+        media.SentSites.RemoveWhere(sent => !helper.Keys.Contains(sent.Key) || (media.Allowed.TryGetValue(sent.Key, out var current) && current.Address.AbsoluteUri != sent.Address));
+        media.Replaying.RemoveWhere(k => !helper.Keys.Contains(k));
         foreach (var (key, want) in media.Allowed)
             if (helper.Keys.Contains(key) && (!media.Playing.TryGetValue(key, out var playing) || playing != want) && PlayVideo(media, key, want))
             {
+                if (!media.Replaying.Remove(key))
+                    media.SentSites.RemoveWhere(sent => sent.Key == key);   // a start of its own, not the replay after an answer
                 media.Playing[key] = want;
                 Log.Info("media.video.play", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("site", want.Address.Host));
             }

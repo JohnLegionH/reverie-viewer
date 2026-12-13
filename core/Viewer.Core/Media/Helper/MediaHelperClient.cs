@@ -118,7 +118,7 @@ public sealed class MediaHelperClient : IDisposable
     {
         if (_link is null || !_surfaces.TryGetValue(key, out var surface)) return false;
         site = site.ToLowerInvariant();
-        if (site.Length == 0 || site.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_' or ':' or '[' or ']')) || (site.Contains(':') && site[0] != '[')) return false;
+        if (site.Length == 0 || site.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_' or ':' or '[' or ']')) || (site.Contains(':') && (site[0] != '[' || site.LastIndexOf(':') > site.LastIndexOf(']')))) return false;
         _link.Send(HelperWire.Format(new HelperCommand("allow", surface.Id, Map: site)));
         return true;
     }
