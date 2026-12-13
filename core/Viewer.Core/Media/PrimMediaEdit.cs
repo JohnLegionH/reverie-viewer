@@ -38,6 +38,10 @@ public static class PrimMediaEdit
     /// <summary>The faces an object can have (the texture entry holds 32).</summary>
     public const int MaxFaces = 32;
 
+    /// <summary>The largest media size in pixels, the most allowed sites and the most characters they hold in all (llmediaentry.h MAX_WIDTH_PIXELS,
+    /// MAX_HEIGHT_PIXELS, MAX_WHITELIST_COUNT, MAX_WHITELIST_SIZE).</summary>
+    public const int MaxPixels = 2048, MaxSites = 64, MaxSiteChars = 1024;
+
     /// <summary>A new face's media before anything is chosen: the official entry's own defaults (llmediaentry.cpp, the default constructor:
     /// standard controls, no auto options, size 0, whitelist off, everyone may interact and control).</summary>
     public static FaceMediaEntry Default(int face) => new(face, "", "", ControlPermissions: MediaPerm.All, InteractPermissions: MediaPerm.All, Whitelist: []);
@@ -130,9 +134,9 @@ public static class PrimMediaEdit
         AutoScale = p.AutoScale ?? e.AutoScale,
         AutoZoom = p.AutoZoom ?? e.AutoZoom,
         FirstClickInteract = p.FirstClickInteract ?? e.FirstClickInteract,
-        Width = p.Width ?? e.Width,
-        Height = p.Height ?? e.Height,
-        Controls = p.Controls ?? e.Controls,
+        Width = Math.Clamp(p.Width ?? e.Width, 0, MaxPixels),
+        Height = Math.Clamp(p.Height ?? e.Height, 0, MaxPixels),
+        Controls = Math.Clamp(p.Controls ?? e.Controls, MediaControlsKind.Standard, MediaControlsKind.Mini),
         InteractPermissions = (p.InteractPermissions ?? e.InteractPermissions) & MediaPerm.All,
         ControlPermissions = (p.ControlPermissions ?? e.ControlPermissions) & MediaPerm.All,
         WhitelistEnabled = p.WhitelistEnabled ?? e.WhitelistEnabled,

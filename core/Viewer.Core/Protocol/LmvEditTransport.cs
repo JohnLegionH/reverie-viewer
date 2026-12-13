@@ -120,6 +120,7 @@ internal sealed partial class LmvTransport
         if (packet is null)
             return CommandDispatch.NotSent("faces_unknown");
         _client.Network.SendPacket(packet, sim);
+        // a list with no media left is sent too: a region that keeps the media list apart from the face flags (the stock server does) drops it only on this update
         var entries = ToLibraryMedia(m.Faces);
         var id = new UUID(m.ObjectId);
         _log.Info("edit.media-sent", CoreLog.F("faces", m.ChangedFaces.Count), CoreLog.F("object", m.ObjectId));

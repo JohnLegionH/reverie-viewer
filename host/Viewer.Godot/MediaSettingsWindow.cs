@@ -52,7 +52,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
 
         // ---- address and size ----
         var address = Section("address", "edit.media.s.address", out _sumAddress);
-        _home = new LineEdit { Name = "home_url", PlaceholderText = "https://", AccessibilityName = strings.Get("edit.media.home") };
+        _home = new LineEdit { Name = "home_url", MaxLength = Viewer.Core.Media.PrimMediaEdit.MaxUrlLength, PlaceholderText = "https://", AccessibilityName = strings.Get("edit.media.home") };
         _home.TextChanged += _ => Touch("home");
         address.AddChild(Line("home", "edit.media.home", _home));
         _current = new Label { Name = "current_url", ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, AccessibilityName = strings.Get("edit.media.current") };
@@ -144,7 +144,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
 
     private SpinBox Spin(Container into, string name, string key, string field)
     {
-        var sb = new SpinBox { Name = name, MinValue = 0, MaxValue = 8192, Step = 1, AllowGreater = false, AccessibilityName = _s.Get(key) };
+        var sb = new SpinBox { Name = name, MinValue = 0, MaxValue = Viewer.Core.Media.PrimMediaEdit.MaxPixels, Step = 1, AllowGreater = false, AccessibilityName = _s.Get(key) };
         sb.ValueChanged += _ => Touch(field);
         into.AddChild(Line(name, key, sb));
         return sb;
@@ -213,7 +213,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
             _autoScale.ButtonPressed = entry.AutoScale;
             _width.Value = entry.Width;
             _height.Value = entry.Height;
-            _controls.Select(_controls.GetItemIndex(entry.Controls));
+            _controls.Select(_controls.GetItemIndex(Math.Clamp(entry.Controls, 0, 1)));
             for (int i = 0; i < 3; i++)
             {
                 _interact[i].ButtonPressed = (entry.InteractPermissions & (1 << i)) != 0;
@@ -263,7 +263,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
     private void AddSite()
     {
         string text = _siteEntry.Text.Trim();
-        if (!_editable || text.Length == 0 || text.Length > PrimMediaEdit.MaxUrlLength)
+        if (!_editable || text.Length == 0 || text.Length > PrimMediaEdit.MaxSiteChars || _sites.ItemCount >= PrimMediaEdit.MaxSites)
             return;
         for (int i = 0; i < _sites.ItemCount; i++)
             if (_sites.GetItemText(i) == text)

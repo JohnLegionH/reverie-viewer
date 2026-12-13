@@ -234,7 +234,7 @@ public sealed class EditTextureTab
             return;
         _mediaShell = shell;
         _mediaWindow = new MediaSettingsWindow(_s, _edit, id => shell.Shell.Floaters.Close(id));
-        shell.AddFloater(new FloaterSpec(MediaSettingsWindow.FloaterId, "edit.media.title", new UiSize(440, 640), new UiSize(360, 420)), _mediaWindow);
+        shell.AddFloater(new FloaterSpec(MediaSettingsWindow.FloaterId, "edit.media.title", new UiSize(440, 600), new UiSize(360, 420)), _mediaWindow);
         shell.Shell.Floaters.Opened += id => { if (id == MediaSettingsWindow.FloaterId) _mediaWindow.Load(); };
         shell.Shell.Floaters.Closed += id => { if (id == EditPanel.FloaterId) shell.Shell.Floaters.Close(MediaSettingsWindow.FloaterId); };
     }
@@ -279,7 +279,7 @@ public sealed class EditTextureTab
         if (_edit() is not { } e || !PrimMediaEdit.CanRemove(e.MediaState().Editable, e.MediaState().Row))
             return;
         if (Ask is { } ask)
-            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => { _edit()?.RemoveMedia(); _mediaWindow?.Follow(); }));
+            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => { _edit()?.RemoveMedia(); _mediaShell?.Shell.Floaters.Close(MediaSettingsWindow.FloaterId); }));
         else
             e.RemoveMedia();
     }

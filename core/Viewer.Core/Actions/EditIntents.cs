@@ -50,6 +50,10 @@ public sealed record SetObjectMediaIntent(Guid ObjectId, uint LocalId, IReadOnly
             issues.Add(new ActionIssue("edit.no_face"));
         if (Faces.Any(f => f is not null && (f.HomeUrl.Length > Viewer.Core.Media.PrimMediaEdit.MaxUrlLength || f.CurrentUrl.Length > Viewer.Core.Media.PrimMediaEdit.MaxUrlLength)))
             issues.Add(new ActionIssue("edit.media_url_too_long"));
+        if (Faces.Any(f => f is not null && (f.Width > Viewer.Core.Media.PrimMediaEdit.MaxPixels || f.Height > Viewer.Core.Media.PrimMediaEdit.MaxPixels)))
+            issues.Add(new ActionIssue("edit.media_too_large"));
+        if (Faces.Any(f => f?.Whitelist is { } w && (w.Count > Viewer.Core.Media.PrimMediaEdit.MaxSites || w.Sum(s => s.Length) > Viewer.Core.Media.PrimMediaEdit.MaxSiteChars)))
+            issues.Add(new ActionIssue("edit.media_too_many_sites"));
         return issues;
     }
     internal override TransportCommand? ToCommand() => new EditObjectCommand(this);

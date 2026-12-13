@@ -162,7 +162,11 @@ internal static class LmvEdit
         if (mediaFlags is not null)
             foreach (var (face, on) in mediaFlags)
                 if (face >= 0 && face < Primitive.TextureEntry.MAX_FACES)
-                    te.CreateFace((uint)face).MediaFlags = on;
+                    {
+                        if (!rotations.ContainsKey(face))
+                            rotations[face] = defaultRotation;   // a face made here keeps the default rotation exactly (the library would re-encode it)
+                        te.CreateFace((uint)face).MediaFlags = on;
+                    }
         return new ObjectImagePacket
         {
             AgentData = { AgentID = agent, SessionID = session },

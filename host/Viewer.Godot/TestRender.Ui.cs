@@ -72,7 +72,7 @@ public partial class TestRender
         "inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
         "permission", "inspect", "land", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview",
         "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "build",
-        "build-look", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
+        "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
@@ -356,8 +356,15 @@ public partial class TestRender
         world.ApplyObject(sim, new Viewer.Core.World.PrimData(1, G(31), 0, 0, new System.Numerics.Vector3(128.5f, 64.25f, 22.1f),
             Viewer.Core.Building.EditNumbers.FromEulerDegrees(new System.Numerics.Vector3(0, 0, 30)), new System.Numerics.Vector3(10f, 10f, 0.2f), Interaction: new Viewer.Core.World.PrimInteraction(scene == "build-object" ? Viewer.Core.Interaction.ClickAction.Buy : (byte)0, own), Shape: shape));
         var edit = new Viewer.Shell.Build.EditController(world, _ => new ActionResult(ActionStatus.Sent));
+        // the region takes media on objects; the media scenes put an example page on the shown face (a neutral address)
+        edit.MediaServiceAvailable = () => true;
+        if (scene is "build-media" or "media-settings")
+            edit.MediaOf = _ => [new Viewer.Core.Media.FaceMediaEntry(0, "https://media.example.org/page", "https://media.example.org/", AutoPlay: true, AutoLoop: true, Width: 1024, Height: 768,
+                ControlPermissions: Viewer.Core.Media.MediaPerm.Owner, InteractPermissions: Viewer.Core.Media.MediaPerm.All, WhitelistEnabled: true, Whitelist: ["media.example.org/*", "cdn.example.org/*"])];
         edit.SelectTool(Viewer.Shell.Build.BuildTool.Edit);
         edit.SelectMany([1], shift: false);
+        if (scene is "build-media" or "media-settings")
+            edit.SelectFaceIndexes([0]);   // the face that carries the example media
         // the Object scene shows the sale (a copy for L$ 50) and a land impact; the Create scene the Create tool's options
         bool sold = scene == "build-object";
         edit.Receive(new Viewer.Core.Session.ObjectPropertiesReceived(G(31), "Floor", "Plank floor", G(32), G(32), Guid.Empty, null,
@@ -374,7 +381,7 @@ public partial class TestRender
         var panel = new EditPanel(strings, () => edit, null, new SettingsService(null), () => G(32), id => id == G(32) ? "Test User" : null);
         shell.AddFloater(new FloaterSpec(EditPanel.FloaterId, "edit.title", new UiSize(460, 680), new UiSize(400, 520)), panel);
         foreach (var section in Viewer.Shell.Build.BuildLayout.Sections)
-            panel.SetOpen(section, scene == "build-look" && section == Viewer.Shell.Build.BuildSection.Look
+            panel.SetOpen(section, scene is "build-look" or "build-media" && section == Viewer.Shell.Build.BuildSection.Look
                 || scene == "build-contents" && section == Viewer.Shell.Build.BuildSection.Contents
                 || scene == "build-object" && section == Viewer.Shell.Build.BuildSection.Object
                 || scene == "build-placement" && section is Viewer.Shell.Build.BuildSection.Placement or Viewer.Shell.Build.BuildSection.Shape);
@@ -404,6 +411,8 @@ public partial class TestRender
             scene = soundOpen ? "preferences-sound" : scene;
         if (pct != 100 && scene.StartsWith("build", StringComparison.Ordinal))
             scene = scene[..^4];   // a Build case at 150 or 200 %: the same window, drawn larger
+        else if (pct != 100 && scene.StartsWith("media-settings", StringComparison.Ordinal))
+            scene = "media-settings";
         else if (pct != 100 && scene.StartsWith("snapshot", StringComparison.Ordinal))
             scene = "snapshot";
         else if (pct != 100 && (scene.StartsWith("music-ask", StringComparison.Ordinal) || scene.StartsWith("pack-", StringComparison.Ordinal)))
@@ -567,9 +576,11 @@ public partial class TestRender
                 var noticePanels = NotificationFeature.Install(shell);
                 var interactPanels = InteractFeature.Install(shell);
                 PersonalLightingFeature.Install(shell, new Viewer.Core.World.PersonalLighting(), () => null);
-                if (scene.StartsWith("build", StringComparison.Ordinal) || scene is "colourpicker" or "texturepicker" or "gridoptions")
+                if (scene.StartsWith("build", StringComparison.Ordinal) || scene is "colourpicker" or "texturepicker" or "gridoptions" or "media-settings")
                 {
                     var buildEdit = ExampleBuild(shell, strings, scene, p => contentsPanel = p);
+                    if (scene == "media-settings")
+                        contentsPanel?.TextureTab.AttachPickers(shell);   // makes the media settings window, opened below
                     if (scene == "colourpicker")
                         ColourPickerWindow.Install(shell).Open(new ColourRequest("edit.picker.colour.title", new UiColour(0.8f, 0.3f, 0.2f), false, _ => { }));
                     else if (scene == "texturepicker")
@@ -616,7 +627,8 @@ public partial class TestRender
                     "inspect" => InteractFeature.InspectId,
                     "land" => InteractFeature.LandId,
                     "personal" => PersonalLightingFeature.FloaterId,
-                    "build" or "build-look" or "build-placement" or "build-search" or "build-contents" or "build-create" or "build-object" => EditPanel.FloaterId,
+                    "media-settings" => MediaSettingsWindow.FloaterId,
+                    "build" or "build-look" or "build-media" or "build-placement" or "build-search" or "build-contents" or "build-create" or "build-object" => EditPanel.FloaterId,
                     "colourpicker" or "texturepicker" or "gridoptions" or "takefolder" or "objectcontents" or "buy" or "objectinfo" or "addons" or "addon-ao" or "addon-rlv" => "",
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
@@ -749,7 +761,7 @@ public partial class TestRender
                 await Frames(4);
             }
         }
-        if (scene == "build-look" && shell.FindChild("section_box_look", true, false) is Control lookBox)
+        if (scene is "build-look" or "build-media" && shell.FindChild("section_box_look", true, false) is Control lookBox)
         {
             // the case shows the open Look section: its body must be in the Build window's view, not below the fold
             await Frames(4);
@@ -762,6 +774,12 @@ public partial class TestRender
                 // Contents comes first and Look is below the fold: the window is scrolled so the Look section's card is at the top
                 lookScroll.ScrollVertical = (int)(lookCard.GetGlobalRect().Position.Y - lookScroll.GetGlobalRect().Position.Y + lookScroll.ScrollVertical);
                 await Frames(4);
+                if (scene == "build-media" && lookBox.FindChild("media_row", true, false) is Control mediaRow)
+                {
+                    // the Media row is low in the Texture tab: the window is scrolled so the row and its three buttons are in view
+                    lookScroll.ScrollVertical = (int)(mediaRow.GetGlobalRect().Position.Y - lookScroll.GetGlobalRect().Position.Y + lookScroll.ScrollVertical - 120);
+                    await Frames(4);
+                }
             }
             if (lookScroll is null || body is null)
                 _failures.Add("build-look: the Look section's body or its scroll area was not found");

@@ -154,6 +154,45 @@ public sealed class PrimMediaEditTests
     }
 
     [Fact]
+    public void Setting_or_clearing_one_faces_media_flag_keeps_the_other_faces_flags_and_the_default_rotation()
+    {
+        var te = new Primitive.TextureEntry(UUID.Random());
+        te.CreateFace(0).MediaFlags = true;
+        te.CreateFace(5).MediaFlags = true;
+        te.DefaultTexture.Rotation = 270f * (float)Math.PI / 180f;
+        var set = LmvEdit.Image(UUID.Random(), UUID.Random(), 9, te, [], new Dictionary<int, bool> { [2] = true })!;
+        var afterSet = new Primitive.TextureEntry(set.ObjectData[0].TextureEntry, 0, set.ObjectData[0].TextureEntry.Length);
+        Assert.True(afterSet.GetFace(0).MediaFlags);
+        Assert.True(afterSet.GetFace(2).MediaFlags);
+        Assert.True(afterSet.GetFace(5).MediaFlags);
+        Assert.Equal(TextureEntryBytes.StoredRotationShort(te.DefaultTexture.Rotation), TextureEntryBytes.StoredRotationShort(afterSet.GetFace(2).Rotation));
+        var clear = LmvEdit.Image(UUID.Random(), UUID.Random(), 9, afterSet, [], new Dictionary<int, bool> { [2] = false })!;
+        var afterClear = new Primitive.TextureEntry(clear.ObjectData[0].TextureEntry, 0, clear.ObjectData[0].TextureEntry.Length);
+        Assert.False(afterClear.GetFace(2).MediaFlags);
+        Assert.True(afterClear.GetFace(0).MediaFlags);
+        Assert.True(afterClear.GetFace(5).MediaFlags);
+    }
+
+    [Fact]
+    public void The_intent_refuses_a_size_or_a_list_of_sites_the_region_would_not_take()
+    {
+        var big = PrimMediaEdit.Default(0) with { HomeUrl = "http://a.example.org/", Width = PrimMediaEdit.MaxPixels + 1 };
+        Assert.Contains(new SetObjectMediaIntent(Object, 5, [big], [0]).Validate(), i => i.Code == "edit.media_too_large");
+        var many = PrimMediaEdit.Default(0) with { HomeUrl = "http://a.example.org/", Whitelist = [.. Enumerable.Range(0, PrimMediaEdit.MaxSites + 1).Select(n => $"s{n}.example.org/*")] };
+        Assert.Contains(new SetObjectMediaIntent(Object, 5, [many], [0]).Validate(), i => i.Code == "edit.media_too_many_sites");
+        var fine = PrimMediaEdit.Default(0) with { HomeUrl = "http://a.example.org/", Width = PrimMediaEdit.MaxPixels, Whitelist = ["a.example.org/*"] };
+        Assert.Empty(new SetObjectMediaIntent(Object, 5, [fine], [0]).Validate());
+    }
+
+    [Fact]
+    public void A_control_style_the_region_does_not_define_is_kept_to_the_two_it_does()
+    {
+        var odd = PrimMediaEdit.Default(0) with { HomeUrl = "http://a.example.org/", Controls = 7 };
+        var list = PrimMediaEdit.Apply([odd], 1, [0], new MediaPatch { AutoLoop = true }, out _);
+        Assert.InRange(list[0]!.Controls, 0, 1);
+    }
+
+    [Fact]
     public void The_library_entries_carry_every_field_and_a_face_without_media_is_null()
     {
         var e = new FaceMediaEntry(1, "http://media.example.org/now", "http://media.example.org/home", true, true, true, true, true, 640, 480, 1,

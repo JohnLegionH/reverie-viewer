@@ -105,7 +105,12 @@ public sealed partial class EditController
     {
         var result = _submit(new SetObjectMediaIntent(o.FullId, o.Id.LocalId, list, changed));
         if (result.Status != ActionStatus.Sent)
-            MediaRefusal = result.Code is "faces_unknown" ? "edit.tex.faces_unknown" : result.Code is "no_media_service" ? "edit.media.no_service" : "edit.media.not_sent";
+        {
+            string? issue = result.Issues?.Select(i => i.Code).FirstOrDefault(c => c.StartsWith("edit.media_", StringComparison.Ordinal));
+            MediaRefusal = result.Code is "faces_unknown" ? "edit.tex.faces_unknown" : result.Code is "no_media_service" ? "edit.media.no_service"
+                : issue is "edit.media_url_too_long" ? "edit.media.too_long" : issue is "edit.media_too_large" ? "edit.media.too_large"
+                : issue is "edit.media_too_many_sites" ? "edit.media.too_many_sites" : "edit.media.not_sent";
+        }
         return result.Status == ActionStatus.Sent;
     }
 }
