@@ -14,7 +14,7 @@ public partial class TestRender
 {
     /// <summary>The Reverie scenes --tr-ui accepts (with --tr-theme=reverie-dark or reverie-light): the top bar at 100 % and 200 %,
     /// the top bar with the World menu open, and the component gallery (every component in every state).</summary>
-    public static readonly string[] ReverieScenes = ["reverie-topbar-100", "reverie-topbar-200", "reverie-topbar-menu", "reverie-gallery"];
+    public static readonly string[] ReverieScenes = ["reverie-topbar-100", "reverie-topbar-200", "reverie-topbar-menu", "reverie-topbar-video", "reverie-topbar-video-200", "reverie-gallery"];
 
     /// <summary>Text in scripts the carried fonts do not have (CJK, Hangul, Arabic) and an emoji: the gallery shows it and the case
     /// fails when no font in the chain has a glyph for it (it would draw as boxes).</summary>
@@ -29,7 +29,7 @@ public partial class TestRender
             throw new ArgumentException("the Reverie scenes take --tr-theme=reverie-dark or reverie-light");
         var strings = StringTable.English();
         bool gallery = scene == "reverie-gallery";
-        int pct = scene == "reverie-topbar-200" ? 200 : 100;
+        int pct = scene is "reverie-topbar-200" or "reverie-topbar-video-200" ? 200 : 100;
         var size = gallery ? new Vector2I(1280, 800) : new Vector2I(1280, 400);
         UiTheme.Apply(ThemePresets.Get(look), pct);
         var rig = MakeRig(size);
@@ -59,6 +59,14 @@ public partial class TestRender
         else
         {
             var bar = ExampleTopBar(strings);
+            if (scene.StartsWith("reverie-topbar-video", StringComparison.Ordinal))
+            {
+                // the parcel music control and the video control side by side, the video one with its word in front
+                bar.ShowMusic(true);
+                bar.Music.Show(true, false, 0.6);
+                bar.ShowMedia(true);
+                bar.Media!.Show(true, false, 0.8);
+            }
             bar.SetAnchorsPreset(Control.LayoutPreset.TopWide);
             root.AddChild(bar);
             await Frames(3);

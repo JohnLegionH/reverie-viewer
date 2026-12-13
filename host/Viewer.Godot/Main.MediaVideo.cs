@@ -118,18 +118,13 @@ public partial class Main
             _mediaWaitingAsk = null;
             if (_mediaAsk is null)
             {
-                _mediaAsk = new ConfirmationDialog
-                {
-                    Name = "media_ask", Title = strings.Get("media.ask.title"), OkButtonText = strings.Get("media.ask.play"),
-                    CancelButtonText = strings.Get("media.ask.dontplay"), DialogAutowrap = true,
-                };
+                _mediaAsk = BuildMediaAsk(strings);
                 _mediaAsk.Confirmed += () => AnswerMedia(true);
                 _mediaAsk.Canceled += () => AnswerMedia(false);
                 AddChild(_mediaAsk);
             }
             _mediaAnswer = ask.Answered;
-            _mediaAsk.DialogText = strings.Get("media.ask.text", ask.Site);
-            PopupQuestion(_mediaAsk, MusicAskWidth);
+            ShowMediaAsk(_mediaAsk, strings, ask.Site);
             // a box that appears while the person types must not start a download from a site: Enter presses the refusal
             _mediaAsk.GetCancelButton().GrabFocus();
             Log.Info("media.video.ask", CoreLog.F("site", ask.Site));
@@ -138,13 +133,38 @@ public partial class Main
         {
             if (_mediaRefusal is null)
             {
-                _mediaRefusal = new ConfirmationDialog { Name = "media_refusal", Title = strings.Get("media.refused.title"), OkButtonText = strings.Get("media.refused.ok"), DialogAutowrap = true };
-                _mediaRefusal.GetCancelButton().Visible = false;   // a notice with one button
+                _mediaRefusal = BuildMediaRefusal(strings);
                 AddChild(_mediaRefusal);
             }
-            _mediaRefusal.DialogText = strings.Get(refusal.Why == VideoAddressKind.Https ? "media.refused.https" : "media.refused.other", SiteOf(refusal.Address));
-            PopupQuestion(_mediaRefusal, MusicAskWidth);
+            ShowMediaRefusal(_mediaRefusal, strings, refusal.Why, refusal.Address);
         }
+    }
+
+    /// <summary>The question before a video plays from a site, as the viewer builds it (the render scenes build it the same way).</summary>
+    internal static ConfirmationDialog BuildMediaAsk(Viewer.Shell.StringTable strings) => new()
+    {
+        Name = "media_ask", Title = strings.Get("media.ask.title"), OkButtonText = strings.Get("media.ask.play"),
+        CancelButtonText = strings.Get("media.ask.dontplay"), DialogAutowrap = true,
+    };
+
+    internal static void ShowMediaAsk(ConfirmationDialog dialog, Viewer.Shell.StringTable strings, string site)
+    {
+        dialog.DialogText = strings.Get("media.ask.text", site);
+        PopupQuestion(dialog, MusicAskWidth);
+    }
+
+    /// <summary>The word about an address that is not played: a notice with one button.</summary>
+    internal static ConfirmationDialog BuildMediaRefusal(Viewer.Shell.StringTable strings)
+    {
+        var dialog = new ConfirmationDialog { Name = "media_refusal", Title = strings.Get("media.refused.title"), OkButtonText = strings.Get("media.refused.ok"), DialogAutowrap = true };
+        dialog.GetCancelButton().Visible = false;
+        return dialog;
+    }
+
+    internal static void ShowMediaRefusal(ConfirmationDialog dialog, Viewer.Shell.StringTable strings, VideoAddressKind why, string address)
+    {
+        dialog.DialogText = strings.Get(why == VideoAddressKind.Https ? "media.refused.https" : "media.refused.other", SiteOf(address));
+        PopupQuestion(dialog, MusicAskWidth);
     }
 
     /// <summary>The host name of an address for a message (the whole text, cut, when it has none).</summary>
