@@ -159,9 +159,11 @@ public sealed class SiteGate : IDisposable
                 if (secure)
                 {
                     try { origin = await Handshake(origin, target, limit.Token); }
-                    catch (Exception e) when (e is AuthenticationException or IOException)
+                    catch (AuthenticationException)
                     {
-                        // the certificate (or the protocol) failed the platform's checks: nothing was sent, and there is no way on from here
+                        // the certificate (or the protocol) failed the platform's checks: nothing was sent, and there is no way on from here.
+                        // (A connection that merely drops during the handshake is an IOException: it ends this request like any other dropped
+                        // connection and is not reported as a certificate failure.)
                         _refused?.Invoke(target, GateRefusal.Certificate);
                         await Reply(down, 403);
                         return;

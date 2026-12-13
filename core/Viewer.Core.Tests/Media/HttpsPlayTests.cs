@@ -10,8 +10,8 @@ using Xunit;
 namespace Viewer.Core.Tests.Media;
 
 /// <summary>
-/// With the pack: the real engine plays the clip from a local https site, through the helper's gate. The helper is the test build (see the project
-/// reference), which trusts the one test root named on its command line, for that process alone; nothing is installed on the machine.
+/// With the pack: the real engine plays the clip from a local https site, through the helper's gate. The helper is a Debug build (the tests run Debug),
+/// which trusts the one test root named on its command line, for that process alone; nothing is installed on the machine. A Release helper has no such way.
 /// </summary>
 public sealed class HttpsPlayTests
 {

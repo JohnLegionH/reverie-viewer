@@ -12,8 +12,8 @@ using Viewer.MediaHelper;
 // The helper takes commands on its input and ends when that input does, which is also what happens when the viewer dies.
 // --ignore-input-end is for the test of the Windows job: it stays on after its input ends, as a hung helper would.
 if (OperatingSystem.IsLinux()) Linux.EndWithParent();
-#if NV_MEDIA_TEST_TRUST
-// A test build only (the project defines this when built with MediaTestTrust=true): one more root, from the PEM file that --test-trust-root or
+#if DEBUG
+// A Debug build only (a build for tests and development; a Release build has no such way): one more root, from the PEM file that --test-trust-root or
 // NV_MEDIA_TEST_TRUST_ROOT names, is trusted by the gate of this process alone, so a test can serve an https site with a certificate of its own.
 // Nothing is installed; a build without it has no such way.
 int rootArgument = Array.IndexOf(args, "--test-trust-root");
