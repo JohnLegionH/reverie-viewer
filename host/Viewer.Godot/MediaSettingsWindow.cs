@@ -52,7 +52,8 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
 
         // ---- address and size ----
         var address = Section("address", "edit.media.s.address", out _sumAddress);
-        _home = new LineEdit { Name = "home_url", MaxLength = Viewer.Core.Media.PrimMediaEdit.MaxUrlLength, PlaceholderText = "https://", AccessibilityName = strings.Get("edit.media.home") };
+        _home = new LineEdit { Name = "home_url", MaxLength = Viewer.Core.Media.PrimMediaEdit.MaxUrlLength, AccessibilityName = strings.Get("edit.media.home") };
+        _home.PlaceholderText = strings.Get("edit.media.home_hint");
         _home.TextChanged += _ => Touch("home");
         address.AddChild(Line("home", "edit.media.home", _home));
         _current = new Label { Name = "current_url", ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, AccessibilityName = strings.Get("edit.media.current") };
@@ -269,7 +270,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
             if (_sites.GetItemText(i) == text)
                 return;
         _sites.AddItem(text);
-        _siteEntry.Text = "";
+        _siteEntry.Clear();
         Touch("sites");
     }
 
