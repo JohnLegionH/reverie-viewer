@@ -63,7 +63,7 @@ pins. The key itself is trusted by the address it came from; a second source for
 
 ## The helper and the test clip
 
-The media helper loads `libvlc` from the pack folder it is told (`pack <folder>`), plays a local file on a surface (`play <id> <file>`) through
+The media helper loads `libvlc` from the pack folder it is told (`pack <folder>`), plays an http or https address on a surface (`playurl <id> <loop> <address>`) through
 libvlc's memory callbacks, writes each picture into the surface's shared picture, and answers `ended <id> frames=N samples=N rms=N` (the sound is
 measured, not yet played). `fixtures/media/test-clip.mp4` is a 2 second H.264 + AAC clip made by `tools/media-pack/make-test-clip.ps1` with the
 encoders Windows ships; `fixtures/media/README.md` says what is in it. The decoding tests run when `NV_VIDEO_PACK` names a built pack folder and are
@@ -98,9 +98,20 @@ address `NOTICE.txt` gives). The build script writes these lines from the librar
 - **Whether the Windows release was built from exactly the versions the recipes name.** The texts are those of the source archives of the recipe's
   versions; the shipped binaries carry no version strings that settle it.
 - **The pack is listed in a manifest file but not published**: the entry's address is a placeholder until a hosting place is chosen.
-- **https.** The TLS plugin and the https access plugin are left out; see the next section.
+- **A TLS plugin in the pack.** The TLS plugin and the https access plugin are left out on purpose: https is fetched by the helper itself (next section), so the pack needs neither; the section after it records what the TLS plugin would have held.
 
-## https: what the TLS plugin holds and what its libraries' files say
+## https: fetched by the helper, not by the engine
+
+The engine in the pack speaks plain http only, to a gate inside the helper (`SiteGate`) on the loopback address. For an https address the helper gives the
+engine plain http with the suffix `.https.invalid` after the host name (the top-level name `.invalid` is reserved and never resolves); the gate takes the
+suffix off and fetches the real https address itself with the platform's own TLS (`System.Net.Security.SslStream`: the operating system's trust store,
+the certificate's dates and the host name, no validation callback). A certificate that fails is refused before any byte of the request is sent and the
+person is told in plain words; there is no setting that accepts it anyway. Revocation lists are not looked up (that would be a request to the
+certificate authority). A redirect to an https address of an allowed site is rewritten to come back through the gate; a redirect to another site stops and
+asks, as for http; a redirect from https down to plain http on the same site is refused. What it does not cover: streams and playlists that fetch their
+own segments (HLS, DASH; the pack holds no reader for them), an https address with an IPv6 host, and https written with port 80.
+
+## https: what the TLS plugin holds and what its libraries' files say (not shipped)
 
 `plugins/misc/libgnutls_plugin.dll` holds GnuTLS 3.8.13, nettle 3.10.2, GMP 6.3.0 and libtasn1 4.21.0 inside itself (VLC's build recipe builds GnuTLS
 with its own libtasn1 and unistring code and without its tools, and builds nettle against GMP). `plugins/access/libhttps_plugin.dll` needs it. What
