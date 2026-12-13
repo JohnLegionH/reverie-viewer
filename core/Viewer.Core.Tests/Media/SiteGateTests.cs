@@ -162,6 +162,22 @@ public sealed class SiteGateTests
         Assert.Equal("localhost", Assert.Single(blocked).Host);
     }
 
+    [Theory]
+    [InlineData("HTTP/1.1 103\r\nLink: </a>; rel=preload\r\n\r\n")]                                  // no reason phrase
+    [InlineData("HTTP/1.1                                                                  103 Early Hints\r\n\r\n")]   // padded far past the first bytes
+    [InlineData("HTTP/1.1 103 Early Hints\n\n")]                                                        // bare line feeds
+    public async Task An_interim_answer_read_in_any_form_never_hides_a_redirect_to_a_site_that_is_not_allowed(string interim)
+    {
+        using var site = new Site(_ => interim + "HTTP/1.1 302 Found\r\nLocation: http://localhost:1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
+        // refused (403) when the redirect is read, or a bad gateway when the odd head swallowed it (bare line feeds do not end a head): never passed on
+        Assert.True(reply.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.BadGateway, $"answered {reply.StatusCode}");
+        Assert.All(blocked, b => Assert.Equal("localhost", b.Host));
+    }
+
     [Fact]
     public async Task An_endless_run_of_interim_answers_is_a_bad_gateway()
     {

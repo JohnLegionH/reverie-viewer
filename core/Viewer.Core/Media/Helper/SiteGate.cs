@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -166,10 +167,15 @@ public sealed class SiteGate : IDisposable
     }
 
     /// <summary>True for an answer whose status is 1xx but not 101 (a switch of protocol is the answer itself).</summary>
-    private static bool IsInterim(byte[] head)
+    private static bool IsInterim(byte[] head) => StatusCode(head) is >= 100 and <= 199 and not 101;
+
+    /// <summary>The status code of a head, read from its first line only and as tolerantly as <see cref="Redirects"/> reads it (a bare line feed ends the line, spaces may repeat, the reason phrase may be missing); null when it cannot be read.</summary>
+    private static int? StatusCode(byte[] head)
     {
-        var status = Encoding.Latin1.GetString(head, 0, Math.Min(head.Length, 64)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return status.Length >= 2 && int.TryParse(status[1], out int code) && code is >= 100 and <= 199 and not 101;
+        int end = Array.IndexOf(head, (byte)'\n');
+        var line = Encoding.Latin1.GetString(head, 0, end < 0 ? head.Length : end).TrimEnd('\r');
+        var status = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return status.Length >= 2 && int.TryParse(status[1], NumberStyles.None, CultureInfo.InvariantCulture, out int code) ? code : null;
     }
 
     /// <summary>
@@ -180,10 +186,12 @@ public sealed class SiteGate : IDisposable
     private static List<Uri> Redirects(byte[] head, Uri from)
     {
         var lines = Encoding.Latin1.GetString(head).Replace("\r", "").Split('\n');
-        var status = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        bool readable = status.Length >= 2 && int.TryParse(status[1], out _);
-        bool redirect = readable && int.Parse(status[1]) is >= 300 and <= 399;
+        int? code = StatusCode(head);
+        bool readable = code is not null;
+        bool redirect = code is >= 300 and <= 399;
         var found = new List<Uri>();
+        // an interim answer that got this far (the caller passes them over) is not an answer this gate can vouch for: fail closed
+        if (code is >= 100 and <= 199 and not 101) return [new Uri("about:blank")];
         if (readable && !redirect) return found;
         foreach (var line in lines.Skip(1))
         {
