@@ -241,8 +241,21 @@ public sealed class HelperUrlTests
     public void The_helper_plays_the_clip_from_a_local_http_address_with_pictures_and_sound_in_real_time()
     {
         using var server = new ClipServer(ClipFile);
-        using var client = MediaHelperClient.ForProgram(Program)!;
         var said = new ConcurrentQueue<string>();
+        // when each block of sound arrived, taken on the pipe's reading thread, not when this test got round to polling for it
+        var clock = Stopwatch.StartNew();
+        TimeSpan? firstSound = null, lastSound = null;
+        using var client = new MediaHelperClient(() =>
+        {
+            var started = HelperProcessLink.Start(Program);
+            started.LineArrived += line =>
+            {
+                if (!line.StartsWith("sound ", StringComparison.Ordinal)) return;
+                var now = clock.Elapsed;
+                lock (said) { firstSound ??= now; lastSound = now; }
+            };
+            return started;
+        }, () => clock.Elapsed);
         long soundBytes = 0;
         double sumOfSquares = 0;
         client.Said += said.Enqueue;
@@ -259,7 +272,6 @@ public sealed class HelperUrlTests
         var frame = client.Open("parcel", 320, 240)!;
         Assert.True(client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.True(client.PlayUrl("parcel", server.Address, loop: false));
-        var clock = Stopwatch.StartNew();
         TimeSpan? started = null;
         string? ended = null;
         var seen = new List<byte[]>();
@@ -288,6 +300,15 @@ public sealed class HelperUrlTests
         Assert.InRange(rms, 9_000, 12_500);
         // the real-time ratio: seconds of sound decoded per second of wall clock from the first picture to the end (1.0 is real time; the clip is two seconds)
         double wall = (clock.Elapsed - started!.Value).TotalSeconds;
+        // The lower bound: sound is never delivered faster than real time. The engine hands its first sound over in a burst (about 0.7 s of it) and the
+        // helper holds everything after that to the clock, so the sound of a clip of known length arrives over most of that length: from the first block
+        // to the last takes at least the length less a margin of 0.45 s. A busy machine only spreads the blocks out further (the arrival times are taken
+        // as the lines come in, not when this test polls), so load cannot break the bound; a helper that sends the sound as fast as it decodes it does.
+        double length = reply.Samples / (double)HelperWire.SoundRate;
+        double span;
+        lock (said) span = (lastSound!.Value - firstSound!.Value).TotalSeconds;
+        _out.WriteLine($"sound arrived over {span:F2} s for {length:F2} s of sound");
+        Assert.True(span >= length - 0.45, $"the sound of {length:F2} s arrived over {span:F2} s: faster than real time");
         _out.WriteLine($"real-time ratio {reply.Samples / (double)HelperWire.SoundRate / wall:F3}: {reply.Samples} samples ({reply.Samples / (double)HelperWire.SoundRate:F2} s of sound) and {reply.Frames} pictures in {wall:F2} s");
     }
 

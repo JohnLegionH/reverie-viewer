@@ -31,6 +31,7 @@ public sealed class HelperProcessLink : IHelperLink
         // a viewer that stops reading loses the helper's newest lines; the sound goes first, so that an answer still gets through
         process.OutputDataReceived += (_, e) =>
         {
+            if (e.Data is { } arrived) link.LineArrived?.Invoke(arrived);
             if (e.Data is { } line && (link._lines.Count < (line.StartsWith("sound ", StringComparison.Ordinal) ? 128 : 1024) || IsControl(line))) link._lines.Enqueue(line);
         };
         process.BeginOutputReadLine();
@@ -40,6 +41,9 @@ public sealed class HelperProcessLink : IHelperLink
     // the lines that say what happened to a surface are never dropped for a full queue: a lost "needsite" or "ended" leaves a surface stopped for good
     private static bool IsControl(string line) =>
         line.StartsWith("needsite ", StringComparison.Ordinal) || line.StartsWith("ended ", StringComparison.Ordinal) || line.StartsWith("error ", StringComparison.Ordinal);
+
+    /// <summary>Raised on the reading thread the moment a line arrives, before anything polls for it: a test that times lines must not time its own polling.</summary>
+    internal event Action<string>? LineArrived;
 
     public int ProcessId => _process.Id;
     public bool HasExited => _process.HasExited;
