@@ -45,6 +45,12 @@ public static class Confirmations
     public static Notification LandmarkInfo(string details, Action teleport) =>
         Ask("landmark.info.title", "landmark.info.body", details, "teleport.confirm.button", "button.close", teleport);
 
+    /// <summary>Take the media off the selected faces: Yes or No (notifications.xml DeleteMedia; the official viewer asks before it removes).</summary>
+    public static Notification DeleteMedia(Action confirm) => Ask("confirm.media_delete.title", "confirm.media_delete.body", null, "button.yes", "button.no", confirm);
+
+    /// <summary>Media is about to go on several faces at once: OK or Cancel (notifications.xml MultipleFacesSelected).</summary>
+    public static Notification MediaOnManyFaces(Action confirm) => Ask("confirm.media_faces.title", "confirm.media_faces.body", null, "button.ok", "button.cancel", confirm);
+
     private static Notification Ask(string titleKey, string bodyKey, string? arg, string yesKey, string noKey, Action confirm) => new()
     {
         Kind = NotificationKind.Alert,

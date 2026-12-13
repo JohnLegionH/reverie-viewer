@@ -113,7 +113,7 @@ internal static class LmvEdit
     /// field whose value differs from the one the prim holds is written, so a field nobody edited keeps its stored bytes; a rotation that
     /// was edited is packed as the official viewer packs it (<see cref="TextureEntryBytes.OfficialRotationShort"/>). Null when the prim's
     /// own texture entry is not known: the faces it holds cannot be sent back, and the default texture is never written in their place.</summary>
-    public static ObjectImagePacket? Image(UUID agent, UUID session, uint local, Primitive.TextureEntry? current, IReadOnlyList<FaceEdit> faces)
+    public static ObjectImagePacket? Image(UUID agent, UUID session, uint local, Primitive.TextureEntry? current, IReadOnlyList<FaceEdit> faces, IReadOnlyDictionary<int, bool>? mediaFlags = null)
     {
         if (current is null)
             return null;
@@ -158,6 +158,11 @@ internal static class LmvEdit
             if (!SameByte(s.Glow, stored.Glow))
                 f.Glow = s.Glow;
         }
+        // a face that takes media or loses it has its media flag set or cleared (llselectmgr.cpp selectionSetMedia: setTEMediaFlags)
+        if (mediaFlags is not null)
+            foreach (var (face, on) in mediaFlags)
+                if (face >= 0 && face < Primitive.TextureEntry.MAX_FACES)
+                    te.CreateFace((uint)face).MediaFlags = on;
         return new ObjectImagePacket
         {
             AgentData = { AgentID = agent, SessionID = session },

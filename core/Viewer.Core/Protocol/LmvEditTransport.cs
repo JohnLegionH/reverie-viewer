@@ -20,6 +20,8 @@ internal sealed partial class LmvTransport
         var self = _client.Self;
         if (edit is SetFaceMaterialIntent material)
             return SendMaterial(sim, material);
+        if (edit is SetObjectMediaIntent media)
+            return SendMedia(sim, media);
         if (edit is RequestPhysicsIntent physics)
             return RequestPhysics(sim, physics);
         if (edit is RequestObjectCostIntent cost)
@@ -100,6 +102,50 @@ internal sealed partial class LmvTransport
         });
         return CommandDispatch.Handed;
     }
+
+    /// <summary>Media set on faces or taken off, as the official viewer sends it (llselectmgr.cpp selectionSetMedia, then
+    /// llmediadataclient.cpp RequestUpdate): first the prim's texture entry with the changed faces' media flags, then the whole object's
+    /// media through the ObjectMedia capability with verb UPDATE. Only the region is asked: no media address is opened. The region's own
+    /// answer (a new media version in the object's update) is what the Build window then shows.</summary>
+    private CommandDispatch SendMedia(Simulator sim, SetObjectMediaIntent m)
+    {
+        Uri? cap = null;
+        try { cap = sim.Caps?.CapabilityURI("ObjectMedia"); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        if (cap is null)
+            return CommandDispatch.NotSent("no_media_service");
+        var flags = m.ChangedFaces.Distinct().ToDictionary(f => f, f => m.Faces[f] is not null);
+        var packet = LmvEdit.Image(_client.Self.AgentID, _client.Self.SessionID, m.LocalId,
+            sim.ObjectsPrimitives.TryGetValue(m.LocalId, out var prim) ? prim.Textures : null, [], flags);
+        if (packet is null)
+            return CommandDispatch.NotSent("faces_unknown");
+        _client.Network.SendPacket(packet, sim);
+        var entries = ToLibraryMedia(m.Faces);
+        var id = new UUID(m.ObjectId);
+        _log.Info("edit.media-sent", CoreLog.F("faces", m.ChangedFaces.Count), CoreLog.F("object", m.ObjectId));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _client.Objects.UpdateObjectMediaAsync(id, entries!, sim, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _log.Warn("edit.media-failed", CoreLog.F("error", ex.GetType().Name));
+            }
+        });
+        return CommandDispatch.Handed;
+    }
+
+    /// <summary>The object's media as the library's entries, one slot per face (null where the face has none).</summary>
+    internal static MediaEntry?[] ToLibraryMedia(IReadOnlyList<Viewer.Core.Media.FaceMediaEntry?> faces) =>
+        [.. faces.Select(f => f is null ? null : new MediaEntry
+        {
+            CurrentURL = f.CurrentUrl, HomeURL = f.HomeUrl, AutoPlay = f.AutoPlay, AutoLoop = f.AutoLoop, AutoScale = f.AutoScale, AutoZoom = f.AutoZoom,
+            InteractOnFirstClick = f.FirstClickInteract, Width = f.Width, Height = f.Height, Controls = (MediaControls)f.Controls,
+            ControlPermissions = (MediaPermission)f.ControlPermissions, InteractPermissions = (MediaPermission)f.InteractPermissions,
+            EnableWhiteList = f.WhitelistEnabled, WhiteList = [.. f.Whitelist ?? []],
+        })];
 
     /// <summary>An inventory item put into a prim (a script through RezScript, anything else through UpdateTaskInventory), or a prim's item
     /// copied out into the inventory folder for its type (MoveTaskInventory).</summary>

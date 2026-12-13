@@ -1,0 +1,111 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using Viewer.Core.Actions;
+using Viewer.Core.Media;
+
+namespace Viewer.Shell.Build;
+
+/// <summary>
+/// Media on the selected faces, after the official viewer's Texture panel (llpanelface.cpp refreshMedia, onClickBtnAddMedia,
+/// onClickBtnDeleteMedia) and the media settings floater (llfloatermediasettings.cpp): the row shows the selected faces' media, Add and
+/// Edit change it, Remove takes it off. What goes to the region is built by <see cref="PrimMediaEdit"/>; this class picks the faces and
+/// sends. Nothing here opens a media address.
+/// </summary>
+public sealed partial class EditController
+{
+    /// <summary>The media the region has said an object's faces carry, by object id; empty when none. Set by the host.</summary>
+    public Func<Guid, IReadOnlyList<FaceMediaEntry>>? MediaOf { get; set; }
+
+    /// <summary>Whether the agent's region has the ObjectMedia capability. Set by the host; without it nothing can be set.</summary>
+    public Func<bool>? MediaServiceAvailable { get; set; }
+
+    /// <summary>Why the last media change was not sent (a string key), or null.</summary>
+    public string? MediaRefusal { get; private set; }
+
+    /// <summary>The selected faces' media as the Media row shows it, with whether the controls are enabled and the faces it covers.</summary>
+    public sealed record MediaView(MediaRowState Row, bool Editable, bool Available, int FaceCount);
+
+    /// <summary>The Media row for the selected faces: none, the one entry they share or several, and whether Add, Edit and Remove are
+    /// enabled. With no face selected (and Select Face off) the faces are every face of every selected prim, as for the other face edits.</summary>
+    public MediaView MediaState()
+    {
+        var targets = FaceTargets();
+        bool cap = MediaServiceAvailable?.Invoke() ?? false;
+        if (targets.Count == 0)
+            return new(PrimMediaEdit.Summarize([]), false, cap, 0);
+        var selected = new List<FaceMediaEntry?>();
+        foreach (var (o, faces) in targets)
+        {
+            var have = MediaOf?.Invoke(o.FullId) ?? [];
+            foreach (int f in faces)
+                selected.Add(have.FirstOrDefault(e => e.Face == f));
+        }
+        bool first = Access(targets[0].Prim.Id.LocalId).CanReshape;
+        bool all = targets.All(t => Access(t.Prim.Id.LocalId).CanReshape);
+        return new(PrimMediaEdit.Summarize(selected), PrimMediaEdit.Editable(cap, first, all), cap, selected.Count);
+    }
+
+    /// <summary>More than one face is selected (the official viewer then asks first: notifications.xml MultipleFacesSelected).</summary>
+    public bool MultipleFacesSelected => FaceTargets().Sum(t => t.Faces.Count) > 1;
+
+    /// <summary>The settings the media window starts from: the shared entry, or the official defaults where the faces have none or differ.</summary>
+    public FaceMediaEntry MediaDraft()
+    {
+        var state = MediaState();
+        return state.Row.Kind == MediaRowKind.One && state.Row.Entry is { } e ? e : PrimMediaEdit.Default(0);
+    }
+
+    /// <summary>Puts the patch on the selected faces (a face without media takes it when the patch names an address) and sends each
+    /// changed prim's whole media list. True when anything was sent.</summary>
+    public bool SetMedia(MediaPatch patch)
+    {
+        MediaRefusal = null;
+        if (!MediaState().Editable)
+        {
+            MediaRefusal = "edit.media.cannot";
+            return false;
+        }
+        bool any = false;
+        foreach (var (o, faces) in FaceTargets())
+        {
+            if (!Access(o.Id.LocalId).CanReshape || faces.Count == 0)
+                continue;
+            var have = MediaOf?.Invoke(o.FullId) ?? [];
+            var list = PrimMediaEdit.Apply(have, FaceCount(o), faces, patch, out var changed);
+            if (changed.Count > 0)
+                any |= SendMedia(o, list, changed);
+        }
+        return any;
+    }
+
+    /// <summary>Takes the media off the selected faces and sends each changed prim's whole media list. True when anything was sent.</summary>
+    public bool RemoveMedia()
+    {
+        MediaRefusal = null;
+        if (!MediaState().Editable)
+        {
+            MediaRefusal = "edit.media.cannot";
+            return false;
+        }
+        bool any = false;
+        foreach (var (o, faces) in FaceTargets())
+        {
+            if (!Access(o.Id.LocalId).CanReshape || faces.Count == 0)
+                continue;
+            var have = MediaOf?.Invoke(o.FullId) ?? [];
+            var list = PrimMediaEdit.Remove(have, FaceCount(o), faces, out var changed);
+            if (changed.Count > 0)
+                any |= SendMedia(o, list, changed);
+        }
+        return any;
+    }
+
+    private bool SendMedia(Viewer.Core.World.ObjectState o, FaceMediaEntry?[] list, List<int> changed)
+    {
+        var result = _submit(new SetObjectMediaIntent(o.FullId, o.Id.LocalId, list, changed));
+        if (result.Status != ActionStatus.Sent)
+            MediaRefusal = result.Code is "faces_unknown" ? "edit.tex.faces_unknown" : result.Code is "no_media_service" ? "edit.media.no_service" : "edit.media.not_sent";
+        return result.Status == ActionStatus.Sent;
+    }
+}

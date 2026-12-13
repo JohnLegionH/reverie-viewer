@@ -36,6 +36,9 @@ public partial class Main
             regions: () => s.Worlds.Select(w => new RegionArea(w.Offset.X, w.Offset.Y, w.Region.SizeX, w.Region.SizeY)).ToList());
         _edit.Changed += () => _editPanel?.Refresh();
         _edit.ReadyToOpen += OpenContentScript;
+        // media on faces: what the region said each object carries, and whether this region takes media at all (the ObjectMedia capability)
+        _edit.MediaOf = s.ObjectMedia;
+        _edit.MediaServiceAvailable = () => s.RegionHas("ObjectMedia");
         _edit.KeepToolSelected = _settings?.Get(Viewer.Shell.Build.BuildSettings.KeepToolSelected) ?? false;
         DropEditDrag();
         // Create makes the box of the new-prim settings (Preferences, Building) and puts the rest of them on it when it arrives
@@ -72,6 +75,7 @@ public partial class Main
         _editPanel.KeepToolChanged += on => _settings?.Set(Viewer.Shell.Build.BuildSettings.KeepToolSelected, on);
         _shell.AddFloater(new FloaterSpec(EditPanel.FloaterId, "edit.title", new UiSize(460, 680), new UiSize(400, 520)), _editPanel);
         _editPanel.TextureTab.AttachPickers(_shell);
+        _editPanel.TextureTab.Ask = n => _notes?.Model.Post(n);
         _takeFolder = new FolderPickPanel(shell.Strings, folder => _edit?.TakeIntoFolder(folder), () => shell.Floaters.Close(FolderPickPanel.FloaterId));
         _shell.AddFloater(new FloaterSpec(FolderPickPanel.FloaterId, "edit.take_folder.title", new UiSize(380, 460), new UiSize(320, 340)), _takeFolder);
         var timer = new global::Godot.Timer { Name = "edit_refresh", WaitTime = 0.25, Autostart = true };

@@ -8,6 +8,7 @@ using System.Linq;
 using Godot;
 using Viewer.Core.Building;
 using Viewer.Core.Inventory;
+using Viewer.Core.Media;
 using Viewer.Core.World;
 using Viewer.Shell;
 using Viewer.Shell.Build;
@@ -35,7 +36,14 @@ public sealed class EditTextureTab
     private readonly Button _paste;
     private FacePickerWindows? _pickers;
     private readonly Label _refusal;
+    private readonly Label _mediaName;
+    private readonly Button _mediaAdd, _mediaEdit, _mediaRemove;
+    private MediaSettingsWindow? _mediaWindow;
+    private ShellRoot? _mediaShell;
     private bool _filling;
+
+    /// <summary>Where the tab posts a question it must ask (removing media, media on several faces). Set by the host.</summary>
+    public Action<Viewer.Shell.Notifications.Notification>? Ask { get; set; }
 
     public EditTextureTab(StringTable strings, Func<EditController?> edit, Func<InventoryModel?> inventory, VBoxContainer page, Control owner)
     {
@@ -105,6 +113,26 @@ public sealed class EditTextureTab
         _paste = Btn("face_paste", "edit.paste", () => _edit()?.PasteFaces());
         clip.AddChild(_paste);
         page.AddChild(clip);
+
+        // media on the selected faces: the address (or None, or Multiple media) with Add, Edit and Remove, after the official panel's
+        // media row (llpanelface.cpp refreshMedia, onClickBtnAddMedia, onClickBtnDeleteMedia)
+        page.AddChild(new HSeparator());
+        var mediaRow = new VBoxContainer { Name = "media_row" };
+        var mediaLine = new HBoxContainer();
+        mediaLine.AddChild(LabelCell("media_label", "edit.media.label"));
+        _mediaName = new Label { Name = "media_name", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        _mediaName.AccessibilityName = strings.Get("edit.media.label");
+        mediaLine.AddChild(_mediaName);
+        mediaRow.AddChild(mediaLine);
+        var mediaButtons = new HFlowContainer { Name = "media_buttons" };
+        _mediaAdd = Btn("media_add", "edit.media.add", AddMedia);
+        _mediaEdit = Btn("media_edit", "edit.media.edit", OpenMediaWindow);
+        _mediaRemove = Btn("media_remove", "edit.media.remove", RemoveMedia);
+        mediaButtons.AddChild(_mediaAdd);
+        mediaButtons.AddChild(_mediaEdit);
+        mediaButtons.AddChild(_mediaRemove);
+        mediaRow.AddChild(mediaButtons);
+        page.AddChild(mediaRow);
 
         page.AddChild(new HSeparator());
         // the material's name beside its label; its two buttons wrap on the line below, so no button is squeezed
@@ -199,7 +227,74 @@ public sealed class EditTextureTab
     public ColourButton Colour => _colour;
 
     /// <summary>Gives the tab its picker windows (a shell to put them in); without them the choose buttons and the swatch do nothing.</summary>
-    public void AttachPickers(ShellRoot shell) => _pickers ??= new FacePickerWindows(_s, shell, _edit);
+    public void AttachPickers(ShellRoot shell)
+    {
+        _pickers ??= new FacePickerWindows(_s, shell, _edit);
+        if (_mediaWindow is not null)
+            return;
+        _mediaShell = shell;
+        _mediaWindow = new MediaSettingsWindow(_s, _edit, id => shell.Shell.Floaters.Close(id));
+        shell.AddFloater(new FloaterSpec(MediaSettingsWindow.FloaterId, "edit.media.title", new UiSize(440, 640), new UiSize(360, 420)), _mediaWindow);
+        shell.Shell.Floaters.Opened += id => { if (id == MediaSettingsWindow.FloaterId) _mediaWindow.Load(); };
+        shell.Shell.Floaters.Closed += id => { if (id == EditPanel.FloaterId) shell.Shell.Floaters.Close(MediaSettingsWindow.FloaterId); };
+    }
+
+    /// <summary>The media settings window, for the automation and the live check.</summary>
+    public MediaSettingsWindow? MediaWindow => _mediaWindow;
+
+    /// <summary>The Media row's text: the address, None, or Multiple media.</summary>
+    public string MediaText => _mediaName.Text;
+
+    /// <summary>Add: with several faces selected the official viewer asks first, then opens the settings window (onClickBtnAddMedia).</summary>
+    public void AddMedia()
+    {
+        if (_edit() is not { } e || !e.MediaState().Editable)
+            return;
+        if (e.MultipleFacesSelected && Ask is { } ask)
+            ask(Viewer.Shell.Notifications.Confirmations.MediaOnManyFaces(OpenMediaWindow));
+        else
+            OpenMediaWindow();
+    }
+
+    /// <summary>Opens the media settings window for the selected faces (onClickBtnEditMedia).</summary>
+    public void OpenMediaWindow()
+    {
+        if (_mediaShell is not { } shell)
+            return;
+        if (shell.Shell.Floaters.IsOpen(MediaSettingsWindow.FloaterId))
+            _mediaWindow?.Load();
+        shell.Shell.Floaters.Open(MediaSettingsWindow.FloaterId);
+    }
+
+    /// <summary>Remove: asks first, then takes the media off the selected faces (onClickBtnDeleteMedia).</summary>
+    public void RemoveMedia()
+    {
+        if (_edit() is not { } e || !PrimMediaEdit.CanRemove(e.MediaState().Editable, e.MediaState().Row))
+            return;
+        if (Ask is { } ask)
+            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => { _edit()?.RemoveMedia(); _mediaWindow?.Follow(); }));
+        else
+            e.RemoveMedia();
+    }
+
+    private void RefreshMedia(EditController? e)
+    {
+        var view = e?.MediaState();
+        _mediaName.Text = view is null ? _s.Get("edit.media.none") : view.Row.Kind switch
+        {
+            MediaRowKind.Mixed => _s.Get("edit.media.multiple"),
+            MediaRowKind.One when view.Row.Entry is { HomeUrl.Length: > 0 } entry => entry.HomeUrl,
+            MediaRowKind.One => _s.Get("edit.media.current.none"),
+            _ => _s.Get("edit.media.none"),
+        };
+        _mediaName.TooltipText = view?.Row.Kind == MediaRowKind.One ? _mediaName.Text : string.Empty;
+        bool editable = view?.Editable ?? false;
+        _mediaAdd.Disabled = !editable;
+        _mediaEdit.Disabled = !(editable && (view?.Row.AnyHasMedia ?? false));
+        _mediaRemove.Disabled = view is null || !PrimMediaEdit.CanRemove(view.Editable, view.Row);
+        if (_mediaShell is { } shell && shell.Shell.Floaters.IsOpen(MediaSettingsWindow.FloaterId))
+            _mediaWindow?.Follow();
+    }
 
     /// <summary>The picker windows, for the automation and the live check.</summary>
     public FacePickerWindows? Pickers => _pickers;
@@ -247,6 +342,7 @@ public sealed class EditTextureTab
             _mapping.Disabled = !editable;
             _colour.Disabled = !editable;
             _paste.Disabled = !(e?.CanPasteFaces ?? false) || !editable;
+            RefreshMedia(e);
             Guid material = e?.ShownMaterial ?? Guid.Empty;
             if (material == Guid.Empty) { Clear(_material); _material.Text = _s.Get("edit.tex.material.none"); }
             else Show(_material, material);

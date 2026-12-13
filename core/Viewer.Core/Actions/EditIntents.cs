@@ -36,6 +36,25 @@ public sealed record SetFaceMaterialIntent(Guid ObjectId, uint LocalId, IReadOnl
     internal override TransportCommand? ToCommand() => new EditObjectCommand(this);
 }
 
+/// <summary>Set or take off media on some faces of one prim: the whole object's media list (one slot per face, null where a face has none)
+/// and which faces changed. It is sent as the official viewer sends it (llselectmgr.cpp selectionSetMedia): the texture entry with each
+/// changed face's media flag, then the region's ObjectMedia capability with verb UPDATE. Nothing is opened at any media address.</summary>
+public sealed record SetObjectMediaIntent(Guid ObjectId, uint LocalId, IReadOnlyList<Viewer.Core.Media.FaceMediaEntry?> Faces, IReadOnlyList<int> ChangedFaces) : ActionIntent
+{
+    public override ActionKind Kind => ActionKind.EditObject;
+    public override IReadOnlyList<ActionIssue> Validate()
+    {
+        var issues = new List<ActionIssue>(EditText.Object(LocalId));
+        if (ObjectId == Guid.Empty || ChangedFaces.Count == 0 || Faces.Count == 0 || Faces.Count > Viewer.Core.Media.PrimMediaEdit.MaxFaces
+            || ChangedFaces.Any(f => f < 0 || f >= Faces.Count))
+            issues.Add(new ActionIssue("edit.no_face"));
+        if (Faces.Any(f => f is not null && (f.HomeUrl.Length > Viewer.Core.Media.PrimMediaEdit.MaxUrlLength || f.CurrentUrl.Length > Viewer.Core.Media.PrimMediaEdit.MaxUrlLength)))
+            issues.Add(new ActionIssue("edit.media_url_too_long"));
+        return issues;
+    }
+    internal override TransportCommand? ToCommand() => new EditObjectCommand(this);
+}
+
 /// <summary>Rename an object.</summary>
 public sealed record SetObjectNameIntent(uint LocalId, string Name) : ActionIntent
 {
