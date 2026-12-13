@@ -469,8 +469,12 @@ public partial class AutomationHost : Node
             case "media_pack":   // {action: state|want|ask_again|remove, id}: how an optional pack stands, a want for it as the viewer would raise one, and its removal (development builds only)
             {
                 string packAction = Str(call.Body, "action") ?? "state", packId = Str(call.Body, "id") ?? "video";
+                // video: the parcel and face video's state and the answers a person gives (id: state|allow|dont|close_refusal|on|off|mute|unmute)
+                if (packAction == "video")
+                    return packId is "state" or "allow" or "dont" or "close_refusal" or "on" or "off" or "mute" or "unmute"
+                        ? AutomationReply.Ok(m.MediaVideoCall(packId)) : AutomationReply.Error(400, "id must be state, allow, dont, close_refusal, on, off, mute or unmute");
                 return packAction is "state" or "want" or "ask_again" or "remove"
-                    ? AutomationReply.Ok(m.MediaPackCall(packAction, packId)) : AutomationReply.Error(400, "action must be state, want, ask_again or remove");
+                    ? AutomationReply.Ok(m.MediaPackCall(packAction, packId)) : AutomationReply.Error(400, "action must be state, want, ask_again, remove or video");
             }
             case "world_sounds":   // {action: state|clear|feed, events?, objects?, listener?}: sounds in the world: each source, where it plays and at what gain, the decisions; feed (without a session) puts sound events into a service made for the check (development builds only)
                 return m.WorldSoundsCall(Str(call.Body, "action") ?? "state", call.Body) is { } ws ? AutomationReply.Ok(ws) : AutomationReply.Error(409, "no sounds");

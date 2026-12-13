@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="..\..\core\Viewer.Core\Media\Helper\HelperWire.cs" Link="Shared\HelperWire.cs" />
     <Compile Include="..\..\core\Viewer.Core\Media\Helper\SharedFrame.cs" Link="Shared\SharedFrame.cs" />
+    <Compile Include="..\..\core\Viewer.Core\Media\Helper\SiteGate.cs" Link="Shared\SiteGate.cs" />
     <Compile Include="..\..\core\Viewer.Core\Media\Helper\TestPattern.cs" Link="Shared\TestPattern.cs" />
   </ItemGroup>
 

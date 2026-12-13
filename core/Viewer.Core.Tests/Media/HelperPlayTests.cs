@@ -10,14 +10,13 @@ using Xunit;
 namespace Viewer.Core.Tests.Media;
 
 /// <summary>
-/// The helper's "pack" and "play" lines, how the client sends them, and the committed test clip. None of these needs the video pack;
+/// The helper's "pack" line, how the client sends it, and the committed test clip. None of these needs the video pack;
 /// the tests that decode the clip with it are in <see cref="VideoDecodingTests"/>.
 /// </summary>
 public sealed class HelperPlayTests
 {
     // full paths that exist nowhere: the lines are only sent to a stand-in link
     private static readonly string Folder = Path.Combine(AppContext.BaseDirectory, "example pack");
-    private static readonly string Clip = Path.Combine(AppContext.BaseDirectory, "example media", "clip.mp4");
 
     private sealed class FakeLink : IHelperLink
     {
@@ -36,21 +35,23 @@ public sealed class HelperPlayTests
     }
 
     [Fact]
-    public void PackAndPlayCrossTheWireUnchanged()
+    public void PackCrossesTheWireUnchanged()
     {
-        foreach (var command in new[] { new HelperCommand("pack", Map: Folder), new HelperCommand("play", 4, Map: Clip), new HelperCommand("play", 2, Map: Path.Combine(Folder, "a b", "c.mp4")) })
+        foreach (var command in new[] { new HelperCommand("pack", Map: Folder), new HelperCommand("pack", Map: Path.Combine(Folder, "a b")) })
             Assert.Equal(command, HelperWire.Parse(HelperWire.Format(command)));
     }
 
     [Theory]
     [InlineData("pack")]
     [InlineData("pack ")]
+    // the helper plays no local file: a "play" line, well formed or not, is not a command (the pack has no local-file access plugin)
     [InlineData("play")]
     [InlineData("play 1")]
     [InlineData("play 1 ")]
     [InlineData("play x /a/b.mp4")]
-    [InlineData("play -1 /a/b.mp4")]
-    public void OnlyWellFormedPackAndPlayLinesAreRead(string line) => Assert.Null(HelperWire.Parse(line));
+    [InlineData("play 1 /a/b.mp4")]
+    [InlineData("play 1 file:///a/b.mp4")]
+    public void OnlyWellFormedPackLinesAreReadAndThereIsNoLocalFilePlay(string line) => Assert.Null(HelperWire.Parse(line));
 
     [Fact]
     public void TheHelpersAnswersAreReadBack()
@@ -89,23 +90,6 @@ public sealed class HelperPlayTests
         Assert.False(client.UsePack(folder));
         client.Open("a", 4, 4);
         Assert.DoesNotContain(link.Sent, l => l.StartsWith("pack", StringComparison.Ordinal));
-        client.Dispose();
-    }
-
-    [Fact]
-    public void PlayNeedsAnOpenSurfaceAndAFullPathOnOneLine()
-    {
-        var (client, link) = Rig();
-        Assert.False(client.Play("a", Clip));                    // no such surface
-        client.Open("a", 4, 4);
-        Assert.False(client.Play("a", "clip.mp4"));              // relative
-        Assert.False(client.Play("a", Clip + "\nquit"));         // a second command smuggled in
-        Assert.False(client.Play("a", Clip + "\rquit"));
-        Assert.DoesNotContain(link.Sent, l => l.StartsWith("play", StringComparison.Ordinal));
-        Assert.True(client.Play("a", Clip));
-        Assert.Equal($"play 1 {Clip}", link.Sent[^1]);
-        client.Close("a");
-        Assert.False(client.Play("a", Clip));                    // closed again
         client.Dispose();
     }
 

@@ -194,6 +194,21 @@ public class ReverieTopBarTests
     }
 
     [Fact]
+    public void The_music_and_video_controls_get_a_row_of_their_own_only_when_the_status_area_with_them_fits_no_row()
+    {
+        // 640 wide with both controls (the status area is 832 wide): not even a row to itself
+        Assert.True(TopBarLayout.MediaOnOwnRow(624, 520, 300, 832));
+        // the status area alone (without the controls) fits that row, so they leave it: it no longer needs the second row's whole width
+        Assert.False(TopBarLayout.MediaOnOwnRow(624, 520, 300, 520 - 1));
+        // a wide bar keeps them in the status area, and a bar where the status area fits a row to itself does too
+        Assert.False(TopBarLayout.MediaOnOwnRow(1600, 520, 520, 832));
+        Assert.False(TopBarLayout.MediaOnOwnRow(700, 520, 300, 600));
+        // exactly the row's width still fits
+        Assert.False(TopBarLayout.MediaOnOwnRow(832, 520, 300, 832));
+        Assert.True(TopBarLayout.MediaOnOwnRow(831, 520, 300, 832));
+    }
+
+    [Fact]
     public void The_gaps_between_zones_count()
     {
         float exact = 400 + 300 + 200 + 2 * TopBarLayout.ZoneGap;

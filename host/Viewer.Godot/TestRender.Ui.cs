@@ -77,7 +77,7 @@ public partial class TestRender
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
-        "music-ask", "music-ask-150", "music-ask-200",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
@@ -415,7 +415,7 @@ public partial class TestRender
             scene = "media-settings";
         else if (pct != 100 && scene.StartsWith("snapshot", StringComparison.Ordinal))
             scene = "snapshot";
-        else if (pct != 100 && (scene.StartsWith("music-ask", StringComparison.Ordinal) || scene.StartsWith("pack-", StringComparison.Ordinal)))
+        else if (pct != 100 && (scene.StartsWith("music-ask", StringComparison.Ordinal) || scene.StartsWith("media-", StringComparison.Ordinal) || scene.StartsWith("pack-", StringComparison.Ordinal)))
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("inventory", StringComparison.Ordinal) || scene.StartsWith("itemproperties", StringComparison.Ordinal)))
             scene = scene[..^4];
@@ -518,6 +518,20 @@ public partial class TestRender
                 shell.AddChild(musicAsk);
                 Main.ShowMusicAsk(musicAsk, strings, "radio.example.org");
                 askShown = musicAsk;
+                break;
+            case "media-ask":   // the question before a video plays from a site, built and shown as the viewer does it
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var mediaAsk = Main.BuildMediaAsk(strings);
+                shell.AddChild(mediaAsk);
+                Main.ShowMediaAsk(mediaAsk, strings, "video.example.org");
+                askShown = mediaAsk;
+                break;
+            case "media-refused":   // the word about an address that is not played (a scheme other than http)
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var mediaRefusal = Main.BuildMediaRefusal(strings);
+                shell.AddChild(mediaRefusal);
+                Main.ShowMediaRefusal(mediaRefusal, strings, Viewer.Core.Media.Video.VideoAddressKind.Https, "https://video.example.org/clip.mp4");
+                askShown = mediaRefusal;
                 break;
             case "pack-ask":   // the question before a pack's download, built and shown as the viewer does it
                 rig.Viewport.GuiEmbedSubwindows = true;

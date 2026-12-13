@@ -53,6 +53,8 @@ public class TrackedContentScanTests
             "modemworld.me", "jrouwe.github.io", "www.firestormviewer.org", "wiki.firestormviewer.org", "docs.wasmtime.dev", "www.stride3d.net",
             "www.minecraft.net", "www.gamedeveloper.com", "web.dev", "threejs.org", "theupdateframework.github.io", "luau.org", "glama.ai",
             "fosdem.org", "docs.rs",
+            // the web site LAME's own licence names, cited in the video pack notice it asks for (tools/build-video-pack.ps1)
+            "www.mp3dev.org",
             // VideoLAN's release site: the video pack list pins the VLC archive and source it was read against (tools/media-pack/video-plugins.tsv)
             "get.videolan.org",
             // the source addresses of the libraries inside the video pack's plugins, as VLC's own build recipes name them (tools/media-pack/video-libraries.tsv)

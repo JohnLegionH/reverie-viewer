@@ -106,6 +106,7 @@ public partial class Main
         _releasedAtQuit.Clear();
         ReleaseGenerator(_windPlayer, ref _windPlayback, ref _windStream);
         ReleaseGenerator(_musicPlayer, ref _musicPlayback, ref _musicStream);
+        ReleaseGenerator(_mediaPlayer, ref _mediaPlayback, ref _mediaStream);
         int retired = _retiredGenerators.Count;
         var clock = Stopwatch.StartNew();
         int waiting = PruneRetiredGenerators();

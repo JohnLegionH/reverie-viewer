@@ -41,6 +41,7 @@ public class WindowPlacesWiringTests
         ["SnapshotWindow.cs"] = "FileDialog",   // the folder chooser of Save to disk
         ["AddonPanels.cs"] = "ConfirmationDialog",
         ["Main.Music.cs"] = "ConfirmationDialog",   // the question asked once per site: play its parcel music or not
+        ["Main.MediaVideo.cs"] = "ConfirmationDialog",   // the same question for video, and the one-button notice that an https address is not played
     };
 
     [Fact]

@@ -26,6 +26,11 @@ public static class AudioLevels
     public static readonly Setting<bool> MuteMusic = new("audio_mute_music", false, v => v);
     /// <summary>The person's switch for parcel music (the music control in the top bar). Off stays off across parcels and relogs until the person turns it on.</summary>
     public static readonly Setting<bool> MusicOn = new("audio_music_on", true, v => v);
+    /// <summary>Parcel and face video: the sound of a playing video, at the same default as music. The top bar's media control sets these.</summary>
+    public static readonly Setting<double> Media = new("audio_level_media", 0.5, Level);
+    public static readonly Setting<bool> MuteMedia = new("audio_mute_media", false, v => v);
+    /// <summary>The person's switch for parcel video (the media control in the top bar). Off stays off across parcels and relogs until turned on.</summary>
+    public static readonly Setting<bool> MediaOn = new("audio_media_on", true, v => v);
     /// <summary>The settings key of the answers to the question asked once per site (see <see cref="MusicSiteAnswers"/>).</summary>
     public const string MusicSitesKey = "audio_music_sites";
     public static readonly Setting<bool> CollisionSounds = new("audio_collision_sounds", true, v => v);
@@ -34,7 +39,7 @@ public static class AudioLevels
     public static readonly Setting<bool> Mono = new("audio_mono", false, v => v);
 
     public static IReadOnlyList<string> Keys { get; } = [Master.Key, MuteMaster.Key, Sounds.Key, MuteSounds.Key, Ambient.Key, MuteAmbient.Key,
-        Music.Key, MuteMusic.Key, MusicOn.Key, CollisionSounds.Key, GestureSounds.Key, Mono.Key];
+        Music.Key, MuteMusic.Key, MusicOn.Key, Media.Key, MuteMedia.Key, MediaOn.Key, CollisionSounds.Key, GestureSounds.Key, Mono.Key];
 
     /// <summary>The level of a kind of world sound (0 when it is muted), master not included.</summary>
     public static float KindLevel(SettingsService settings, WorldSoundKind kind) => kind switch

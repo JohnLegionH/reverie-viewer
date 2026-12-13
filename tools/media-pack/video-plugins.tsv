@@ -13,9 +13,7 @@
 @source-sha256	e7cab503d1d7d5849b89d2cf0e1ee60d0ef6d012407791b644b9cfc0cc225fdf
 @archive	https://get.videolan.org/vlc/3.0.24/win64/vlc-3.0.24-win64.zip
 @archive-sha256	fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323
-access/libfilesystem_plugin.dll	include	LGPL-2.1+	opens a local file
 access/libhttp_plugin.dll	include	LGPL-2.1+	plain http; no TLS plugin in this first set
-access/libtcp_plugin.dll	include	LGPL-2.1+	
 demux/libmp4_plugin.dll	include	LGPL-2.1+	
 demux/libmkv_plugin.dll	include	LGPL-2.1+	embeds libebml and libmatroska (LGPL-2.1) and zlib
 demux/libavi_plugin.dll	include	LGPL-2.1+	
@@ -79,11 +77,13 @@ video_filter/libpostproc_plugin.dll	exclude	-	embeds libpostproc, which is GPL
 audio_filter/libmad_plugin.dll	exclude	-	embeds libmad, which is GPL
 demux/libsid_plugin.dll	exclude	-	embeds libsidplay2, which is GPL
 access/libvcd_plugin.dll	exclude	-	disc access, not needed
+access/libfilesystem_plugin.dll	exclude	-	opens local files: every video is fetched over http, and a playlist or a reference inside a media file must not be able to name a file on the person's disk
 access/libcdda_plugin.dll	exclude	-	disc access, not needed
 access/liblibbluray_plugin.dll	exclude	-	disc access, not needed
 misc/libgnutls_plugin.dll	exclude	-	TLS for https. The plugin statically holds GnuTLS, nettle, GMP and libtasn1; their licences are read (Docs/VIDEO-PACK.md, the https section) but the terms for the plugin as a whole are not decided, so it is not offered
 access/libhttps_plugin.dll	exclude	-	needs the TLS plugin; not in the first set
 access/libsmb_plugin.dll	exclude	-	network file shares, not needed
+access/libtcp_plugin.dll	exclude	-	raw tcp:// streams; the http plugin makes its own connections and nothing in the viewer asks for tcp://
 access/libftp_plugin.dll	exclude	-	not needed
 access/libnfs_plugin.dll	exclude	-	not needed
 access/libsftp_plugin.dll	exclude	-	not needed

@@ -457,6 +457,8 @@ public partial class RvLocationField : PanelContainer
 public partial class RvMusicControl : HBoxContainer
 {
     private readonly StringTable _strings;
+    private readonly string _kind;
+    private readonly Label? _label;
     private bool _syncing;
 
     public RvIconButton Toggle { get; }
@@ -470,24 +472,37 @@ public partial class RvMusicControl : HBoxContainer
     /// <summary>The person moved the volume slider (0 to 1).</summary>
     public event Action<double>? VolumeRequested;
 
-    public RvMusicControl(StringTable strings)
+    public RvMusicControl(StringTable strings, string kind = "music", string? label = null)
     {
-        _strings = strings;
-        Name = "music";
+        (_strings, _kind) = (strings, kind);
+        Name = kind;
         Visible = false;
-        AccessibilityName = strings.Get("topbar.music.group");
+        AccessibilityName = strings.Get($"topbar.{kind}.group");
         AddThemeConstantOverride("separation", 4);
-        Toggle = new RvIconButton(LucideIcons.Music, strings.Get("topbar.music.off")) { Name = "music_toggle", SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Toggle = new RvIconButton(LucideIcons.Music, strings.Get($"topbar.{kind}.off")) { Name = kind + "_toggle", SizeFlagsVertical = SizeFlags.ShrinkCenter };
         Toggle.Pressed += () => ToggleRequested?.Invoke();
-        Mute = new RvIconButton(LucideIcons.Volume, strings.Get("topbar.music.mute")) { Name = "music_mute", SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Mute = new RvIconButton(LucideIcons.Volume, strings.Get($"topbar.{kind}.mute")) { Name = kind + "_mute", SizeFlagsVertical = SizeFlags.ShrinkCenter };
         Mute.Pressed += () => MuteRequested?.Invoke();
-        Volume = new HSlider { Name = "music_volume", MinValue = 0, MaxValue = 1, Step = 0.01, CustomMinimumSize = new Vector2(72, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
-        Volume.AccessibilityName = strings.Get("topbar.music.volume");
-        Volume.TooltipText = strings.Get("topbar.music.volume");
+        Volume = new HSlider { Name = kind + "_volume", MinValue = 0, MaxValue = 1, Step = 0.01, CustomMinimumSize = new Vector2(kind == "music" ? 72 : 56, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Volume.AccessibilityName = strings.Get($"topbar.{kind}.volume");
+        Volume.TooltipText = strings.Get($"topbar.{kind}.volume");
         Volume.ValueChanged += v => { if (!_syncing) VolumeRequested?.Invoke(v); };
+        // a word in front, so that two controls side by side (music and media) can be told apart
+        if (label is not null)
+        {
+            _label = new Label { Name = kind + "_label", Text = label, ThemeTypeVariation = ReverieStyle.Status, MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            AddChild(_label);
+        }
         AddChild(Toggle);
         AddChild(Mute);
         AddChild(Volume);
+    }
+
+    /// <summary>Shows or hides the word in front (it is there only to tell two controls apart; alone, the control keeps its room).</summary>
+    public void ShowLabel(bool shown)
+    {
+        if (_label is not null)
+            _label.Visible = shown;
     }
 
     /// <summary>Shows the state: whether the stream plays, whether it is muted, and the level.</summary>
@@ -496,12 +511,12 @@ public partial class RvMusicControl : HBoxContainer
         _syncing = true;
         Volume.Value = level;
         _syncing = false;
-        string toggle = _strings.Get(playing ? "topbar.music.off" : "topbar.music.on");
+        string toggle = _strings.Get(playing ? $"topbar.{_kind}.off" : $"topbar.{_kind}.on");
         Toggle.TooltipText = toggle;
         Toggle.AccessibilityName = toggle;
         Toggle.Modulate = new Color(1, 1, 1, playing ? 1f : 0.45f);   // dimmed while the stream is off
         Mute.Icon = ReverieIcons.Get(muted ? LucideIcons.Muted : LucideIcons.Volume);
-        string mute = _strings.Get(muted ? "topbar.music.unmute" : "topbar.music.mute");
+        string mute = _strings.Get(muted ? $"topbar.{_kind}.unmute" : $"topbar.{_kind}.mute");
         Mute.TooltipText = mute;
         Mute.AccessibilityName = mute;
         Volume.Modulate = new Color(1, 1, 1, muted ? 0.5f : 1f);
@@ -517,10 +532,11 @@ public partial class RvMusicControl : HBoxContainer
 public partial class TopBar : PanelContainer
 {
     private readonly VBoxContainer _rows;
-    private readonly HBoxContainer _first, _second, _left, _centre, _right;
-    private readonly Control _gapA, _gapB;
+    private readonly HBoxContainer _first, _second, _third, _left, _centre, _right, _mediaZone;
+    private readonly Control _gapA, _gapB, _gapC;
     private readonly Label _time, _balance;
-    private bool _ownRow, _statusDown;
+    private bool _ownRow, _statusDown, _mediaDown;
+    private const int RightSeparation = 14;
 
     public RvMenuBar Menus { get; private set; }
 
@@ -538,12 +554,17 @@ public partial class TopBar : PanelContainer
     /// <summary>The parcel music control: shown only while the parcel has music.</summary>
     public RvMusicControl Music { get; }
 
+    /// <summary>The parcel media control (video): shown only while the parcel or a face has media and the video pack is there.</summary>
+    public RvMusicControl? Media { get; private set; }
+    private readonly StringTable _strings;
+
     /// <summary>The search box (a search icon): opens the command list (Ctrl+Shift+K).</summary>
     public Button Search { get; }
 
     public TopBar(StringTable strings, IReadOnlyList<RvMenu> menus)
     {
         Name = "top_bar";
+        _strings = strings;
         ThemeTypeVariation = ReverieStyle.TopBar;
         MouseFilter = MouseFilterEnum.Stop;
         AccessibilityName = strings.Get("topbar.bar");
@@ -553,8 +574,11 @@ public partial class TopBar : PanelContainer
         _first = Row("row_1");
         _second = Row("row_2");
         _second.Visible = false;
+        _third = Row("row_3");
+        _third.Visible = false;
         _rows.AddChild(_first);
         _rows.AddChild(_second);
+        _rows.AddChild(_third);
 
         _left = new HBoxContainer { Name = "zone_left" };
         Menus = new RvMenuBar(menus, strings.Get("shell.menubar"));
@@ -573,7 +597,7 @@ public partial class TopBar : PanelContainer
 
         _right = new HBoxContainer { Name = "zone_status", MouseFilter = MouseFilterEnum.Ignore };
         _right.AccessibilityName = strings.Get("topbar.status");
-        _right.AddThemeConstantOverride("separation", 14);
+        _right.AddThemeConstantOverride("separation", RightSeparation);
         Grid = new RvStatusChip("", LucideIcons.Grid) { Name = "grid" };
         _time = new Label { Name = "time", ThemeTypeVariation = ReverieStyle.Status, MouseFilter = MouseFilterEnum.Ignore, FocusMode = FocusModeEnum.None };
         _balance = new Label { Name = "balance", ThemeTypeVariation = ReverieStyle.Status, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
@@ -589,13 +613,35 @@ public partial class TopBar : PanelContainer
         _right.AddChild(_time);
         _right.AddChild(Connection);
 
+        // where the music and video controls go when the status area, with them in it, fits no row (see TopBarLayout.MediaOnOwnRow)
+        _mediaZone = new HBoxContainer { Name = "zone_media", MouseFilter = MouseFilterEnum.Ignore };
+        _mediaZone.AddThemeConstantOverride("separation", RightSeparation);
+        _gapC = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(TopBarLayout.ZoneGap, 0) };
         _gapA = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(TopBarLayout.ZoneGap, 0) };
         _gapB = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(TopBarLayout.ZoneGap, 0) };
-        Arrange(false, false);
+        Arrange(false, false, false);
     }
 
     /// <summary>Whether the status area moved to the second row too.</summary>
     public bool StatusOnSecondRow => _statusDown;
+
+    /// <summary>Whether the parcel music and video controls are on a row of their own now.</summary>
+    public bool MediaOnOwnRow => _mediaDown;
+
+    /// <summary>
+    /// The parts of the bar that show, each with its rectangle on the screen (interface units): the menus, the location zone's buttons and field,
+    /// the music and video controls, the search box and the status items. The render cases check that none is cut off and no two overlap.
+    /// </summary>
+    public IEnumerable<(string Name, Rect2 Rect)> Parts()
+    {
+        var all = new List<(string, Control)> { ("menus", Menus), ("back", Back), ("home", Home), ("location", Location), ("search", Search), ("grid", Grid), ("balance", _balance), ("time", _time), ("connection", Connection) };
+        all.Add(("music", Music));
+        if (Media is not null)
+            all.Add(("video", Media));
+        foreach (var (name, control) in all)
+            if (control.IsVisibleInTree())
+                yield return (name, control.GetGlobalRect());
+    }
 
     /// <summary>Whether the location zone is on its own row now.</summary>
     public bool LocationOnOwnRow => _ownRow;
@@ -644,6 +690,25 @@ public partial class TopBar : PanelContainer
         if (Music.Visible == shown)
             return;
         Music.Visible = shown;
+        Media?.ShowLabel(shown);   // the word in front of the video control tells it from the music control
+        _laidOutFor = -1;   // the right zone's width changed: lay the zones out again
+    }
+
+    /// <summary>Shows or hides the parcel media control (shown only while there is media to play and a video pack to play it with).</summary>
+    public void ShowMedia(bool shown)
+    {
+        // made the first time it is wanted: with no video pack nothing of it exists
+        if (Media is null)
+        {
+            if (!shown)
+                return;
+            Media = new RvMusicControl(_strings, "media", _strings.Get("topbar.media.label"));
+            PlaceMedia();
+            Media.ShowLabel(Music.Visible);
+        }
+        if (Media.Visible == shown)
+            return;
+        Media.Visible = shown;
         _laidOutFor = -1;   // the right zone's width changed: lay the zones out again
     }
 
@@ -707,11 +772,16 @@ public partial class TopBar : PanelContainer
         // the centre zone counts only while it shows (in the world); on the login screen the menus and the status share the row
         float centreWidth = Location.Visible ? Back.GetCombinedMinimumSize().X + Home.GetCombinedMinimumSize().X + ReverieTheme.LocationMinWidth + 8 : 0;
         float leftWidth = Menus.OneRowWidth, rightWidth = _right.GetCombinedMinimumSize().X;
+        // the music and video controls leave the status area for a row of their own when the area with them in it fits no row to itself
+        float mediaWidth = MediaWidth();
+        float rightWithMedia = _mediaDown ? rightWidth + mediaWidth : rightWidth, rightWithout = _mediaDown ? rightWidth : rightWidth - mediaWidth;
+        bool mediaDown = mediaWidth > 0 && TopBarLayout.MediaOnOwnRow(available - 16, leftWidth, centreWidth, rightWithMedia);
+        rightWidth = mediaDown ? rightWithout : rightWithMedia;
         bool own = TopBarLayout.LocationOnOwnRow(available - 16, leftWidth, centreWidth, rightWidth);
         bool statusDown = TopBarLayout.StatusOnSecondRow(available - 16, leftWidth, centreWidth, rightWidth);
-        if (own != _ownRow || statusDown != _statusDown)
+        if (own != _ownRow || statusDown != _statusDown || mediaDown != _mediaDown)
         {
-            Arrange(own, statusDown);
+            Arrange(own, statusDown, mediaDown);
             Callable.From(() => Rearranged?.Invoke()).CallDeferred();
         }
         // the menus keep one line while they fit the row they are on; only past that do their titles wrap
@@ -742,12 +812,52 @@ public partial class TopBar : PanelContainer
             Menus.CustomMinimumSize = new Vector2(Math.Max(0, Menus.CustomMinimumSize.X - over1), 0);
     }
 
-    private void Arrange(bool ownRow, bool statusDown)
+    /// <summary>The room the visible music and video controls take in the status area, with the gap that follows them there (0 when none shows).</summary>
+    private float MediaWidth()
+    {
+        float width = 0;
+        int count = 0;
+        foreach (var control in new Control?[] { Media, Music })
+            if (control is { Visible: true })
+            {
+                width += control.GetCombinedMinimumSize().X;
+                count++;
+            }
+        return count == 0 ? 0 : width + count * RightSeparation;   // a gap between them and one after the last, as the status area's own separation
+    }
+
+    /// <summary>Puts the video and music controls (in that order) where they belong: in the status area, or in the zone of the third row.</summary>
+    private void PlaceMedia()
+    {
+        var zone = _mediaDown ? _mediaZone : _right;
+        int at = 0;
+        foreach (var control in new Control?[] { Media, Music })
+        {
+            if (control is null)
+                continue;
+            if (control.GetParent() != zone)
+            {
+                control.GetParent()?.RemoveChild(control);
+                zone.AddChild(control);
+            }
+            zone.MoveChild(control, at++);
+        }
+    }
+
+    private void Arrange(bool ownRow, bool statusDown, bool mediaDown)
     {
         _ownRow = ownRow;
         _statusDown = statusDown;
-        foreach (var c in new Control[] { _left, _gapA, _centre, _gapB, _right })
+        _mediaDown = mediaDown;
+        foreach (var c in new Control[] { _left, _gapA, _centre, _gapB, _right, _gapC, _mediaZone })
             c.GetParent()?.RemoveChild(c);
+        PlaceMedia();
+        if (mediaDown)
+        {
+            _third.AddChild(_gapC);
+            _third.AddChild(_mediaZone);
+        }
+        _third.Visible = mediaDown;
         _first.AddChild(_left);
         _first.AddChild(_gapA);
         if (!ownRow)

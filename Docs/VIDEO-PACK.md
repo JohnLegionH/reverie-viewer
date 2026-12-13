@@ -85,6 +85,10 @@ What each library's own files state (read from the archives; `video-libraries.ts
 - **Not in that group:** LAME (LGPL, version 2 or later: "GNU Library General Public License"), mpg123 (LGPL version 2.1 only), libgsm (a permissive
   notice of the Technische Universitaet Berlin), zlib (the zlib licence).
 
+Two of these licence texts ask for an acknowledgement, and the pack's `NOTICE.txt` carries both: FFmpeg's asks for the credit to the Independent JPEG
+Group, and LAME's own licence file asks users to acknowledge that LAME is used and to link to its web site (it names www.mp3dev.org, which is the
+address `NOTICE.txt` gives). The build script writes these lines from the library list, and `-Verify` refuses a pack whose `NOTICE.txt` lacks one.
+
 - **The notice texts.** (Done: the texts are in place, as "The notices" says above. The words "holds none yet" below described the folder before they were added; the rule still holds.) `tools/media-pack/notices/` holds none yet, so the build refuses to make a pack: the licence and copyright text of
   each library in `video-libraries.tsv` has to come from that library's own source (the addresses and hashes are in the list), not from
   another version of it or from memory. A library with no text there stops the build; nothing is shipped without it.
