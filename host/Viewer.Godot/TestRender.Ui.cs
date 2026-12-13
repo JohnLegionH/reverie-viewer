@@ -788,7 +788,8 @@ public partial class TestRender
                 var view = lookScroll.GetGlobalRect();
                 var b = body.GetGlobalRect();
                 _result["look_in_view"] = new { view = new[] { view.Position.Y, view.End.Y }, body = new[] { b.Position.Y, b.End.Y } };
-                if (b.Position.Y < view.Position.Y - 0.5f || b.Position.Y + 24 > view.End.Y)
+                var target = scene == "build-media" && lookBox.FindChild("media_row", true, false) is Control mr ? mr.GetGlobalRect() : b;   // the media scene shows the Media row, the look scene the section body
+                if (target.Position.Y < view.Position.Y - 0.5f || target.Position.Y + 24 > view.End.Y)
                     _failures.Add($"build-look: the Look section's body ({b.Position.Y:F0}) is not in the Build window's view ({view.Position.Y:F0} to {view.End.Y:F0})");
             }
         }
