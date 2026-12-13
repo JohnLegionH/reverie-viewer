@@ -45,6 +45,7 @@ public sealed class SiteGate : IDisposable
     private readonly int _maxConnections;
     private readonly Action<Uri, GateRefusal>? _refused;
     private readonly X509Certificate2Collection? _testRoots;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _httpsHosts = new();
     private int _connections;
 
     /// <param name="allowed">Whether a site (a host name in lower case) may be fetched; called from several threads.</param>
@@ -69,10 +70,11 @@ public sealed class SiteGate : IDisposable
     /// </summary>
     public static Uri? ForEngine(Uri address)
     {
-        if (address.Scheme == Uri.UriSchemeHttp) return address;
+        // an http address that already carries the mark would be read by the gate as https: it is not an address to play
+        if (address.Scheme == Uri.UriSchemeHttp) return address.Host.EndsWith(HttpsMark, StringComparison.OrdinalIgnoreCase) ? null : address;
         if (address.Scheme != Uri.UriSchemeHttps || address.HostNameType == UriHostNameType.IPv6 || address.Port == 80 || address.Host.Length == 0) return null;
-        var marked = new UriBuilder(address) { Scheme = Uri.UriSchemeHttp, Host = address.Host + HttpsMark, Port = address.IsDefaultPort ? -1 : address.Port };
-        return marked.Uri;
+        try { return new UriBuilder(address) { Scheme = Uri.UriSchemeHttp, Host = address.Host + HttpsMark, Port = address.IsDefaultPort ? -1 : address.Port }.Uri; }
+        catch (UriFormatException) { return null; }   // a host name too long, or not one, with the mark on it
     }
 
     /// <summary>The address the engine's request names, as the site sees it: the mark taken off a host and https for the port that was not written.</summary>
@@ -81,7 +83,8 @@ public sealed class SiteGate : IDisposable
         if (!asked.Host.EndsWith(HttpsMark, StringComparison.OrdinalIgnoreCase)) return asked;
         string host = asked.Host[..^HttpsMark.Length];
         if (host.Length == 0) return asked;
-        return new UriBuilder(asked) { Scheme = Uri.UriSchemeHttps, Host = host, Port = asked.IsDefaultPort ? -1 : asked.Port }.Uri;
+        try { return new UriBuilder(asked) { Scheme = Uri.UriSchemeHttps, Host = host, Port = asked.IsDefaultPort ? -1 : asked.Port }.Uri; }
+        catch (UriFormatException) { return new Uri("about:blank"); }   // never allowed
     }
 
     /// <summary>The address to give the engine as its http proxy.</summary>
@@ -140,6 +143,13 @@ public sealed class SiteGate : IDisposable
                 await Reply(down, 403);
                 return;
             }
+            // a site this gate has fetched over https is not fetched over plain http afterwards (a redirect chain or a playlist entry cannot step down)
+            if (!secure && _httpsHosts.ContainsKey(target.Host.ToLowerInvariant()))
+            {
+                _refused?.Invoke(target, GateRefusal.Downgrade);
+                await Reply(down, 403);
+                return;
+            }
             var up = new StringBuilder($"{request[0]} {target.PathAndQuery} HTTP/1.1\r\nHost: {target.Authority}\r\n");
             foreach (var line in lines.Skip(1))
             {
@@ -152,22 +162,24 @@ public sealed class SiteGate : IDisposable
             limit.CancelAfter(_timeout);
             (byte[] Head, byte[] Extra)? answer;
             Stream origin;
+            var certificateErrors = System.Net.Security.SslPolicyErrors.None;
             try
             {
                 await upstream.ConnectAsync(target.Host, target.Port, limit.Token);
                 origin = upstream.GetStream();
                 if (secure)
                 {
-                    try { origin = await Handshake(origin, target, limit.Token); }
+                    try { origin = await Handshake(origin, target, limit.Token, errors => certificateErrors = errors); }
                     catch (AuthenticationException)
                     {
                         // the certificate (or the protocol) failed the platform's checks: nothing was sent, and there is no way on from here.
                         // (A connection that merely drops during the handshake is an IOException: it ends this request like any other dropped
                         // connection and is not reported as a certificate failure.)
-                        _refused?.Invoke(target, GateRefusal.Certificate);
-                        await Reply(down, 403);
+                        if (certificateErrors != System.Net.Security.SslPolicyErrors.None) _refused?.Invoke(target, GateRefusal.Certificate);
+                        await Reply(down, certificateErrors != System.Net.Security.SslPolicyErrors.None ? 403 : 502);
                         return;
                     }
+                    _httpsHosts[target.Host.ToLowerInvariant()] = true;
                 }
                 await origin.WriteAsync(Encoding.Latin1.GetBytes(up.ToString()), limit.Token);
                 answer = await ReadHead(origin, null, limit.Token);
@@ -182,6 +194,11 @@ public sealed class SiteGate : IDisposable
             catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
             {
                 await Reply(down, 502);   // the site did not connect or answer in time
+                return;
+            }
+            catch (Exception e) when (e is SocketException or NotSupportedException)
+            {
+                await Reply(down, 502);   // a name that does not resolve, a connection refused, or no TLS on this platform
                 return;
             }
             limit.CancelAfter(Timeout.InfiniteTimeSpan);   // the head is in: the body may take as long as it takes
@@ -275,12 +292,13 @@ public sealed class SiteGate : IDisposable
     /// The TLS handshake with a site, by the platform's own checks: the host name is the one asked for, the chain must lead to a root the operating system
     /// trusts (or, for a test, to one of the roots the gate was given), and the certificate must be in date. No callback can wave a failure through.
     /// </summary>
-    private async Task<SslStream> Handshake(Stream raw, Uri target, CancellationToken token)
+    private async Task<SslStream> Handshake(Stream raw, Uri target, CancellationToken token, Action<SslPolicyErrors> failed)
     {
         var tls = new SslStream(raw, false);
         try
         {
-            var options = new SslClientAuthenticationOptions { TargetHost = target.IdnHost };
+            // the callback only notes what the platform found and always answers no to a failure: it cannot accept one
+            var options = new SslClientAuthenticationOptions { TargetHost = target.IdnHost, RemoteCertificateValidationCallback = (_, _, _, errors) => { if (errors != SslPolicyErrors.None) failed(errors); return errors == SslPolicyErrors.None; } };
             if (_testRoots is not null)
             {
                 options.CertificateChainPolicy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust, RevocationMode = X509RevocationMode.NoCheck };

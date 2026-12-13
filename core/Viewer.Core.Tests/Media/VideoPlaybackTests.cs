@@ -287,6 +287,8 @@ public sealed class VideoPlaybackTests
         Assert.Single(rig.Decide(want));
         rig.Playback.GateRefused("parcel", why, seen);
         rig.Playback.GateRefused("parcel", why, seen);   // the helper says it once; a second line does not make a second box
+        rig.Decide(want);
+        rig.Playback.GateRefused("parcel", why, seen);   // even after a decision in between
         Assert.Empty(rig.Decide(want));
         Assert.Empty(rig.Decide(want));
         Assert.Empty(rig.Asker.Asked);

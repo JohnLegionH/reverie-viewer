@@ -348,6 +348,58 @@ public sealed class HttpsGateTests
     }
 
     [Fact]
+    public void An_address_the_gate_cannot_carry_is_null_and_never_throws()
+    {
+        Assert.Null(SiteGate.ForEngine(new Uri("http://evil.example.org.https.invalid/a")));   // already marked: not an address to play
+        string[] odd = ["https://example.org./a", "https://" + new string('a', 63) + "." + new string('b', 63) + "." + new string('c', 63) + "." + new string('d', 60) + ".org/x"];
+        foreach (var text in odd)
+            if (Uri.TryCreate(text, UriKind.Absolute, out var uri))
+                _ = SiteGate.ForEngine(uri);   // a result or null, not an exception
+    }
+
+    [Fact]
+    public async Task A_site_fetched_over_https_is_not_fetched_over_plain_http_afterwards_by_the_same_gate()
+    {
+        using var rig = new Rig();
+        int plain = 0;
+        using var plainSite = new PlainCounter(() => Interlocked.Increment(ref plain));
+        using var site = new TlsSite(rig.Good("localhost"), path => Ok("secure"));
+        rig.Start(s => s == "localhost");
+        Assert.Equal("secure", await rig.Client.GetStringAsync(Engine(site.At("localhost", "/a.mp4"))));
+        var answer = await rig.Client.GetAsync($"http://localhost:{plainSite.Port}/x.mp4");   // as a playlist entry or a second redirect hop would ask
+        Assert.Equal(HttpStatusCode.Forbidden, answer.StatusCode);
+        Assert.Equal(0, Volatile.Read(ref plain));
+        Assert.Contains(rig.Refused, r => r.Why == GateRefusal.Downgrade);
+    }
+
+    [Fact]
+    public async Task A_server_that_does_not_speak_tls_is_a_bad_gateway_not_a_certificate_refusal()
+    {
+        using var rig = new Rig();
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var c = await listener.AcceptTcpClientAsync();
+                    var hello = new byte[4096];
+                    _ = await c.GetStream().ReadAsync(hello);   // the TLS hello, read, so the close below is a clean one
+                    await c.GetStream().WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\nplain text, not a TLS answer, long enough to be read as a record header"));
+                }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) { }
+            });
+            rig.Start(s => s == "localhost");
+            var answer = await rig.Client.GetAsync(Engine(new Uri($"https://localhost:{((IPEndPoint)listener.LocalEndpoint).Port}/a.mp4")));
+            Assert.False(answer.IsSuccessStatusCode);
+        }
+        finally { listener.Stop(); }
+        Assert.Empty(rig.Refused);
+    }
+
+    [Fact]
     public async Task A_tunnel_request_is_still_never_made()
     {
         using var rig = new Rig();

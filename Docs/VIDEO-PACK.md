@@ -106,10 +106,10 @@ The engine in the pack speaks plain http only, to a gate inside the helper (`Sit
 engine plain http with the suffix `.https.invalid` after the host name (the top-level name `.invalid` is reserved and never resolves); the gate takes the
 suffix off and fetches the real https address itself with the platform's own TLS (`System.Net.Security.SslStream`: the operating system's trust store,
 the certificate's dates and the host name, no validation callback). A certificate that fails is refused before any byte of the request is sent and the
-person is told in plain words; there is no setting that accepts it anyway. Revocation lists are not looked up (that would be a request to the
+person is told in plain words; there is no setting that accepts it anyway (a Debug build of the helper, used by tests, can trust one extra named root; a Release build cannot). Revocation lists are not looked up (that would be a request to the
 certificate authority). A redirect to an https address of an allowed site is rewritten to come back through the gate; a redirect to another site stops and
 asks, as for http; a redirect from https down to plain http on the same site is refused. What it does not cover: streams and playlists that fetch their
-own segments (HLS, DASH; the pack holds no reader for them), an https address with an IPv6 host, and https written with port 80.
+own segments (HLS, DASH; the pack holds no reader for them), an https address with an IPv6 host, and https written with port 80. A site that has been fetched over https is not fetched over plain http afterwards by the same gate, so a redirect chain or a playlist entry cannot step down.
 
 ## https: what the TLS plugin holds and what its libraries' files say (not shipped)
 

@@ -18,6 +18,8 @@ public sealed class VideoPlayback(MediaConsent consent)
     private static readonly IReadOnlyDictionary<string, (Uri Address, bool Loop)> Nothing = new Dictionary<string, (Uri, bool)>();
 
     private readonly HashSet<string> _told = new(StringComparer.Ordinal);
+    // surface and address of what the gate refused: kept apart from _told, which Decide trims to the addresses refused for their kind
+    private readonly HashSet<string> _gateTold = new(StringComparer.Ordinal);
 
     /// <summary>The person's switch. Off allows nothing and takes an open question away.</summary>
     public bool On { get; set; } = true;
@@ -60,7 +62,7 @@ public sealed class VideoPlayback(MediaConsent consent)
     /// </summary>
     public void GateRefused(string key, VideoAddressKind why, string address)
     {
-        if (_told.Add(key + "\n" + address)) Refused?.Invoke(key, why, address);
+        if (_gateTold.Add(key + "\n" + address)) Refused?.Invoke(key, why, address);
         _ended.Add(key + "\n" + _lastAddress.GetValueOrDefault(key, ""));
     }
 
