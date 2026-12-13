@@ -186,6 +186,47 @@ public sealed class SiteGateTests
     }
 
     [Fact]
+    public async Task A_site_that_never_answers_is_a_bad_gateway_after_the_timeout()
+    {
+        // a listener that accepts and says nothing
+        using var silent = new TcpListener(IPAddress.Loopback, 0);
+        silent.Start();
+        _ = Task.Run(async () => { try { while (true) (await silent.AcceptTcpClientAsync()).GetStream(); } catch (Exception e) when (e is ObjectDisposedException or SocketException) { } });
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, upstreamTimeout: TimeSpan.FromMilliseconds(300));
+        using var client = Through(gate);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var reply = await client.GetAsync($"http://127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}/a");
+        Assert.Equal(HttpStatusCode.BadGateway, reply.StatusCode);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "it gave up");
+    }
+
+    [Fact]
+    public async Task Connections_past_the_limit_are_closed_at_once_and_a_freed_place_is_used_again()
+    {
+        using var site = new Site(_ => Ok("x"));
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, maxConnections: 2);
+        var held = new List<TcpClient>();
+        for (int i = 0; i < 2; i++)
+        {
+            var c = new TcpClient();
+            await c.ConnectAsync(gate.Proxy.Host, gate.Proxy.Port);
+            held.Add(c);   // sends nothing: holds its place
+        }
+        await Task.Delay(300);
+        using var third = new TcpClient();
+        await third.ConnectAsync(gate.Proxy.Host, gate.Proxy.Port);
+        var buffer = new byte[16];
+        var read = third.GetStream().ReadAsync(buffer).AsTask();
+        Assert.True(await Task.WhenAny(read, Task.Delay(5000)) == read, "the third connection was closed");
+        Assert.Equal(0, await read);
+        foreach (var c in held) c.Dispose();
+        // places free again: an ordinary request goes through
+        await Task.Delay(300);
+        using var client = Through(gate);
+        Assert.Equal("x", await client.GetStringAsync(site.At("127.0.0.1", "/a")));
+    }
+
+    [Fact]
     public async Task A_tunnel_request_is_reported_as_an_https_address_and_never_connects()
     {
         using var site = new Site(_ => Ok("x"));

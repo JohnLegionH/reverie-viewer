@@ -19,18 +19,26 @@ public sealed class SiteGate : IDisposable
 {
     private const int MaxHead = 16 * 1024;
     private const int MaxInterim = 16;
+    private const int DefaultMaxConnections = 64;
+    private static readonly TimeSpan DefaultUpstreamTimeout = TimeSpan.FromSeconds(30);
     private static bool NotPassedOn(string header) => header is "host" or "proxy-connection" or "proxy-authorization" or "connection" or "keep-alive" or "te" or "upgrade";
 
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<string, bool> _allowed;
     private readonly Action<Uri> _blocked;
+    private readonly TimeSpan _timeout;
+    private readonly int _maxConnections;
+    private int _connections;
 
     /// <param name="allowed">Whether a site (a host name in lower case) may be fetched; called from several threads.</param>
+    /// <param name="upstreamTimeout">How long a client may take to send its request, and a site to connect and to answer with its head (default 30 s); the body that follows has no limit, a stream may last for hours.</param>
+    /// <param name="maxConnections">How many connections are served at once; one past that is closed at once.</param>
     /// <param name="blocked">Told the address of every request or redirect that was stopped because of its site; called from several threads.</param>
-    public SiteGate(Func<string, bool> allowed, Action<Uri> blocked)
+    public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections)
     {
         (_allowed, _blocked) = (allowed, blocked);
+        (_timeout, _maxConnections) = (upstreamTimeout ?? DefaultUpstreamTimeout, maxConnections);
         _listener.Start();
         _ = Task.Run(Accept);
     }
@@ -45,7 +53,17 @@ public sealed class SiteGate : IDisposable
             while (!_stop.IsCancellationRequested)
             {
                 var client = await _listener.AcceptTcpClientAsync(_stop.Token);
-                _ = Task.Run(() => Serve(client));
+                if (Interlocked.Increment(ref _connections) > _maxConnections)
+                {
+                    Interlocked.Decrement(ref _connections);
+                    client.Dispose();
+                    continue;
+                }
+                _ = Task.Run(async () =>
+                {
+                    try { await Serve(client); }
+                    finally { Interlocked.Decrement(ref _connections); }
+                });
             }
         }
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException) { }
@@ -57,7 +75,9 @@ public sealed class SiteGate : IDisposable
         {
             using var _ = client;
             var down = client.GetStream();
-            var head = await ReadHead(down, null);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            wait.CancelAfter(_timeout);
+            var head = await ReadHead(down, null, wait.Token);
             if (head is null) return;
             var lines = Encoding.Latin1.GetString(head.Value.Head).Split("\r\n");
             var request = lines[0].Split(' ');
@@ -84,17 +104,30 @@ public sealed class SiteGate : IDisposable
             }
             up.Append("Connection: close\r\n\r\n");
             using var upstream = new TcpClient();
-            await upstream.ConnectAsync(target.Host, target.Port, _stop.Token);
-            var origin = upstream.GetStream();
-            await origin.WriteAsync(Encoding.Latin1.GetBytes(up.ToString()), _stop.Token);
-            var answer = await ReadHead(origin, null);
-            // an interim answer (100 Continue, 102 Processing, 103 Early Hints; RFC 9110 section 15.2) is not the answer: it is passed over, not
-            // forwarded, and the final answer that follows is the one checked and passed on. A server that never gets to a final one is a bad gateway.
-            for (int interim = 0; answer is { } shown && IsInterim(shown.Head); interim++)
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            limit.CancelAfter(_timeout);
+            (byte[] Head, byte[] Extra)? answer;
+            NetworkStream origin;
+            try
             {
-                if (interim == MaxInterim) { await Reply(down, 502); return; }
-                answer = await ReadHead(origin, shown.Extra);
+                await upstream.ConnectAsync(target.Host, target.Port, limit.Token);
+                origin = upstream.GetStream();
+                await origin.WriteAsync(Encoding.Latin1.GetBytes(up.ToString()), limit.Token);
+                answer = await ReadHead(origin, null, limit.Token);
+                // an interim answer (100 Continue, 102 Processing, 103 Early Hints; RFC 9110 section 15.2) is not the answer: it is passed over, not
+                // forwarded, and the final answer that follows is the one checked and passed on. A server that never gets to a final one is a bad gateway.
+                for (int interim = 0; answer is { } shown && IsInterim(shown.Head); interim++)
+                {
+                    if (interim == MaxInterim) { await Reply(down, 502); return; }
+                    answer = await ReadHead(origin, shown.Extra, limit.Token);
+                }
             }
+            catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
+            {
+                await Reply(down, 502);   // the site did not connect or answer in time
+                return;
+            }
+            limit.CancelAfter(Timeout.InfiniteTimeSpan);   // the head is in: the body may take as long as it takes
             if (answer is null) { await Reply(down, 502); return; }
             if (Redirects(answer.Value.Head, target).FirstOrDefault(to => to.Scheme != Uri.UriSchemeHttp || !_allowed(to.Host.ToLowerInvariant())) is { } stopped)
             {
@@ -110,7 +143,7 @@ public sealed class SiteGate : IDisposable
     }
 
     /// <summary>Reads up to the end of a head; returns the head, and whatever came after it in the same reads.</summary>
-    private async Task<(byte[] Head, byte[] Extra)?> ReadHead(NetworkStream stream, byte[]? carried)
+    private async Task<(byte[] Head, byte[] Extra)?> ReadHead(NetworkStream stream, byte[]? carried, CancellationToken token)
     {
         var buffer = new byte[MaxHead];
         int have = 0;
@@ -125,7 +158,7 @@ public sealed class SiteGate : IDisposable
             int end = buffer.AsSpan(0, have).IndexOf("\r\n\r\n"u8);
             if (end >= 0) return (buffer[..(end + 4)], buffer[(end + 4)..have]);
             if (have == buffer.Length) return null;
-            int n = await stream.ReadAsync(buffer.AsMemory(have), _stop.Token);
+            int n = await stream.ReadAsync(buffer.AsMemory(have), token);
             if (n == 0) return null;
             have += n;
         }
