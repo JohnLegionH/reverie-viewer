@@ -12,7 +12,7 @@ using System.Text;
 namespace Viewer.Core.Media.Helper;
 
 /// <summary>Why the gate refused to go on with an https address (not asked about: the person's answer for the site cannot change it).</summary>
-public enum GateRefusal { Certificate, Downgrade }
+public enum GateRefusal { Certificate, Downgrade, NotVideo }
 
 /// <summary>
 /// A plain http proxy on the loopback address that a video engine fetches through, so that the engine can only reach sites the person has allowed.
@@ -45,6 +45,7 @@ public sealed class SiteGate : IDisposable
     private readonly int _maxConnections;
     private readonly Action<Uri, GateRefusal>? _refused;
     private readonly X509Certificate2Collection? _testRoots;
+    private readonly bool _judgeType;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _httpsHosts = new();
     private int _connections;
 
@@ -54,10 +55,11 @@ public sealed class SiteGate : IDisposable
     /// <param name="blocked">Told the address of every request or redirect that was stopped because of its site; called from several threads.</param>
     /// <param name="refused">Told the address of every https request whose certificate failed the checks, and of every redirect from https down to plain http on the same site; called from several threads.</param>
     /// <param name="testRoots">Extra roots to trust, for a test that serves a certificate of its own; null (always, outside tests) leaves the operating system's own trust alone. The roots count for this gate only; nothing is installed.</param>
+    /// <param name="judgeType">True for an address that did not name a video file: a 200 or 206 answer whose Content-Type does not say video (see <see cref="IsVideoType"/>) is not passed on, not one byte of it, and is told through <c>refused</c> as <see cref="GateRefusal.NotVideo"/>. False (the default) passes answers on as before.</param>
     public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
-        Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null)
+        Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null, bool judgeType = false)
     {
-        (_allowed, _blocked, _refused, _testRoots) = (allowed, blocked, refused, testRoots);
+        (_allowed, _blocked, _refused, _testRoots, _judgeType) = (allowed, blocked, refused, testRoots, judgeType);
         (_timeout, _maxConnections) = (upstreamTimeout ?? DefaultUpstreamTimeout, maxConnections);
         _listener.Start();
         _ = Task.Run(Accept);
@@ -219,6 +221,14 @@ public sealed class SiteGate : IDisposable
                 await Reply(down, 403);
                 return;
             }
+            // an address that named no video file plays only if the site's own answer says video; anything else, a missing or generic type
+            // included, is refused here before a byte of the body reaches the engine
+            if (_judgeType && (StatusCode(final) is 200 or 206) && !IsVideoType(ContentType(final)))
+            {
+                _refused?.Invoke(target, GateRefusal.NotVideo);
+                await Reply(down, 403);
+                return;
+            }
             // a redirect to an allowed https address sends the engine back through this gate
             if (leads.Any(to => to.Scheme == Uri.UriSchemeHttps)) final = WithLocations(final, target);
             await down.WriteAsync(final, _stop.Token);
@@ -250,6 +260,23 @@ public sealed class SiteGate : IDisposable
         }
         return null;
     }
+
+    /// <summary>The media type of an answer's first Content-Type header, in lower case without its parameters; null when there is none or it is empty.</summary>
+    internal static string? ContentType(byte[] head)
+    {
+        foreach (var line in Encoding.Latin1.GetString(head).Replace("\r", "").Split('\n').Skip(1))
+        {
+            int colon = line.IndexOf(':');
+            if (colon <= 0 || !line[..colon].Trim().Equals("content-type", StringComparison.OrdinalIgnoreCase)) continue;
+            string type = line[(colon + 1)..].Split(';')[0].Trim().ToLowerInvariant();
+            return type.Length == 0 ? null : type;
+        }
+        return null;
+    }
+
+    /// <summary>Whether a media type says video: video/*, or the two application types that hold video (Ogg and MP4). Generic types (application/octet-stream), playlists, pages and no type at all do not.</summary>
+    internal static bool IsVideoType(string? mediaType) =>
+        mediaType is not null && (mediaType.StartsWith("video/", StringComparison.Ordinal) || mediaType is "application/ogg" or "application/mp4");
 
     /// <summary>True for an answer whose status is 1xx but not 101 (a switch of protocol is the answer itself).</summary>
     private static bool IsInterim(byte[] head) => StatusCode(head) is >= 100 and <= 199 and not 101;

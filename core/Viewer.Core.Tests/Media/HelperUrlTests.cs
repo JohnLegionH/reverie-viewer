@@ -177,12 +177,18 @@ public sealed class HelperUrlTests
         private readonly Func<string, Uri?>? _redirect;
         private readonly Func<string, byte[]?>? _page;
         private readonly bool _earlyHints;
+        private readonly string? _clipType;
+        private readonly string _pageType;
 
         /// <param name="redirect">For a path, the address to send the engine to instead (a 302), or null to serve the clip.</param>
         /// <param name="page">For a path, a text page (a playlist) to serve instead of the clip, or null to serve the clip.</param>
         /// <param name="earlyHints">Send a 103 Early Hints answer before the final one.</param>
-        public ClipServer(string path, Func<string, Uri?>? redirect = null, Func<string, byte[]?>? page = null, bool earlyHints = false)
+        /// <param name="clipType">The Content-Type the clip is served with; null leaves the header out.</param>
+        /// <param name="pageType">The Content-Type a served page has.</param>
+        public ClipServer(string path, Func<string, Uri?>? redirect = null, Func<string, byte[]?>? page = null, bool earlyHints = false,
+            string? clipType = "video/mp4", string pageType = "audio/x-mpegurl")
         {
+            (_clipType, _pageType) = (clipType, pageType);
             _earlyHints = earlyHints;
             _redirect = redirect;
             _page = page;
@@ -227,7 +233,7 @@ public sealed class HelperUrlTests
                     }
                     if (_page?.Invoke(head.ToString().Split(' ')[1]) is { } text)
                     {
-                        await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl\r\nConnection: close\r\nContent-Length: {text.Length}\r\n\r\n"), _stop.Token);
+                        await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: {_pageType}\r\nConnection: close\r\nContent-Length: {text.Length}\r\n\r\n"), _stop.Token);
                         await stream.WriteAsync(text, _stop.Token);
                         return;
                     }
@@ -245,7 +251,7 @@ public sealed class HelperUrlTests
                     var header = ranged
                         ? $"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{to}/{_file.Length}\r\n"
                         : "HTTP/1.1 200 OK\r\n";
-                    header += $"Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nConnection: close\r\nContent-Length: {to - from + 1}\r\n\r\n";
+                    header += $"{(_clipType is null ? "" : $"Content-Type: {_clipType}\r\n")}Accept-Ranges: bytes\r\nConnection: close\r\nContent-Length: {to - from + 1}\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(header), _stop.Token);
                     await stream.WriteAsync(_file.AsMemory((int)from, (int)(to - from + 1)), _stop.Token);
                     return;   // one answer per connection, as the engine asks (HTTP/1.0)

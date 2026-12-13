@@ -5,8 +5,8 @@ using Viewer.Core.Music;
 
 namespace Viewer.Core.Media.Video;
 
-/// <summary>One surface that wants a video: its key (see <see cref="Helper.MediaSurfacePlan"/>), the address, and whether it repeats.</summary>
-public sealed record VideoWant(string Key, string Address, bool Loop);
+/// <summary>One surface that wants a video: its key (see <see cref="Helper.MediaSurfacePlan"/>), the address, whether it repeats, and whether the site's answer must say it is a video.</summary>
+public sealed record VideoWant(string Key, string Address, bool Loop, bool Judge = false);
 
 /// <summary>
 /// Which of the wanted videos may play now. Nothing is allowed until the person has answered the question for the video's site (asked once
@@ -18,8 +18,11 @@ public sealed class VideoPlayback(MediaConsent consent)
     private static readonly IReadOnlyDictionary<string, (Uri Address, bool Loop)> Nothing = new Dictionary<string, (Uri, bool)>();
 
     private readonly HashSet<string> _told = new(StringComparer.Ordinal);
-    // surface and address of what the gate refused: kept apart from _told, which Decide trims to the addresses refused for their kind
+    // surface and wanted address of what the gate refused (as in _ended): kept apart from _told, and trimmed to the wanted addresses the same way,
+    // so an address that leaves and comes back is told again
     private readonly HashSet<string> _gateTold = new(StringComparer.Ordinal);
+    // surfaces whose wanted address says nothing about being a video: the helper plays them only if the site's answer says video
+    private readonly HashSet<string> _judged = new(StringComparer.Ordinal);
 
     /// <summary>The person's switch. Off allows nothing and takes an open question away.</summary>
     public bool On { get; set; } = true;
@@ -62,9 +65,12 @@ public sealed class VideoPlayback(MediaConsent consent)
     /// </summary>
     public void GateRefused(string key, VideoAddressKind why, string address)
     {
-        if (_gateTold.Add(key + "\n" + address)) Refused?.Invoke(key, why, address);
+        if (_gateTold.Add(key + "\n" + _lastAddress.GetValueOrDefault(key, ""))) Refused?.Invoke(key, why, address);
         _ended.Add(key + "\n" + _lastAddress.GetValueOrDefault(key, ""));
     }
+
+    /// <summary>Whether the surface's allowed video must be played with the site's answer judged (its address did not say it is a video; see <see cref="VideoWant.Judge"/>).</summary>
+    public bool Judged(string key) => _judged.Contains(key);
 
     /// <summary>The further sites of a surface the person has allowed: the helper is told them before the video starts again.</summary>
     public IReadOnlyList<string> ExtraSites(string key) =>
@@ -74,6 +80,8 @@ public sealed class VideoPlayback(MediaConsent consent)
     private void ForgetGone(IReadOnlyList<VideoWant> wanted)
     {
         _ended.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
+        _gateTold.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
+        _judged.IntersectWith(wanted.Where(w => w.Judge).Select(w => w.Key));
         foreach (var gone in _further.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _further.Remove(gone);
         foreach (var gone in _lastAddress.Keys.Where(k => !wanted.Any(w => w.Key == k)).ToList()) _lastAddress.Remove(gone);
     }
@@ -93,6 +101,8 @@ public sealed class VideoPlayback(MediaConsent consent)
             // off, or nothing wanted: nothing to decide, nothing allocated, and an open question goes
             consent.Release(MediaKind.Video);
             _told.Clear();
+            _gateTold.Clear();
+            _judged.Clear();
             if (_further.Count > 0 || _lastAddress.Count > 0 || _ended.Count > 0)
                 ForgetRedirects();
             return Nothing;
@@ -116,6 +126,7 @@ public sealed class VideoPlayback(MediaConsent consent)
             if (!On)
                 continue;
             _lastAddress[want.Key] = want.Address;
+            _judged.Remove(want.Key);   // set again below only for what is allowed
             if (_ended.Contains(told))
                 continue;
             if (_further.TryGetValue(want.Key, out var known) && known.Address != want.Address) _further.Remove(want.Key);   // another video: what the old one led to is forgotten
@@ -127,6 +138,7 @@ public sealed class VideoPlayback(MediaConsent consent)
                     if (more.Any(u => consent.AnswerFor(MediaKind.Video, RadioUrl.Site(u)) == SiteAnswer.DontPlay)) break;
                     if (more.FirstOrDefault(u => consent.AnswerFor(MediaKind.Video, RadioUrl.Site(u)) == SiteAnswer.Ask) is { } unanswered) { toAsk ??= unanswered; break; }
                     allowed[want.Key] = (uri, want.Loop);
+                    if (want.Judge) _judged.Add(want.Key);
                     break;
                 case SiteAnswer.Ask:
                     toAsk ??= uri;

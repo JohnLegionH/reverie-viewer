@@ -166,7 +166,7 @@ public partial class Main
         {
             side = VideoSurfaceSide;
             video.On = UserSettings(null).Get(AudioLevels.MediaOn);
-            var wants = VideoWants(parcel, objects, wanted);
+            var wants = VideoWants.For(parcel, objects, wanted);
             media.HasMedia = wants.Count > 0;
             // nothing is opened for a video before its site is allowed: only what is allowed gets a surface (and so a helper)
             media.Allowed = video.Decide(wants, () => media.PlannedAt = 0);
@@ -230,35 +230,8 @@ public partial class Main
     {
         foreach (var site in media.Video?.ExtraSites(key) ?? [])
             media.Helper.AllowSite(key, site);
-        
-        return media.Helper.PlayUrl(key, want.Address, want.Loop);
-    }
-
-    /// <summary>
-    /// The videos the planned surfaces name: the parcel's media address on the parcel's surface, a face's address on its own. A page (a text
-    /// type) or an address that is not a video file is not a video here; nothing but a video of the parcel or a face is ever offered to the engine.
-    /// </summary>
-    private static List<VideoWant> VideoWants(Viewer.Core.Media.ParcelMediaInfo parcel, IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects, IReadOnlyList<string> keys)
-    {
-        var wants = new List<VideoWant>();
-        foreach (var key in keys)
-        {
-            if (key == MediaSurfacePlan.ParcelKey)
-            {
-                if (parcel.Type.StartsWith("video/", StringComparison.OrdinalIgnoreCase) || VideoAddress.LooksLikeVideo(parcel.Url))
-                    wants.Add(new VideoWant(key, parcel.Url, parcel.Loop));
-                continue;
-            }
-            foreach (var (id, faces) in objects)
-                foreach (var entry in faces)
-                    if (MediaSurfacePlan.FaceKey(id, entry.Face) == key)
-                    {
-                        string address = entry.CurrentUrl.Length > 0 ? entry.CurrentUrl : entry.HomeUrl;
-                        if (VideoAddress.LooksLikeVideo(address))
-                            wants.Add(new VideoWant(key, address, entry.AutoLoop));
-                    }
-        }
-        return wants;
+        // an address that named no video file is played only if the site's answer says video
+        return media.Helper.PlayUrl(key, want.Address, want.Loop, media.Video?.Judged(key) ?? false);
     }
 
     private void EndMediaSurfaces()

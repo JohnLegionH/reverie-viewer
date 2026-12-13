@@ -7,7 +7,7 @@ using System.Globalization;
 namespace Viewer.Core.Media.Helper;
 
 /// <summary>One line the viewer sends to the media helper.</summary>
-public sealed record HelperCommand(string Verb, int Id = 0, int Width = 0, int Height = 0, string Map = "", bool Loop = false);
+public sealed record HelperCommand(string Verb, int Id = 0, int Width = 0, int Height = 0, string Map = "", bool Loop = false, bool Judge = false);
 
 /// <summary>One line the helper sends back: what happened to a surface's playback, or to the pack.</summary>
 public sealed record HelperReply(string Kind, int Id, long Frames = 0, long Samples = 0, int Rms = 0, string Detail = "");
@@ -29,7 +29,8 @@ public static class HelperWire
         "close" => string.Create(CultureInfo.InvariantCulture, $"close {c.Id}"),
         "pack" => $"pack {c.Map}",
         // a plain http address to play on a surface, repeating or not (the address is the rest of the line)
-        "playurl" => string.Create(CultureInfo.InvariantCulture, $"playurl {c.Id} {(c.Loop ? 1 : 0)} {c.Map}"),
+        // (playjudged: the same, for an address that named no video file: the helper plays it only if the site's answer says video)
+        "playurl" => string.Create(CultureInfo.InvariantCulture, $"{(c.Judge ? "playjudged" : "playurl")} {c.Id} {(c.Loop ? 1 : 0)} {c.Map}"),
         // one more site that a surface may fetch from (the person allowed it); the helper fetches from no other site than the video's own and these
         "allow" => string.Create(CultureInfo.InvariantCulture, $"allow {c.Id} {c.Map}"),
         _ => c.Verb,
@@ -45,6 +46,8 @@ public static class HelperWire
         if (line.StartsWith("pack ", StringComparison.Ordinal) && line.Length > 5) return new("pack", Map: line[5..]);
         if (line.Split(' ', 4) is ["playurl", var shown, var repeat and ("0" or "1"), { Length: > 0 } address] && Number(shown, out int urlSurface))
             return new("playurl", urlSurface, Map: address, Loop: repeat == "1");
+        if (line.Split(' ', 4) is ["playjudged", var judgedShown, var judgedRepeat and ("0" or "1"), { Length: > 0 } judgedAddress] && Number(judgedShown, out int judgedSurface))
+            return new("playurl", judgedSurface, Map: judgedAddress, Loop: judgedRepeat == "1", Judge: true);
         if (parts is ["allow", var granted, { Length: > 0 } site] && Number(granted, out int allowed)) return new("allow", allowed, Map: site);
         if (parts is ["close", var gone] && Number(gone, out int closed)) return new("close", closed);
         if (parts is ["open", var id, var width, var height, var map] && Number(id, out int n) && Side(width, out int w) && Side(height, out int h) && map.Length > 0)
@@ -57,7 +60,7 @@ public static class HelperWire
 
     /// <summary>
     /// The helper's answers: "pack loaded", "playing 3", "ended 3 frames=50 samples=88200 rms=11000", "error 3 reason" and
-    /// "error pack reason" (id 0), "needsite 3 address" and "refused 3 certificate address" (or "downgrade"). Null for any other line.
+    /// "error pack reason" (id 0), "needsite 3 address" and "refused 3 certificate address" (or "downgrade", or "notvideo"). Null for any other line.
     /// </summary>
     public static HelperReply? ParseReply(string line)
     {
@@ -69,7 +72,7 @@ public static class HelperWire
         if (parts is ["needsite", var stopped, { Length: > 0 } address] && int.TryParse(stopped, NumberStyles.None, CultureInfo.InvariantCulture, out int needing)) return new("needsite", needing, Detail: address);
         // the gate refused to go on with an address (a certificate that failed the checks, or a move from https down to http): the kind, then the address
         if (parts is ["refused", var refusedId, { Length: > 0 } what] && int.TryParse(refusedId, NumberStyles.None, CultureInfo.InvariantCulture, out int refusing)
-            && what.Split(' ', 2) is [("certificate" or "downgrade"), { Length: > 0 }])
+            && what.Split(' ', 2) is [("certificate" or "downgrade" or "notvideo"), { Length: > 0 }])
             return new("refused", refusing, Detail: what);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)

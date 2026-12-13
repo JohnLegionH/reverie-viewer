@@ -8,7 +8,10 @@ namespace Viewer.Core.Media.Video;
 /// <see cref="VideoAddress.Check"/>: the gate that fetches an https address says them after the fact (the site's certificate failed the platform's checks;
 /// an https answer pointed down to plain http on the same site).
 /// </summary>
-public enum VideoAddressKind { Ok, Empty, NotHttp, Certificate, Downgrade }
+public enum VideoAddressKind { Ok, Empty, NotHttp, Certificate, Downgrade, NotVideo }
+
+/// <summary>What a face's address says about itself before anything is requested: it names a video file, it names something that is not a video, or it says nothing (the site's answer decides).</summary>
+public enum VideoGuess { Video, Unknown, NotVideo }
 
 /// <summary>
 /// The addresses video may be played from: http, and https (which the helper's gate fetches itself, with the platform's TLS and certificate checks, so the
@@ -28,6 +31,25 @@ public static class VideoAddress
     /// </summary>
     public static bool LooksLikeVideo(string? text) =>
         !string.IsNullOrWhiteSpace(text) && Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) && VideoExtensions.Contains(Path.GetExtension(uri.AbsolutePath));
+
+    // endings that name a page, a picture or a document: such a face address is not asked about (as before this guess existed)
+    private static readonly HashSet<string> NotVideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".htm", ".html", ".xhtml", ".php", ".asp", ".aspx", ".jsp", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg",
+        ".pdf", ".txt", ".json", ".xml", ".css", ".js", ".swf",
+    };
+
+    /// <summary>
+    /// What a face's address says before anything is requested. A face's media entry carries no type, so an address that names a video file is a
+    /// video, one that names a page, picture or document is not, and any other (no ending, a stream or watch address, a playlist) is
+    /// <see cref="VideoGuess.Unknown"/>: it is asked about like a video, and played only if the site's own answer says it is one.
+    /// </summary>
+    public static VideoGuess FaceGuess(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || !Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) || uri.Host.Length == 0) return VideoGuess.NotVideo;
+        string ending = Path.GetExtension(uri.AbsolutePath);
+        return VideoExtensions.Contains(ending) ? VideoGuess.Video : NotVideoExtensions.Contains(ending) ? VideoGuess.NotVideo : VideoGuess.Unknown;
+    }
 
     public static VideoAddressKind Check(string? text, out Uri uri)
     {

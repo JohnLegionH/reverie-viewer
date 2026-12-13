@@ -90,14 +90,15 @@ public sealed class MediaHelperClient : IDisposable
     /// Plays an http or https address on a surface that is open, from the start (a surface that was playing another stops). False, and nothing sent,
     /// for an unknown surface or an address that is not an absolute http or https one on one line, or that the helper's gate cannot carry
     /// (<see cref="SiteGate.ForEngine"/>): nothing else is ever handed to the helper's engine. An https address is fetched by the helper's gate, not by the engine.
-    /// The caller has asked the person about the address's site first; this class does not ask.
+    /// The caller has asked the person about the address's site first; this class does not ask. <paramref name="judge"/> is for an address that named no
+    /// video file: the helper plays it only if the site's answer says video, and says "refused ... notvideo" otherwise.
     /// </summary>
-    public bool PlayUrl(string key, Uri address, bool loop)
+    public bool PlayUrl(string key, Uri address, bool loop, bool judge = false)
     {
         if (_link is null || !_surfaces.TryGetValue(key, out var surface)) return false;
         string text = address.AbsoluteUri;
         if (SiteGate.ForEngine(address) is null || text.AsSpan().IndexOfAny('\n', '\r') >= 0) return false;
-        _link.Send(HelperWire.Format(new HelperCommand("playurl", surface.Id, Map: text, Loop: loop)));
+        _link.Send(HelperWire.Format(new HelperCommand("playurl", surface.Id, Map: text, Loop: loop, Judge: judge)));
         return true;
     }
 
@@ -120,7 +121,7 @@ public sealed class MediaHelperClient : IDisposable
     /// <summary>The helper stopped a surface because its video leads to a site it was not told to allow: the surface's key and the address. Raised from <see cref="Poll"/>.</summary>
     public event Action<string, Uri>? NeedSite;
 
-    /// <summary>The helper's gate refused to go on with an address of a surface: why (<see cref="VideoAddressKind.Certificate"/> or <see cref="VideoAddressKind.Downgrade"/>) and the address. Raised from <see cref="Poll"/>.</summary>
+    /// <summary>The helper's gate refused to go on with an address of a surface: why (<see cref="VideoAddressKind.Certificate"/>, <see cref="VideoAddressKind.Downgrade"/> or <see cref="VideoAddressKind.NotVideo"/>) and the address. Raised from <see cref="Poll"/>.</summary>
     public event Action<string, VideoAddressKind, Uri>? Refused;
 
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
@@ -248,7 +249,7 @@ public sealed class MediaHelperClient : IDisposable
     private void RaiseRefused(string line)
     {
         if (HelperWire.ParseReply(line) is not { Kind: "refused" } reply || reply.Detail.Split(' ', 2) is not [var kind, var text] || !Uri.TryCreate(text, UriKind.Absolute, out var address)) return;
-        var why = kind == "certificate" ? VideoAddressKind.Certificate : VideoAddressKind.Downgrade;
+        var why = kind switch { "certificate" => VideoAddressKind.Certificate, "notvideo" => VideoAddressKind.NotVideo, _ => VideoAddressKind.Downgrade };
         foreach (var (key, surface) in _surfaces)
         {
             if (surface.Id != reply.Id) continue;

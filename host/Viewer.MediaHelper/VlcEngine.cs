@@ -102,7 +102,7 @@ internal sealed class VlcEngine : IDisposable
         /// <param name="location">A plain http address: the one the engine is given, which for an https address is the gate's marked form (<see cref="SiteGate.ForEngine"/>).</param>
         /// <param name="sound">Where the decoded sound goes (16-bit mono), paced to real time; null measures it only.</param>
         internal Session(VlcEngine engine, SharedFrame surface, string location, bool loop, Action<byte[]>? sound,
-            Action<long, long, int> ended, Action<string> failed, Func<string, bool>? allowedSite = null, Action<string>? needSite = null, Action<Uri, GateRefusal>? refused = null)
+            Action<long, long, int> ended, Action<string> failed, Func<string, bool>? allowedSite = null, Action<string>? needSite = null, Action<Uri, GateRefusal>? refused = null, bool judgeType = false)
         {
             (_engine, _surface, _sound) = (engine, surface, sound);
             var api = engine._api;
@@ -114,7 +114,7 @@ internal sealed class VlcEngine : IDisposable
             // http, which tools/media-pack/video-plugins.tsv lists. libvlc takes no option that
             // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
             _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null),
-                refused: (address, why) => { lock (_gate) _refusal ??= (address, why); }, testRoots: TestRoots);
+                refused: (address, why) => { lock (_gate) _refusal ??= (address, why); }, testRoots: TestRoots, judgeType: judgeType);
             api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
             api.MediaAddOption(_media, ":no-http-forward-cookies");
             api.MediaAddOption(_media, ":network-caching=500");
@@ -230,15 +230,16 @@ internal sealed class VlcEngine : IDisposable
     /// <summary>
     /// Plays an http or https address on a surface and sends its sound to <paramref name="sound"/>. Anything else is refused here too. The engine is given
     /// plain http only: an https address goes to it in the gate's marked form and the gate fetches it with the platform's TLS and certificate checks.
+    /// With <paramref name="judgeType"/> (an address that named no video file) the gate passes the site's answer to the engine only if its Content-Type says video.
     /// </summary>
     public Session PlayUrl(SharedFrame surface, string address, bool loop, Action<byte[]> sound, Action<long, long, int> ended, Action<string> failed,
-        Func<string, bool> allowedSite, Action<string> needSite, Action<Uri, GateRefusal> refused)
+        Func<string, bool> allowedSite, Action<string> needSite, Action<Uri, GateRefusal> refused, bool judgeType = false)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Host.Length == 0 || SiteGate.ForEngine(uri) is not { } forEngine)
             throw new InvalidOperationException("only an http or https address can be played");
         // the address's own site is allowed (the viewer asked the person about it before sending it); any other site is the person's to allow
         string own = uri.Host.ToLowerInvariant();
-        return new Session(this, surface, forEngine.AbsoluteUri, loop, sound, ended, failed, site => site == own || allowedSite(site), needSite, refused);
+        return new Session(this, surface, forEngine.AbsoluteUri, loop, sound, ended, failed, site => site == own || allowedSite(site), needSite, refused, judgeType);
     }
 
     public void Dispose()
