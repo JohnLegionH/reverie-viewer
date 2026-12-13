@@ -158,4 +158,48 @@ public sealed class EditMediaControllerTests
         Assert.False(r.C.SetMedia(new MediaPatch(AutoPlay: true)));
         Assert.Empty(r.Sent);
     }
+
+    [Fact]
+    public void Remove_waits_for_the_region_and_the_media_stays_shown_until_it_says_it_is_gone()
+    {
+        var r = Make();
+        long now = 1000;
+        r.C.NowMs = () => now;
+        r.Media = [PrimMediaEdit.Default(3) with { HomeUrl = "http://b.example.org/" }];
+        r.C.SelectFaceIndexes([3]);
+        Assert.True(r.C.RemoveMedia());
+        Assert.Equal(EditController.MediaRemoveOutcome.Waiting, r.C.RemoveOutcome());
+        Assert.Equal(MediaRowKind.One, r.C.MediaState().Row.Kind);   // still shown: the region has not answered
+        r.Media = [];                                                  // the region's update arrives
+        Assert.Equal(EditController.MediaRemoveOutcome.Done, r.C.RemoveOutcome());
+        Assert.Equal(EditController.MediaRemoveOutcome.None, r.C.RemoveOutcome());
+    }
+
+    [Fact]
+    public void Remove_that_the_region_never_answers_says_so_and_the_media_stays_shown()
+    {
+        var r = Make();
+        long now = 1000;
+        r.C.NowMs = () => now;
+        r.Media = [PrimMediaEdit.Default(3) with { HomeUrl = "http://b.example.org/" }];
+        r.C.SelectFaceIndexes([3]);
+        Assert.True(r.C.RemoveMedia());
+        now += r.C.RemoveWaitMs - 1;
+        Assert.Equal(EditController.MediaRemoveOutcome.Waiting, r.C.RemoveOutcome());
+        now += 1;
+        Assert.Equal(EditController.MediaRemoveOutcome.Failed, r.C.RemoveOutcome());
+        Assert.Equal("edit.media.remove_failed", r.C.MediaRefusal);
+        Assert.Equal(MediaRowKind.One, r.C.MediaState().Row.Kind);
+    }
+
+    [Fact]
+    public void Remove_that_could_not_be_sent_is_not_pending_and_says_why()
+    {
+        var r = Make(service: false);
+        r.Media = [PrimMediaEdit.Default(3) with { HomeUrl = "http://b.example.org/" }];
+        r.C.SelectFaceIndexes([3]);
+        Assert.False(r.C.RemoveMedia());
+        Assert.Equal(EditController.MediaRemoveOutcome.None, r.C.RemoveOutcome());
+        Assert.NotNull(r.C.MediaRefusal);
+    }
 }

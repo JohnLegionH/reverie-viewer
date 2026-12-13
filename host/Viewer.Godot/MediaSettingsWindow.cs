@@ -37,6 +37,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
     private readonly ItemList _sites;
     private readonly Button _ok, _apply, _siteAdd, _siteDelete;
     private readonly Label _sumAddress, _sumPlay, _sumWho, _sumSites;
+    private readonly Label _limit;
     private readonly HashSet<string> _touched = [];
     private bool _filling, _editable, _hasMedia;
 
@@ -49,10 +50,12 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
 
         _notice = new Label { Name = "notice", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         AddChild(_notice);
+        _limit = new Label { Name = "limit_notice", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        AddChild(_limit);
 
         // ---- address and size ----
         var address = Section("address", "edit.media.s.address", out _sumAddress);
-        _home = new LineEdit { Name = "home_url", MaxLength = Viewer.Core.Media.PrimMediaEdit.MaxUrlLength, AccessibilityName = strings.Get("edit.media.home") };
+        _home = new LineEdit { Name = "home_url", AccessibilityName = strings.Get("edit.media.home") };
         _home.PlaceholderText = strings.Get("edit.media.home_hint");
         _home.TextChanged += _ => Touch("home");
         address.AddChild(Line("home", "edit.media.home", _home));
@@ -248,7 +251,14 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         // a face without media needs an address first: that is what puts media on it (selectionSetMedia)
         bool needsAddress = !_hasMedia && string.IsNullOrWhiteSpace(_home.Text);
         bool changed = _touched.Count > 0;
-        _apply.Disabled = !on || !changed || needsAddress;
+        // the region counts bytes: an address that is short in characters can still be too long (llmediaentry.cpp setStringFieldWithLimit)
+        bool homeFits = PrimMediaEdit.UrlFits(_home.Text.Trim());
+        if (!homeFits)
+            ShowLimit(_s.Get("edit.media.home_too_long", PrimMediaEdit.Bytes(_home.Text.Trim()).ToString(CultureInfo.InvariantCulture)));
+        else if (_limitFromHome)
+            ShowLimit("");
+        _limitFromHome = !homeFits;
+        _apply.Disabled = !on || !changed || needsAddress || !homeFits;
         _ok.Disabled = _apply.Disabled;
     }
 
@@ -264,14 +274,37 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
     private void AddSite()
     {
         string text = _siteEntry.Text.Trim();
-        if (!_editable || text.Length == 0 || text.Length > PrimMediaEdit.MaxSiteChars || _sites.ItemCount >= PrimMediaEdit.MaxSites)
+        if (!_editable)
             return;
-        for (int i = 0; i < _sites.ItemCount; i++)
-            if (_sites.GetItemText(i) == text)
+        var have = Enumerable.Range(0, _sites.ItemCount).Select(_sites.GetItemText).ToList();
+        switch (PrimMediaEdit.CheckSite(have, text))
+        {
+            case SiteAdd.Ok:
+                break;
+            case SiteAdd.TooMany:
+                _limitFromHome = false;
+                ShowLimit(_s.Get("edit.media.site_too_many", PrimMediaEdit.MaxSites.ToString(CultureInfo.InvariantCulture)));
                 return;
+            case SiteAdd.TooBig:
+                _limitFromHome = false;
+                ShowLimit(_s.Get("edit.media.site_too_big", PrimMediaEdit.MaxSiteChars.ToString(CultureInfo.InvariantCulture),
+                    (PrimMediaEdit.MaxSiteChars - PrimMediaEdit.SitesSize(have)).ToString(CultureInfo.InvariantCulture)));
+                return;
+            default:
+                return;
+        }
         _sites.AddItem(text);
         _siteEntry.Clear();
+        ShowLimit("");
         Touch("sites");
+    }
+
+    private bool _limitFromHome;
+
+    private void ShowLimit(string text)
+    {
+        _limit.Text = text;
+        _limit.Visible = text.Length > 0;
     }
 
     private void DeleteSite()
@@ -376,6 +409,6 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         first_click = _firstClick.ButtonPressed, auto_scale = _autoScale.ButtonPressed, width = _width.Value, height = _height.Value,
         controls = _controls.GetSelectedId(), interact = Bits(_interact), control = Bits(_control), whitelist_on = _whitelistOn.ButtonPressed,
         sites = Enumerable.Range(0, _sites.ItemCount).Select(_sites.GetItemText).ToArray(), editable = _editable, ok_enabled = !_ok.Disabled,
-        summary = new { address = _sumAddress.Text, play = _sumPlay.Text, who = _sumWho.Text, sites = _sumSites.Text },
+        limit = _limit.Text, summary = new { address = _sumAddress.Text, play = _sumPlay.Text, who = _sumWho.Text, sites = _sumSites.Text },
     };
 }

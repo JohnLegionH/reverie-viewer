@@ -802,6 +802,7 @@ public partial class EditPanel : VBoxContainer
         // the hint follows a held Ctrl or Ctrl+Shift at once, as the tool's mode does; two key reads, only while the window shows
         if (!IsVisibleInTree())
             return;
+        _textureTab.PollMedia();
         bool ctrl = Input.IsKeyPressed(Key.Ctrl), shift = Input.IsKeyPressed(Key.Shift);
         if (ctrl != _ctrlHeld || shift != _shiftHeld)
         {

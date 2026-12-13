@@ -79,10 +79,43 @@ public sealed partial class EditController
         return any;
     }
 
-    /// <summary>Takes the media off the selected faces and sends each changed prim's whole media list. True when anything was sent.</summary>
+    /// <summary>How the last Remove stands: nothing pending, waiting for the region's answer, the region took the media off, or it did not
+    /// within <see cref="RemoveWaitMs"/>. The media stays shown until the region says it is gone (the row follows what the region holds).</summary>
+    public enum MediaRemoveOutcome { None, Waiting, Done, Failed }
+
+    /// <summary>How long Remove waits for the region before it says the media was not taken off.</summary>
+    public long RemoveWaitMs { get; set; } = 10_000;
+
+    /// <summary>The clock Remove's wait reads, in milliseconds; set by the tests.</summary>
+    public Func<long> NowMs { get; set; } = () => Environment.TickCount64;
+
+    private List<(Guid Object, int Face)>? _removing;
+    private long _removeDeadline;
+
+    /// <summary>Checks the pending Remove against what the region now holds. Done and Failed are reported once, then the state is None.</summary>
+    public MediaRemoveOutcome RemoveOutcome()
+    {
+        if (_removing is null)
+            return MediaRemoveOutcome.None;
+        bool gone = _removing.All(r => !(MediaOf?.Invoke(r.Object) ?? []).Any(e => e.Face == r.Face));
+        if (gone)
+        {
+            _removing = null;
+            return MediaRemoveOutcome.Done;
+        }
+        if (NowMs() < _removeDeadline)
+            return MediaRemoveOutcome.Waiting;
+        _removing = null;
+        MediaRefusal = "edit.media.remove_failed";
+        return MediaRemoveOutcome.Failed;
+    }
+
+    /// <summary>Takes the media off the selected faces and sends each changed prim's whole media list. True when anything was sent;
+    /// the media stays shown until the region says it is gone (see <see cref="RemoveOutcome"/>).</summary>
     public bool RemoveMedia()
     {
         MediaRefusal = null;
+        _removing = null;
         if (!MediaState().Editable)
         {
             MediaRefusal = "edit.media.cannot";
@@ -95,9 +128,14 @@ public sealed partial class EditController
                 continue;
             var have = MediaOf?.Invoke(o.FullId) ?? [];
             var list = PrimMediaEdit.Remove(have, FaceCount(o), faces, out var changed);
-            if (changed.Count > 0)
-                any |= SendMedia(o, list, changed);
+            if (changed.Count > 0 && SendMedia(o, list, changed))
+            {
+                any = true;
+                (_removing ??= []).AddRange(changed.Select(f => (o.FullId, f)));
+            }
         }
+        if (any)
+            _removeDeadline = NowMs() + RemoveWaitMs;
         return any;
     }
 

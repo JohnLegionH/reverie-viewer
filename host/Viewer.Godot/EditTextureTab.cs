@@ -37,6 +37,8 @@ public sealed class EditTextureTab
     private FacePickerWindows? _pickers;
     private readonly Label _refusal;
     private readonly Label _mediaName;
+    private Label _mediaNote = null!;
+    private bool _removeWaiting;
     private readonly Button _mediaAdd, _mediaEdit, _mediaRemove;
     private MediaSettingsWindow? _mediaWindow;
     private ShellRoot? _mediaShell;
@@ -132,6 +134,8 @@ public sealed class EditTextureTab
         mediaButtons.AddChild(_mediaEdit);
         mediaButtons.AddChild(_mediaRemove);
         mediaRow.AddChild(mediaButtons);
+        _mediaNote = new Label { Name = "media_note", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        mediaRow.AddChild(_mediaNote);
         page.AddChild(mediaRow);
 
         page.AddChild(new HSeparator());
@@ -279,9 +283,49 @@ public sealed class EditTextureTab
         if (_edit() is not { } e || !PrimMediaEdit.CanRemove(e.MediaState().Editable, e.MediaState().Row))
             return;
         if (Ask is { } ask)
-            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => { _edit()?.RemoveMedia(); _mediaShell?.Shell.Floaters.Close(MediaSettingsWindow.FloaterId); }));
+            ask(Viewer.Shell.Notifications.Confirmations.DeleteMedia(() => SendRemove(_edit())));
         else
-            e.RemoveMedia();
+            SendRemove(e);
+    }
+
+    // The settings window and the row wait for the region: the window closes when the region says the media is gone, and a refusal or
+    // a failed send leaves the media shown with a plain message (the row itself follows what the region holds).
+    private void SendRemove(EditController? e)
+    {
+        if (e is null)
+            return;
+        bool sent = e.RemoveMedia();
+        ShowMediaNote(sent ? "" : e.MediaRefusal is { } why && _s.Has(why) ? _s.Get(why) : _s.Get("edit.media.not_sent"));
+        _removeWaiting = sent;
+    }
+
+    private void ShowMediaNote(string text)
+    {
+        _mediaNote.Text = text;
+        _mediaNote.Visible = text.Length > 0;
+    }
+
+    /// <summary>Called every frame by the Build window; does nothing unless a Remove is waiting for the region.</summary>
+    public void PollMedia()
+    {
+        if (!_removeWaiting || _edit() is not { } e)
+            return;
+        switch (e.RemoveOutcome())
+        {
+            case EditController.MediaRemoveOutcome.Done:
+                _mediaShell?.Shell.Floaters.Close(MediaSettingsWindow.FloaterId);
+                ShowMediaNote("");
+                _removeWaiting = false;
+                Refresh();
+                break;
+            case EditController.MediaRemoveOutcome.Failed:
+                ShowMediaNote(e.MediaRefusal is { } why && _s.Has(why) ? _s.Get(why) : _s.Get("edit.media.not_sent"));
+                _removeWaiting = false;
+                break;
+            case EditController.MediaRemoveOutcome.None:
+                _removeWaiting = false;
+                break;
+        }
     }
 
     private void RefreshMedia(EditController? e)

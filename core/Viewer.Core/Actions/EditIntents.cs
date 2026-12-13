@@ -48,11 +48,11 @@ public sealed record SetObjectMediaIntent(Guid ObjectId, uint LocalId, IReadOnly
         if (ObjectId == Guid.Empty || ChangedFaces.Count == 0 || Faces.Count == 0 || Faces.Count > Viewer.Core.Media.PrimMediaEdit.MaxFaces
             || ChangedFaces.Any(f => f < 0 || f >= Faces.Count))
             issues.Add(new ActionIssue("edit.no_face"));
-        if (Faces.Any(f => f is not null && (f.HomeUrl.Length > Viewer.Core.Media.PrimMediaEdit.MaxUrlLength || f.CurrentUrl.Length > Viewer.Core.Media.PrimMediaEdit.MaxUrlLength)))
+        if (Faces.Any(f => f is not null && (!Viewer.Core.Media.PrimMediaEdit.UrlFits(f.HomeUrl) || !Viewer.Core.Media.PrimMediaEdit.UrlFits(f.CurrentUrl))))
             issues.Add(new ActionIssue("edit.media_url_too_long"));
         if (Faces.Any(f => f is not null && (f.Width > Viewer.Core.Media.PrimMediaEdit.MaxPixels || f.Height > Viewer.Core.Media.PrimMediaEdit.MaxPixels)))
             issues.Add(new ActionIssue("edit.media_too_large"));
-        if (Faces.Any(f => f?.Whitelist is { } w && (w.Count > Viewer.Core.Media.PrimMediaEdit.MaxSites || w.Sum(s => s.Length) > Viewer.Core.Media.PrimMediaEdit.MaxSiteChars)))
+        if (Faces.Any(f => f?.Whitelist is { } w && !Viewer.Core.Media.PrimMediaEdit.SitesFit(w)))
             issues.Add(new ActionIssue("edit.media_too_many_sites"));
         return issues;
     }
