@@ -35,7 +35,8 @@ public sealed class VideoPackFactAttribute : FactAttribute
 
 /// <summary>
 /// The helper loads the video pack and decodes the committed test clip (H.264 video, AAC audio), and hands the pictures to a surface the
-/// viewer's side reads. Each test starts the real helper program and speaks to it through the client, as the viewer does.
+/// viewer's side reads. Each test starts the real helper program and speaks to it through the client, as the viewer does; the clip is
+/// served over http on the loopback address (the pack has no local-file access plugin, and the viewer plays nothing but http).
 /// </summary>
 public sealed class VideoDecodingTests : IDisposable
 {
@@ -59,7 +60,21 @@ public sealed class VideoDecodingTests : IDisposable
         };
     }
 
-    public void Dispose() => _client.Dispose();
+    private readonly List<HelperUrlTests.ClipServer> _servers = [];
+
+    /// <summary>The address the clip is served at, from a server of this test's own.</summary>
+    private Uri ClipAddress()
+    {
+        var server = new HelperUrlTests.ClipServer(ClipFile);
+        _servers.Add(server);
+        return server.Address;
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        foreach (var server in _servers) server.Dispose();
+    }
 
     private HelperReply? Reply(Func<HelperReply, bool> match)
     {
@@ -95,7 +110,7 @@ public sealed class VideoDecodingTests : IDisposable
         Assert.NotNull(Reply(r => r.Kind == "pack"));
         // pictures the viewer's side sees while it plays, to show that they change
         var seen = new List<byte[]>();
-        Assert.True(_client.Play("clip", ClipFile));
+        Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: false));
         HelperReply? ended = null;
         var clock = Stopwatch.StartNew();
         var buffer = new byte[320 * 240 * 4];
@@ -131,33 +146,36 @@ public sealed class VideoDecodingTests : IDisposable
     }
 
     [VideoPackFact]
-    public void AFileThatIsNotThereIsAnErrorAndTheHelperGoesOn()
+    public void AnAddressWithNothingBehindItIsAnErrorAndTheHelperGoesOn()
     {
         Surface();
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.NotNull(Reply(r => r.Kind == "pack"));
-        Assert.True(_client.Play("clip", Path.Combine(AppContext.BaseDirectory, "no-such-clip.mp4")));
+        var gone = new HelperUrlTests.ClipServer(ClipFile);
+        var nothing = gone.Address;
+        gone.Dispose();   // its port is free again: nothing answers there
+        Assert.True(_client.PlayUrl("clip", nothing, loop: false));
         var error = Reply(r => r.Kind == "error" && r.Id == 1);
         Assert.NotNull(error);
         Assert.False(string.IsNullOrEmpty(error.Detail));
         Assert.True(_client.Running);
         // and it still plays the real clip afterwards
-        Assert.True(_client.Play("clip", ClipFile));
+        Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: false));
         Assert.NotNull(Reply(r => r.Kind == "ended"));
     }
 
     [VideoPackFact]
-    public void NamingThePackAgainWhileAFileIsPlayingStopsThatFileAndTheHelperPlaysTheNextOne()
+    public void NamingThePackAgainWhileAVideoIsPlayingStopsThatVideoAndTheHelperPlaysTheNextOne()
     {
         Surface();
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.NotNull(Reply(r => r.Kind == "pack"));
-        Assert.True(_client.Play("clip", ClipFile));
+        Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: false));
         Assert.NotNull(Reply(r => r.Kind == "playing"));
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));   // the engine is replaced under a playing file
         Assert.NotNull(Reply(r => r.Kind == "pack" && _said.Count(l => l == "pack loaded") == 2));
         Assert.True(_client.Running);
-        Assert.True(_client.Play("clip", ClipFile));
+        Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: false));
         // the answer that counts is one said after the second file started (the first may have ended before the engine was replaced, or been stopped by it)
         Assert.NotNull(Reply(r => r.Kind == "playing" && _said.Count(l => l.StartsWith("playing ", StringComparison.Ordinal)) == 2));
         var ended = Reply(r => r.Kind == "ended" && _said.FindLastIndex(l => l.StartsWith("ended ", StringComparison.Ordinal)) > _said.FindLastIndex(l => l.StartsWith("playing ", StringComparison.Ordinal)));
@@ -170,7 +188,7 @@ public sealed class VideoDecodingTests : IDisposable
     public void PlayingBeforeAPackIsLoadedIsAnErrorThatNamesThePack()
     {
         Surface();
-        Assert.True(_client.Play("clip", ClipFile));
+        Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: false));
         var error = Reply(r => r.Kind == "error" && r.Id == 1);
         Assert.NotNull(error);
         Assert.Contains("pack", error.Detail, StringComparison.OrdinalIgnoreCase);

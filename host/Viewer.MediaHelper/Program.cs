@@ -70,27 +70,6 @@ while (!quit && Console.ReadLine() is { } line)
                     Console.WriteLine($"error pack {e.Message}");
                 }
                 break;
-            case "play":
-                if (!surfaces.TryGetValue(command.Id, out var target)) Console.WriteLine($"error {command.Id} no such surface");
-                else if (engine is null) Console.WriteLine($"error {command.Id} no video pack is loaded");
-                else
-                {
-                    target.Playing?.Dispose();
-                    target.Playing = null;
-                    int id = command.Id;
-                    try
-                    {
-                        target.Playing = engine.Play(target.Frame, command.Map,
-                            (frames, samples, rms) => Console.WriteLine($"ended {id} frames={frames} samples={samples} rms={rms}"),
-                            reason => Console.WriteLine($"error {id} {reason}"));
-                        Console.WriteLine($"playing {id}");
-                    }
-                    catch (InvalidOperationException e)
-                    {
-                        Console.WriteLine($"error {id} {e.Message}");
-                    }
-                }
-                break;
             case "playurl":
                 if (!surfaces.TryGetValue(command.Id, out var shown)) Console.WriteLine($"error {command.Id} no such surface");
                 else if (engine is null) Console.WriteLine($"error {command.Id} no video pack is loaded");

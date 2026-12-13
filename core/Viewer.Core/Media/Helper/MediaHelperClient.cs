@@ -70,7 +70,7 @@ public sealed class MediaHelperClient : IDisposable
         }
     }
 
-    /// <summary>Every line the helper says, as <see cref="Poll"/> reads it (answers to <see cref="Play"/> and <see cref="UsePack"/> among them).</summary>
+    /// <summary>Every line the helper says, as <see cref="Poll"/> reads it (answers to <see cref="PlayUrl"/> and <see cref="UsePack"/> among them).</summary>
     public event Action<string>? Said;
 
     /// <summary>
@@ -82,14 +82,6 @@ public sealed class MediaHelperClient : IDisposable
         if (!OneLineFullPath(folder)) return false;
         _pack = folder;
         _link?.Send(HelperWire.Format(new HelperCommand("pack", Map: folder)));
-        return true;
-    }
-
-    /// <summary>Plays a local file on a surface that is open; false, and nothing sent, for an unknown surface or a path that is not a full path on one line.</summary>
-    public bool Play(string key, string path)
-    {
-        if (_link is null || !_surfaces.TryGetValue(key, out var surface) || !OneLineFullPath(path)) return false;
-        _link.Send(HelperWire.Format(new HelperCommand("play", surface.Id, Map: path)));
         return true;
     }
 

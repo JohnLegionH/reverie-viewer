@@ -433,9 +433,17 @@ public sealed class HelperUrlTests
     }
 
     [VideoPackFact]
+    public void The_pack_holds_no_access_module_but_http()
+    {
+        var access = Directory.GetFiles(Path.Combine(VideoPackFactAttribute.Folder!, "plugins", "access")).Select(Path.GetFileName).ToList();
+        Assert.Equal(["libhttp_plugin.dll"], access);
+    }
+
+    [VideoPackFact]
     public void A_playlist_that_names_a_local_file_and_other_schemes_opens_and_requests_nothing_and_playback_ends_with_a_plain_message()
     {
-        // a real clip in a folder of its own: if the engine opened it by any entry below, it would decode and the helper would report its pictures
+        // Two separate reasons nothing local opens: the pack has no local-file access plugin (the test above), and the helper hands the engine only http
+        // addresses. A real clip in a folder of its own: if the engine opened it by any entry below, it would decode and the helper would report its pictures
         string folder = TestTemp.NewFolder("scheme-gate");
         string canary = Path.Combine(folder, "canary.mp4");
         File.Copy(ClipFile, canary);

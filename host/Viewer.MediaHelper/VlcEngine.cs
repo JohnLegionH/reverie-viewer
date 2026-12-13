@@ -94,28 +94,25 @@ internal sealed class VlcEngine : IDisposable
         private string? _blockedAddress;
         private readonly System.Diagnostics.Stopwatch _clock = new();
 
-        /// <param name="location">A file's full path, or (with <paramref name="isUrl"/>) a plain http address.</param>
+        /// <param name="location">A plain http address.</param>
         /// <param name="sound">Where the decoded sound goes (16-bit mono), paced to real time; null measures it only.</param>
-        internal Session(VlcEngine engine, SharedFrame surface, string location, bool isUrl, bool loop, Action<byte[]>? sound,
+        internal Session(VlcEngine engine, SharedFrame surface, string location, bool loop, Action<byte[]>? sound,
             Action<long, long, int> ended, Action<string> failed, Func<string, bool>? allowedSite = null, Action<string>? needSite = null)
         {
             (_engine, _surface, _sound) = (engine, surface, sound);
             var api = engine._api;
-            _media = isUrl ? api.MediaNewLocation(engine._instance, location) : api.MediaNewPath(engine._instance, location);
-            if (_media == IntPtr.Zero) throw new InvalidOperationException(isUrl ? "libvlc cannot open that address" : "libvlc cannot open that file");
-            if (isUrl)
-            {
-                // the engine is told to fetch http through the gate, which lets only the sites the person allowed through: a request or redirect for
-                // any other http site is not made, and the viewer is told. Other schemes are not given to the engine (see PlayUrl). A redirect or
-                // a playlist entry in another scheme finds nothing to open it: the pack holds no playlist reader and no access module but
-                // http (and the local file one the test fixtures use), which tools/media-pack/video-plugins.tsv lists. libvlc takes no option that
-                // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
-                _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null));
-                api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
-                api.MediaAddOption(_media, ":no-http-forward-cookies");
-                api.MediaAddOption(_media, ":network-caching=500");
-                api.MediaAddOption(_media, ":no-playlist-autostart");
-            }
+            _media = api.MediaNewLocation(engine._instance, location);
+            if (_media == IntPtr.Zero) throw new InvalidOperationException("libvlc cannot open that address");
+            // the engine is told to fetch http through the gate, which lets only the sites the person allowed through: a request or redirect for
+            // any other http site is not made, and the viewer is told. Other schemes are not given to the engine (see PlayUrl). A redirect or
+            // a playlist entry in another scheme finds nothing to open it: the pack holds no playlist reader and no access module but
+            // http, which tools/media-pack/video-plugins.tsv lists. libvlc takes no option that
+            // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
+            _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null));
+            api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
+            api.MediaAddOption(_media, ":no-http-forward-cookies");
+            api.MediaAddOption(_media, ":network-caching=500");
+            api.MediaAddOption(_media, ":no-playlist-autostart");
             if (loop) api.MediaAddOption(_media, ":input-repeat=65535");
             _player = api.PlayerNew(_media);
             if (_player == IntPtr.Zero) { api.MediaRelease(_media); _sites?.Dispose(); throw new InvalidOperationException("libvlc made no player"); }
@@ -215,12 +212,6 @@ internal sealed class VlcEngine : IDisposable
         }
     }
 
-    public Session Play(SharedFrame surface, string path, Action<long, long, int> ended, Action<string> failed)
-    {
-        if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) throw new InvalidOperationException("no such file");
-        return new Session(this, surface, path, false, false, null, ended, failed);
-    }
-
     /// <summary>Plays a plain http address on a surface and sends its sound to <paramref name="sound"/>. Anything but http is refused here too.</summary>
     public Session PlayUrl(SharedFrame surface, string address, bool loop, Action<byte[]> sound, Action<long, long, int> ended, Action<string> failed,
         Func<string, bool> allowedSite, Action<string> needSite)
@@ -229,7 +220,7 @@ internal sealed class VlcEngine : IDisposable
             throw new InvalidOperationException("only a plain http address can be played");
         // the address's own site is allowed (the viewer asked the person about it before sending it); any other site is the person's to allow
         string own = uri.Host.ToLowerInvariant();
-        return new Session(this, surface, uri.AbsoluteUri, true, loop, sound, ended, failed, site => site == own || allowedSite(site), needSite);
+        return new Session(this, surface, uri.AbsoluteUri, loop, sound, ended, failed, site => site == own || allowedSite(site), needSite);
     }
 
     public void Dispose()
@@ -256,7 +247,7 @@ internal sealed class VlcEngine : IDisposable
 
         private readonly NewFn _new;
         private readonly ReleaseFn _release, _mediaRelease, _playerRelease;
-        private readonly MediaNewPathFn _mediaNewPath, _mediaNewLocation;
+        private readonly MediaNewPathFn _mediaNewLocation;
         private readonly MediaAddOptionFn _mediaAddOption;
         private readonly PlayerNewFn _playerNew;
         private readonly PlayFn _play;
@@ -274,7 +265,6 @@ internal sealed class VlcEngine : IDisposable
             _release = Get<ReleaseFn>("libvlc_release");
             _mediaRelease = Get<ReleaseFn>("libvlc_media_release");
             _playerRelease = Get<ReleaseFn>("libvlc_media_player_release");
-            _mediaNewPath = Get<MediaNewPathFn>("libvlc_media_new_path");
             _mediaNewLocation = Get<MediaNewPathFn>("libvlc_media_new_location");
             _mediaAddOption = Get<MediaAddOptionFn>("libvlc_media_add_option");
             _playerNew = Get<PlayerNewFn>("libvlc_media_player_new_from_media");
@@ -307,13 +297,6 @@ internal sealed class VlcEngine : IDisposable
         {
             IntPtr text = Marshal.StringToCoTaskMemUTF8(option);
             try { _mediaAddOption(media, text); }
-            finally { Marshal.FreeCoTaskMem(text); }
-        }
-
-        public IntPtr MediaNewPath(IntPtr instance, string path)
-        {
-            IntPtr text = Marshal.StringToCoTaskMemUTF8(path);
-            try { return _mediaNewPath(instance, text); }
             finally { Marshal.FreeCoTaskMem(text); }
         }
 

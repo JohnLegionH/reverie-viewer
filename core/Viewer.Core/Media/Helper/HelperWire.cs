@@ -28,7 +28,6 @@ public static class HelperWire
         "open" => string.Create(CultureInfo.InvariantCulture, $"open {c.Id} {c.Width} {c.Height} {c.Map}"),
         "close" => string.Create(CultureInfo.InvariantCulture, $"close {c.Id}"),
         "pack" => $"pack {c.Map}",
-        "play" => string.Create(CultureInfo.InvariantCulture, $"play {c.Id} {c.Map}"),
         // a plain http address to play on a surface, repeating or not (the address is the rest of the line)
         "playurl" => string.Create(CultureInfo.InvariantCulture, $"playurl {c.Id} {(c.Loop ? 1 : 0)} {c.Map}"),
         // one more site that a surface may fetch from (the person allowed it); the helper fetches from no other site than the video's own and these
@@ -42,9 +41,8 @@ public static class HelperWire
         // the map's name is the rest of the line: on Linux it is a path
         var parts = line.Split(' ', 5);
         if (parts is ["quit"]) return new("quit");
-        // the folder of the video pack, and a file to play on a surface: each is the rest of the line
+        // the folder of the video pack is the rest of the line
         if (line.StartsWith("pack ", StringComparison.Ordinal) && line.Length > 5) return new("pack", Map: line[5..]);
-        if (line.Split(' ', 3) is ["play", var surface, { Length: > 0 } file] && Number(surface, out int played)) return new("play", played, Map: file);
         if (line.Split(' ', 4) is ["playurl", var shown, var repeat and ("0" or "1"), { Length: > 0 } address] && Number(shown, out int urlSurface))
             return new("playurl", urlSurface, Map: address, Loop: repeat == "1");
         if (parts is ["allow", var granted, { Length: > 0 } site] && Number(granted, out int allowed)) return new("allow", allowed, Map: site);
