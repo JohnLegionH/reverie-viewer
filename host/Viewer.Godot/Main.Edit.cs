@@ -461,6 +461,36 @@ public partial class Main
             case "face_field":   // text: a Texture tab number field by its control name (glow, scale_u, texture_rotation, ...), x: its value
                 done = _editPanel.TextureTab.SetField(text ?? "", x);
                 break;
+            case "media_state":   // the Texture tab's Media row: its text, the three buttons' state and whether the window is open
+                done = _editPanel.TextureTab.MediaRowState();
+                break;
+            case "media_open":   // Add or Edit as pressed (text: add or edit; add asks first when several faces are selected, which a live check answers)
+                if (text == "edit") _editPanel.TextureTab.OpenMediaWindow(); else _editPanel.TextureTab.AddMedia();
+                done = _editPanel.TextureTab.MediaWindow?.Texts();
+                break;
+            case "media_field":   // text: field=value in the media settings window (home, auto_play, auto_loop, auto_zoom, first_click, auto_scale, width, height)
+            {
+                var kv = (text ?? "").Split('=', 2);
+                done = kv.Length == 2 && _editPanel.TextureTab.MediaWindow is { } mw && mw.Set(kv[0], kv[1]);
+                break;
+            }
+            case "media_ok": done = _editPanel.TextureTab.MediaWindow?.PressOk() ?? false; break;
+            case "media_window": done = _editPanel.TextureTab.MediaWindow?.Texts(); break;
+            case "media_seen":   // what this viewer holds of the media the region said objects carry (read only): object id and each face's options
+                done = s.ObjectsWithMedia().Select(o => new
+                {
+                    id = o.ObjectId,
+                    faces = o.Faces.Select(f => new
+                    {
+                        face = f.Face, home = f.HomeUrl, current = f.CurrentUrl, auto_play = f.AutoPlay, auto_loop = f.AutoLoop, auto_scale = f.AutoScale,
+                        auto_zoom = f.AutoZoom, first_click = f.FirstClickInteract, width = f.Width, height = f.Height, controls = f.Controls,
+                        interact = f.InteractPermissions, control = f.ControlPermissions, whitelist = f.WhitelistEnabled, sites = f.Whitelist?.Count ?? 0,
+                    }).ToArray(),
+                }).ToArray();
+                break;
+            case "media_remove":   // Remove as pressed, the question answered yes
+                done = e.RemoveMedia();
+                break;
             case "linked": e.EditLinked = text == "on"; break;
             case "copy_selection": e.CopySelection = text == "on"; break;
             case "duplicate": done = e.Duplicate() ?? "sent"; break;

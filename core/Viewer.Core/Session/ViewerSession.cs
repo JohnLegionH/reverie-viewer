@@ -202,9 +202,14 @@ public sealed class ViewerSession : IDisposable
             if (media.Faces.Count == 0) _objectMedia.Remove(media.ObjectId);
             else if (_objectMedia.Count < MaxObjectsWithMedia || _objectMedia.ContainsKey(media.ObjectId)) _objectMedia[media.ObjectId] = (sim, media.Faces);
         }
+        if (media.Faces.Count == 0)
+            _log.Info("media.cleared", CoreLog.F("object", media.ObjectId));
         foreach (var face in media.Faces)
             _log.Info("media.face", CoreLog.F("object", media.ObjectId), CoreLog.F("face", face.Face), CoreLog.F("current", face.CurrentUrl), CoreLog.F("home", face.HomeUrl),
-                CoreLog.F("auto-play", face.AutoPlay), CoreLog.F("whitelist", face.WhitelistEnabled));
+                CoreLog.F("auto-play", face.AutoPlay), CoreLog.F("auto-loop", face.AutoLoop), CoreLog.F("auto-scale", face.AutoScale), CoreLog.F("auto-zoom", face.AutoZoom),
+                CoreLog.F("first-click", face.FirstClickInteract), CoreLog.F("width", face.Width), CoreLog.F("height", face.Height), CoreLog.F("controls", face.Controls),
+                CoreLog.F("interact", face.InteractPermissions), CoreLog.F("control", face.ControlPermissions), CoreLog.F("whitelist", face.WhitelistEnabled),
+                CoreLog.F("sites", face.Whitelist?.Count ?? 0));
     }
 
     /// <summary>The last parcel media command a script sent in this region; null when none came.</summary>

@@ -245,6 +245,13 @@ public sealed class EditTextureTab
     /// <summary>The Media row's text: the address, None, or Multiple media.</summary>
     public string MediaText => _mediaName.Text;
 
+    /// <summary>The Media row as the automation reads it: its text, which of Add, Edit and Remove are enabled, and whether the window is open.</summary>
+    public object MediaRowState() => new
+    {
+        text = _mediaName.Text, add = !_mediaAdd.Disabled, edit = !_mediaEdit.Disabled, remove = !_mediaRemove.Disabled,
+        window = _mediaShell?.Shell.Floaters.IsOpen(MediaSettingsWindow.FloaterId) ?? false,
+    };
+
     /// <summary>Add: with several faces selected the official viewer asks first, then opens the settings window (onClickBtnAddMedia).</summary>
     public void AddMedia()
     {
