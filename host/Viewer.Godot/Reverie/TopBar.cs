@@ -458,6 +458,7 @@ public partial class RvMusicControl : HBoxContainer
 {
     private readonly StringTable _strings;
     private readonly string _kind;
+    private readonly Label? _label;
     private bool _syncing;
 
     public RvIconButton Toggle { get; }
@@ -482,16 +483,26 @@ public partial class RvMusicControl : HBoxContainer
         Toggle.Pressed += () => ToggleRequested?.Invoke();
         Mute = new RvIconButton(LucideIcons.Volume, strings.Get($"topbar.{kind}.mute")) { Name = kind + "_mute", SizeFlagsVertical = SizeFlags.ShrinkCenter };
         Mute.Pressed += () => MuteRequested?.Invoke();
-        Volume = new HSlider { Name = kind + "_volume", MinValue = 0, MaxValue = 1, Step = 0.01, CustomMinimumSize = new Vector2(72, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        Volume = new HSlider { Name = kind + "_volume", MinValue = 0, MaxValue = 1, Step = 0.01, CustomMinimumSize = new Vector2(kind == "music" ? 72 : 56, 20), SizeFlagsVertical = SizeFlags.ShrinkCenter };
         Volume.AccessibilityName = strings.Get($"topbar.{kind}.volume");
         Volume.TooltipText = strings.Get($"topbar.{kind}.volume");
         Volume.ValueChanged += v => { if (!_syncing) VolumeRequested?.Invoke(v); };
         // a word in front, so that two controls side by side (music and media) can be told apart
         if (label is not null)
-            AddChild(new Label { Name = kind + "_label", Text = label, ThemeTypeVariation = ReverieStyle.Status, MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        {
+            _label = new Label { Name = kind + "_label", Text = label, ThemeTypeVariation = ReverieStyle.Status, MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            AddChild(_label);
+        }
         AddChild(Toggle);
         AddChild(Mute);
         AddChild(Volume);
+    }
+
+    /// <summary>Shows or hides the word in front (it is there only to tell two controls apart; alone, the control keeps its room).</summary>
+    public void ShowLabel(bool shown)
+    {
+        if (_label is not null)
+            _label.Visible = shown;
     }
 
     /// <summary>Shows the state: whether the stream plays, whether it is muted, and the level.</summary>
@@ -653,6 +664,7 @@ public partial class TopBar : PanelContainer
         if (Music.Visible == shown)
             return;
         Music.Visible = shown;
+        Media?.ShowLabel(shown);   // the word in front of the video control tells it from the music control
         _laidOutFor = -1;   // the right zone's width changed: lay the zones out again
     }
 
@@ -667,6 +679,7 @@ public partial class TopBar : PanelContainer
             Media = new RvMusicControl(_strings, "media", _strings.Get("topbar.media.label"));
             _right.AddChild(Media);
             _right.MoveChild(Media, Music.GetIndex());
+            Media.ShowLabel(Music.Visible);
         }
         if (Media.Visible == shown)
             return;
