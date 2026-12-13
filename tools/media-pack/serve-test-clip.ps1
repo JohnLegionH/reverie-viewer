@@ -4,7 +4,8 @@
 # =====================================================================================
 # serve-test-clip.ps1 - serves the test clip (fixtures\media\test-clip.mp4) over plain http on this computer only, so that the video
 # a parcel or a face names can be tried without a web server. It listens on the loopback address (127.0.0.1) and nowhere else, answers
-# only GET and HEAD for /test-clip.mp4 (byte ranges too), and every connection and request is printed and, with -Log, appended to a
+# only GET and HEAD for /test-clip.mp4 (byte ranges too) and for /redirect.mp4, which answers 302 to the same clip under the host name
+# "localhost" (another site, to try what a redirect to another site does), and every connection and request is printed and, with -Log, appended to a
 # file. It stops when the window is closed or with Ctrl+C; nothing keeps it running and nothing is installed.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File <repo>\tools\media-pack\serve-test-clip.ps1 [-Port 8765] [-File <clip>] [-Log <file>]
@@ -45,7 +46,13 @@ try {
             }
             $lines = $head.ToString() -split "`r`n"
             $request = $lines[0]
-            Say ("connection: " + $(if ($request) { $request } else { "(no http request: " + $head.Length + " bytes)" }))
+            $hostLine = @($lines | Where-Object { $_ -match '^Host:' })[0]
+            Say ("connection: " + $(if ($request) { $request } else { "(no http request: " + $head.Length + " bytes)" }) + $(if ($hostLine) { " [" + $hostLine + "]" } else { "" }))
+            if ($request -match '^(GET|HEAD) /redirect\.mp4 HTTP/1\.[01]$') {
+                $reply = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.0 302 Found`r`nLocation: http://localhost:$Port/test-clip.mp4`r`nConnection: close`r`nContent-Length: 0`r`n`r`n")
+                $stream.Write($reply, 0, $reply.Length)
+                continue
+            }
             if ($request -notmatch '^(GET|HEAD) /test-clip\.mp4 HTTP/1\.[01]$') {
                 $reply = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.0 404 Not Found`r`nConnection: close`r`nContent-Length: 0`r`n`r`n")
                 $stream.Write($reply, 0, $reply.Length)
