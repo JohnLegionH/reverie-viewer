@@ -133,10 +133,49 @@ public sealed class SiteGateTests
         Assert.Equal("https", Assert.Single(blocked).Scheme);
     }
 
-    [Fact]
-    public async Task An_interim_answer_followed_by_a_second_head_is_not_passed_on_unread()
+    [Theory]
+    [InlineData("HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n")]
+    [InlineData("HTTP/1.1 100 Continue\r\n\r\n")]
+    [InlineData("HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\nHTTP/1.1 102 Processing\r\n\r\n")]
+    public async Task An_interim_answer_is_passed_over_and_the_final_answer_is_used(string interim)
     {
-        // 100 Continue and then a redirect to a site that is not allowed: the gate reads only the first head, so it refuses any interim answer
+        using var site = new Site(_ => interim + Ok("the end"));
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        Assert.Equal("the end", await reply.Content.ReadAsStringAsync());
+        Assert.Empty(blocked);
+    }
+
+    [Fact]
+    public async Task An_interim_answer_does_not_hide_a_redirect_to_a_site_that_is_not_allowed()
+    {
+        // 103 Early Hints and then the real answer, a redirect to another site: the interim answer is passed over, the redirect is still checked
+        using var site = new Site(_ => "HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\nHTTP/1.1 302 Found\r\nLocation: http://localhost:1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Equal("localhost", Assert.Single(blocked).Host);
+    }
+
+    [Fact]
+    public async Task An_endless_run_of_interim_answers_is_a_bad_gateway()
+    {
+        using var site = new Site(_ => string.Concat(Enumerable.Repeat("HTTP/1.1 102 Processing\r\n\r\n", 40)) + Ok("x"));
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { });
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
+        Assert.Equal(HttpStatusCode.BadGateway, reply.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_interim_answer_followed_by_a_blocked_redirect_is_still_blocked()
+    {
+        // 100 Continue and then a redirect to an address that is not http: the interim answer is passed over, the redirect is refused
         using var site = new Site(_ => "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: ftp://127.0.0.1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         var blocked = new ConcurrentQueue<Uri>();
         using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);

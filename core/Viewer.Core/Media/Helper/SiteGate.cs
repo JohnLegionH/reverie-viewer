@@ -18,6 +18,7 @@ namespace Viewer.Core.Media.Helper;
 public sealed class SiteGate : IDisposable
 {
     private const int MaxHead = 16 * 1024;
+    private const int MaxInterim = 16;
     private static bool NotPassedOn(string header) => header is "host" or "proxy-connection" or "proxy-authorization" or "connection" or "keep-alive" or "te" or "upgrade";
 
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -86,7 +87,14 @@ public sealed class SiteGate : IDisposable
             await upstream.ConnectAsync(target.Host, target.Port, _stop.Token);
             var origin = upstream.GetStream();
             await origin.WriteAsync(Encoding.Latin1.GetBytes(up.ToString()), _stop.Token);
-            var answer = await ReadHead(origin, request[0]);
+            var answer = await ReadHead(origin, null);
+            // an interim answer (100 Continue, 102 Processing, 103 Early Hints; RFC 9110 section 15.2) is not the answer: it is passed over, not
+            // forwarded, and the final answer that follows is the one checked and passed on. A server that never gets to a final one is a bad gateway.
+            for (int interim = 0; answer is { } shown && IsInterim(shown.Head); interim++)
+            {
+                if (interim == MaxInterim) { await Reply(down, 502); return; }
+                answer = await ReadHead(origin, shown.Extra);
+            }
             if (answer is null) { await Reply(down, 502); return; }
             if (Redirects(answer.Value.Head, target).FirstOrDefault(to => to.Scheme != Uri.UriSchemeHttp || !_allowed(to.Host.ToLowerInvariant())) is { } stopped)
             {
@@ -102,19 +110,33 @@ public sealed class SiteGate : IDisposable
     }
 
     /// <summary>Reads up to the end of a head; returns the head, and whatever came after it in the same reads.</summary>
-    private async Task<(byte[] Head, byte[] Extra)?> ReadHead(NetworkStream stream, string? _)
+    private async Task<(byte[] Head, byte[] Extra)?> ReadHead(NetworkStream stream, byte[]? carried)
     {
         var buffer = new byte[MaxHead];
         int have = 0;
-        while (have < buffer.Length)
+        if (carried is { Length: > 0 })
         {
+            if (carried.Length > buffer.Length) return null;
+            carried.CopyTo(buffer, 0);
+            have = carried.Length;
+        }
+        while (have <= buffer.Length)
+        {
+            int end = buffer.AsSpan(0, have).IndexOf("\r\n\r\n"u8);
+            if (end >= 0) return (buffer[..(end + 4)], buffer[(end + 4)..have]);
+            if (have == buffer.Length) return null;
             int n = await stream.ReadAsync(buffer.AsMemory(have), _stop.Token);
             if (n == 0) return null;
             have += n;
-            int end = buffer.AsSpan(0, have).IndexOf("\r\n\r\n"u8);
-            if (end >= 0) return (buffer[..(end + 4)], buffer[(end + 4)..have]);
         }
         return null;
+    }
+
+    /// <summary>True for an answer whose status is 1xx but not 101 (a switch of protocol is the answer itself).</summary>
+    private static bool IsInterim(byte[] head)
+    {
+        var status = Encoding.Latin1.GetString(head, 0, Math.Min(head.Length, 64)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return status.Length >= 2 && int.TryParse(status[1], out int code) && code is >= 100 and <= 199 and not 101;
     }
 
     /// <summary>
@@ -129,8 +151,6 @@ public sealed class SiteGate : IDisposable
         bool readable = status.Length >= 2 && int.TryParse(status[1], out _);
         bool redirect = readable && int.Parse(status[1]) is >= 300 and <= 399;
         var found = new List<Uri>();
-        // an interim answer (1xx but not an upgrade) is followed by another head this gate does not read: fail closed
-        if (readable && int.Parse(status[1]) is >= 100 and <= 199 and not 101) return [new Uri("about:blank")];
         if (readable && !redirect) return found;
         foreach (var line in lines.Skip(1))
         {

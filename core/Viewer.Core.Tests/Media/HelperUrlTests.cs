@@ -153,11 +153,14 @@ public sealed class HelperUrlTests
 
         private readonly Func<string, Uri?>? _redirect;
         private readonly Func<string, byte[]?>? _page;
+        private readonly bool _earlyHints;
 
         /// <param name="redirect">For a path, the address to send the engine to instead (a 302), or null to serve the clip.</param>
         /// <param name="page">For a path, a text page (a playlist) to serve instead of the clip, or null to serve the clip.</param>
-        public ClipServer(string path, Func<string, Uri?>? redirect = null, Func<string, byte[]?>? page = null)
+        /// <param name="earlyHints">Send a 103 Early Hints answer before the final one.</param>
+        public ClipServer(string path, Func<string, Uri?>? redirect = null, Func<string, byte[]?>? page = null, bool earlyHints = false)
         {
+            _earlyHints = earlyHints;
             _redirect = redirect;
             _page = page;
             _file = File.ReadAllBytes(path);
@@ -205,6 +208,7 @@ public sealed class HelperUrlTests
                         await stream.WriteAsync(text, _stop.Token);
                         return;
                     }
+                    if (_earlyHints) await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n"), _stop.Token);
                     long from = 0, to = _file.Length - 1;
                     bool ranged = false;
                     foreach (var line in head.ToString().Split("\r\n"))
@@ -310,6 +314,22 @@ public sealed class HelperUrlTests
         _out.WriteLine($"sound arrived over {span:F2} s for {length:F2} s of sound");
         Assert.True(span >= length - 0.45, $"the sound of {length:F2} s arrived over {span:F2} s: faster than real time");
         _out.WriteLine($"real-time ratio {reply.Samples / (double)HelperWire.SoundRate / wall:F3}: {reply.Samples} samples ({reply.Samples / (double)HelperWire.SoundRate:F2} s of sound) and {reply.Frames} pictures in {wall:F2} s");
+    }
+
+    [VideoPackFact]
+    public void A_103_early_hints_answer_before_the_final_one_does_not_end_playback_or_count_as_another_site()
+    {
+        using var server = new ClipServer(ClipFile, earlyHints: true);
+        var lines = new List<string>();
+        var (link, next, frame) = StartHelper(lines);
+        using var _ = link;
+        using var __ = frame;
+        link.Send($"playurl 1 0 {server.Address}");
+        string ended = next(l => l.StartsWith("ended 1 ", StringComparison.Ordinal) || l.StartsWith("needsite ", StringComparison.Ordinal) || l.StartsWith("error ", StringComparison.Ordinal));
+        Assert.True(ended.StartsWith("ended 1 ", StringComparison.Ordinal), $"playback went on to its end; the helper said: {string.Join(" | ", lines.Where(l => !l.StartsWith("sound ", StringComparison.Ordinal)))}");
+        Assert.True(HelperWire.ParseReply(ended)!.Frames > 0, "the clip drew pictures");
+        Assert.DoesNotContain(lines, l => l.StartsWith("needsite", StringComparison.Ordinal));
+        Assert.True(server.Requests >= 1);
     }
 
     [VideoPackFact]
