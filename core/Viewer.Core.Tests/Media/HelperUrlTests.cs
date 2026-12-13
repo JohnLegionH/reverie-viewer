@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Viewer.Core.Media.Helper;
+using Viewer.Core.Media.Video;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -69,12 +70,34 @@ public sealed class HelperUrlTests
         Assert.False(client.PlayUrl("parcel", new Uri("http://media.example.org/clip.mp4"), false));   // no surface yet, no helper
         Assert.NotNull(client.Open("parcel", 16, 16));
         Assert.False(client.PlayUrl("other", new Uri("http://media.example.org/clip.mp4"), false));
-        Assert.False(client.PlayUrl("parcel", new Uri("https://media.example.org/clip.mp4"), false));
+        Assert.False(client.PlayUrl("parcel", new Uri("https://[2001:db8::1]/clip.mp4"), false));   // no way to carry it through the gate
         Assert.False(client.PlayUrl("parcel", new Uri("file:///clip.mp4"), false));
         Assert.False(client.PlayUrl("parcel", new Uri("ftp://media.example.org/clip.mp4"), false));
         Assert.DoesNotContain(link.Sent, line => line.StartsWith("playurl", StringComparison.Ordinal));
         Assert.True(client.PlayUrl("parcel", new Uri("http://media.example.org/clip.mp4"), true));
         Assert.Equal("playurl 1 1 http://media.example.org/clip.mp4", link.Sent[^1]);
+        // an https address goes as it is: the helper has the gate fetch it
+        Assert.True(client.PlayUrl("parcel", new Uri("https://media.example.org/clip.mp4"), false));
+        Assert.Equal("playurl 1 0 https://media.example.org/clip.mp4", link.Sent[^1]);
+    }
+
+    [Fact]
+    public void A_refused_reply_crosses_the_wire_and_reaches_the_event_by_surface_key()
+    {
+        Assert.Equal(new HelperReply("refused", 4, Detail: "certificate https://media.example.org/a.mp4?token=1"), HelperWire.ParseReply("refused 4 certificate https://media.example.org/a.mp4?token=1"));
+        Assert.Equal(new HelperReply("refused", 4, Detail: "downgrade http://media.example.org/a.mp4"), HelperWire.ParseReply("refused 4 downgrade http://media.example.org/a.mp4"));
+        foreach (var line in new[] { "refused", "refused 4", "refused 4 certificate", "refused x certificate http://a/", "refused 4 other http://a/", "refused 4 certificate " })
+            Assert.Null(HelperWire.ParseReply(line));
+        var (client, link) = Rig();
+        client.Open("parcel", 16, 16);
+        client.Open("face:1:0", 16, 16);
+        var told = new List<(string Key, VideoAddressKind Why, Uri Address)>();
+        client.Refused += (key, why, address) => told.Add((key, why, address));
+        link.Replies.Enqueue("refused 2 certificate https://media.example.org/b.mp4?token=1");
+        link.Replies.Enqueue("refused 9 certificate https://media.example.org/b.mp4");   // a surface that is not open
+        link.Replies.Enqueue("refused 1 downgrade http://media.example.org/c.mp4");
+        client.Poll();
+        Assert.Equal([("face:1:0", VideoAddressKind.Certificate, new Uri("https://media.example.org/b.mp4?token=1")), ("parcel", VideoAddressKind.Downgrade, new Uri("http://media.example.org/c.mp4"))], told);
     }
 
     [Fact]
@@ -333,7 +356,7 @@ public sealed class HelperUrlTests
     }
 
     [VideoPackFact]
-    public void The_helper_refuses_an_https_address_itself_and_fetches_nothing()
+    public void The_helper_refuses_other_schemes_itself_and_fetches_nothing()
     {
         using var server = new ClipServer(ClipFile);
         using var link = HelperProcessLink.Start(Program);
@@ -357,7 +380,7 @@ public sealed class HelperUrlTests
         Next(l => l == "opened 1");
         link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));
         Next(l => l == "pack loaded");
-        foreach (var address in new[] { server.Address.ToString().Replace("http://", "https://"), "file:///clip.mp4", "rtsp://127.0.0.1/x" })
+        foreach (var address in new[] { "ftp://127.0.0.1/clip.mp4", "file:///clip.mp4", "rtsp://127.0.0.1/x" })
         {
             link.Send($"playurl 1 0 {address}");
             Assert.StartsWith("error 1 ", Next(l => l.StartsWith("error 1 ", StringComparison.Ordinal)));

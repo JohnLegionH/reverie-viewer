@@ -40,7 +40,7 @@ public sealed class HelperProcessLink : IHelperLink
 
     // the lines that say what happened to a surface are never dropped for a full queue: a lost "needsite" or "ended" leaves a surface stopped for good
     private static bool IsControl(string line) =>
-        line.StartsWith("needsite ", StringComparison.Ordinal) || line.StartsWith("ended ", StringComparison.Ordinal) || line.StartsWith("error ", StringComparison.Ordinal);
+        line.StartsWith("needsite ", StringComparison.Ordinal) || line.StartsWith("refused ", StringComparison.Ordinal) || line.StartsWith("ended ", StringComparison.Ordinal) || line.StartsWith("error ", StringComparison.Ordinal);
 
     /// <summary>Raised on the reading thread the moment a line arrives, before anything polls for it: a test that times lines must not time its own polling.</summary>
     internal event Action<string>? LineArrived;

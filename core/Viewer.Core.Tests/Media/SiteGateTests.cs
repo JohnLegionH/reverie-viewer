@@ -122,9 +122,9 @@ public sealed class SiteGateTests
     }
 
     [Fact]
-    public async Task A_redirect_to_an_https_address_is_blocked_too()
+    public async Task A_redirect_to_an_https_address_on_a_site_that_is_not_allowed_is_blocked_too()
     {
-        using var first = new Site(_ => "HTTP/1.1 301 Moved\r\nLocation: https://127.0.0.1:1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        using var first = new Site(_ => "HTTP/1.1 301 Moved\r\nLocation: https://cdn.example.org/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         var blocked = new ConcurrentQueue<Uri>();
         using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
         using var client = Through(gate);

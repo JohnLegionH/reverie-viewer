@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Viewer.Core.Diagnostics;
+using Viewer.Core.Media.Video;
 
 namespace Viewer.Core.Media.Helper;
 
@@ -86,15 +87,16 @@ public sealed class MediaHelperClient : IDisposable
     }
 
     /// <summary>
-    /// Plays a plain http address on a surface that is open, from the start (a surface that was playing another stops). False, and nothing sent,
-    /// for an unknown surface or an address that is not an absolute http one on one line: nothing else is ever handed to the helper's engine.
+    /// Plays an http or https address on a surface that is open, from the start (a surface that was playing another stops). False, and nothing sent,
+    /// for an unknown surface or an address that is not an absolute http or https one on one line, or that the helper's gate cannot carry
+    /// (<see cref="SiteGate.ForEngine"/>): nothing else is ever handed to the helper's engine. An https address is fetched by the helper's gate, not by the engine.
     /// The caller has asked the person about the address's site first; this class does not ask.
     /// </summary>
     public bool PlayUrl(string key, Uri address, bool loop)
     {
         if (_link is null || !_surfaces.TryGetValue(key, out var surface)) return false;
         string text = address.AbsoluteUri;
-        if (address.Scheme != Uri.UriSchemeHttp || text.AsSpan().IndexOfAny('\n', '\r') >= 0) return false;
+        if (SiteGate.ForEngine(address) is null || text.AsSpan().IndexOfAny('\n', '\r') >= 0) return false;
         _link.Send(HelperWire.Format(new HelperCommand("playurl", surface.Id, Map: text, Loop: loop)));
         return true;
     }
@@ -117,6 +119,9 @@ public sealed class MediaHelperClient : IDisposable
 
     /// <summary>The helper stopped a surface because its video leads to a site it was not told to allow: the surface's key and the address. Raised from <see cref="Poll"/>.</summary>
     public event Action<string, Uri>? NeedSite;
+
+    /// <summary>The helper's gate refused to go on with an address of a surface: why (<see cref="VideoAddressKind.Certificate"/> or <see cref="VideoAddressKind.Downgrade"/>) and the address. Raised from <see cref="Poll"/>.</summary>
+    public event Action<string, VideoAddressKind, Uri>? Refused;
 
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
 
@@ -210,6 +215,11 @@ public sealed class MediaHelperClient : IDisposable
                 RaiseNeedSite(line);
                 continue;
             }
+            if (line.StartsWith("refused ", StringComparison.Ordinal))
+            {
+                RaiseRefused(line);
+                continue;
+            }
             _log?.Info("media.helper.said", CoreLog.F("line", line));
             Said?.Invoke(line);
         }
@@ -231,6 +241,20 @@ public sealed class MediaHelperClient : IDisposable
             // the address may carry a token in its query: only the site is logged
             _log?.Info("media.helper.needsite", CoreLog.F("site", address.Host));
             NeedSite?.Invoke(key, address);
+            return;
+        }
+    }
+
+    private void RaiseRefused(string line)
+    {
+        if (HelperWire.ParseReply(line) is not { Kind: "refused" } reply || reply.Detail.Split(' ', 2) is not [var kind, var text] || !Uri.TryCreate(text, UriKind.Absolute, out var address)) return;
+        var why = kind == "certificate" ? VideoAddressKind.Certificate : VideoAddressKind.Downgrade;
+        foreach (var (key, surface) in _surfaces)
+        {
+            if (surface.Id != reply.Id) continue;
+            // only the site and the kind are logged: the address may carry a token
+            _log?.Info("media.helper.refused", CoreLog.F("site", address.Host), CoreLog.F("why", kind));
+            Refused?.Invoke(key, why, address);
             return;
         }
     }

@@ -13,6 +13,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <!-- Only the test project builds the helper with this: a way to trust one more root for the https gate, for a test with a certificate of its own. -->
+  <PropertyGroup Condition="'$(MediaTestTrust)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_MEDIA_TEST_TRUST</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="..\..\core\Viewer.Core\Media\Helper\HelperWire.cs" Link="Shared\HelperWire.cs" />
     <Compile Include="..\..\core\Viewer.Core\Media\Helper\SharedFrame.cs" Link="Shared\SharedFrame.cs" />

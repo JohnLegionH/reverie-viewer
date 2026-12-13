@@ -57,7 +57,7 @@ public static class HelperWire
 
     /// <summary>
     /// The helper's answers: "pack loaded", "playing 3", "ended 3 frames=50 samples=88200 rms=11000", "error 3 reason" and
-    /// "error pack reason" (id 0). Null for any other line.
+    /// "error pack reason" (id 0), "needsite 3 address" and "refused 3 certificate address" (or "downgrade"). Null for any other line.
     /// </summary>
     public static HelperReply? ParseReply(string line)
     {
@@ -67,6 +67,10 @@ public static class HelperWire
         if (parts is ["sound", var heard, { Length: > 0 } block] && int.TryParse(heard, NumberStyles.None, CultureInfo.InvariantCulture, out int sounding)) return new("sound", sounding, Detail: block);
         // a surface's video leads to a site the helper was not told to allow: it stopped before any request to that site, and says where
         if (parts is ["needsite", var stopped, { Length: > 0 } address] && int.TryParse(stopped, NumberStyles.None, CultureInfo.InvariantCulture, out int needing)) return new("needsite", needing, Detail: address);
+        // the gate refused to go on with an address (a certificate that failed the checks, or a move from https down to http): the kind, then the address
+        if (parts is ["refused", var refusedId, { Length: > 0 } what] && int.TryParse(refusedId, NumberStyles.None, CultureInfo.InvariantCulture, out int refusing)
+            && what.Split(' ', 2) is [("certificate" or "downgrade"), { Length: > 0 }])
+            return new("refused", refusing, Detail: what);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)
         {

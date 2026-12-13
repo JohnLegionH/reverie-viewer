@@ -77,7 +77,7 @@ public partial class TestRender
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
-        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
@@ -530,11 +530,14 @@ public partial class TestRender
                 Main.ShowMediaAsk(mediaAsk, strings, "video.example.org");
                 askShown = mediaAsk;
                 break;
-            case "media-refused":   // the word about an address that is not played (a scheme other than http)
+            case "media-refused":   // the word about an https address whose certificate did not pass the checks
+            case "media-refused-downgrade":   // and about an https address that sent the viewer on to plain http on the same site
                 rig.Viewport.GuiEmbedSubwindows = true;
                 var mediaRefusal = Main.BuildMediaRefusal(strings);
                 shell.AddChild(mediaRefusal);
-                Main.ShowMediaRefusal(mediaRefusal, strings, Viewer.Core.Media.Video.VideoAddressKind.Https, "https://video.example.org/clip.mp4");
+                Main.ShowMediaRefusal(mediaRefusal, strings,
+                    scene.StartsWith("media-refused-downgrade", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.Downgrade : Viewer.Core.Media.Video.VideoAddressKind.Certificate,
+                    "https://video.example.org/clip.mp4");
                 askShown = mediaRefusal;
                 break;
             case "pack-ask":   // the question before a pack's download, built and shown as the viewer does it

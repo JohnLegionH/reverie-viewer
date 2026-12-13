@@ -143,6 +143,14 @@ public partial class Main
             }
             media.PlannedAt = 0;
         };
+        // the helper's gate refused to go on with an address (the site's certificate failed the platform's checks, or an https address pointed down to
+        // plain http on the same site): the person is told in plain words, nothing was loaded, and that video stays stopped
+        media.Helper.Refused += (key, why, address) =>
+        {
+            Log.Info("media.video.gate-refused", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("why", why.ToString()), Viewer.Core.Diagnostics.CoreLog.F("site", address.Host));
+            media.Video?.GateRefused(key, why, address.AbsoluteUri);
+            media.PlannedAt = 0;
+        };
         Log.Info("media.video.ready");
     }
 

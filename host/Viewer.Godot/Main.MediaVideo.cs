@@ -163,7 +163,12 @@ public partial class Main
 
     internal static void ShowMediaRefusal(ConfirmationDialog dialog, Viewer.Shell.StringTable strings, VideoAddressKind why, string address)
     {
-        dialog.DialogText = strings.Get(why == VideoAddressKind.Https ? "media.refused.https" : "media.refused.other", SiteOf(address));
+        dialog.DialogText = strings.Get(why switch
+        {
+            VideoAddressKind.Certificate => "media.refused.certificate",
+            VideoAddressKind.Downgrade => "media.refused.downgrade",
+            _ => "media.refused.other",
+        }, SiteOf(address));
         PopupQuestion(dialog, MusicAskWidth);
     }
 

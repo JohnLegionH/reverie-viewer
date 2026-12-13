@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using Viewer.Core.Media.Helper;
 
@@ -28,6 +29,9 @@ internal sealed class VlcEngine : IDisposable
         "--no-plugins-cache", "--ignore-config", "--no-video-title-show", "--no-osd", "--quiet", "--intf=dummy",
         "--no-stats", "--no-media-library", "--no-snapshot-preview",
     ];
+
+    /// <summary>Roots the gates of this process trust besides the operating system's own: set only by a test build of the helper (see Program.cs), never otherwise.</summary>
+    internal static X509Certificate2Collection? TestRoots { get; set; }
 
     private readonly IntPtr _library, _instance;
     private readonly Api _api;
@@ -92,12 +96,13 @@ internal sealed class VlcEngine : IDisposable
         private readonly Action<byte[]>? _sound;
         private readonly SiteGate? _sites;
         private string? _blockedAddress;
+        private (Uri Address, GateRefusal Why)? _refusal;
         private readonly System.Diagnostics.Stopwatch _clock = new();
 
-        /// <param name="location">A plain http address.</param>
+        /// <param name="location">A plain http address: the one the engine is given, which for an https address is the gate's marked form (<see cref="SiteGate.ForEngine"/>).</param>
         /// <param name="sound">Where the decoded sound goes (16-bit mono), paced to real time; null measures it only.</param>
         internal Session(VlcEngine engine, SharedFrame surface, string location, bool loop, Action<byte[]>? sound,
-            Action<long, long, int> ended, Action<string> failed, Func<string, bool>? allowedSite = null, Action<string>? needSite = null)
+            Action<long, long, int> ended, Action<string> failed, Func<string, bool>? allowedSite = null, Action<string>? needSite = null, Action<Uri, GateRefusal>? refused = null)
         {
             (_engine, _surface, _sound) = (engine, surface, sound);
             var api = engine._api;
@@ -108,7 +113,8 @@ internal sealed class VlcEngine : IDisposable
             // a playlist entry in another scheme finds nothing to open it: the pack holds no playlist reader and no access module but
             // http, which tools/media-pack/video-plugins.tsv lists. libvlc takes no option that
             // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
-            _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null));
+            _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null),
+                refused: (address, why) => { lock (_gate) _refusal ??= (address, why); }, testRoots: TestRoots);
             api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
             api.MediaAddOption(_media, ":no-http-forward-cookies");
             api.MediaAddOption(_media, ":network-caching=500");
@@ -127,7 +133,7 @@ internal sealed class VlcEngine : IDisposable
             api.AudioSetCallbacks(_player, _play, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
             api.AudioSetFormat(_player, "S16N", 44100, 1);
             if (api.PlayerPlay(_player) != 0) { Release(); throw new InvalidOperationException("libvlc would not start"); }
-            _watch = new Thread(() => Watch(ended, failed, needSite)) { IsBackground = true };
+            _watch = new Thread(() => Watch(ended, failed, needSite, refused)) { IsBackground = true };
             _watch.Start();
         }
 
@@ -163,7 +169,7 @@ internal sealed class VlcEngine : IDisposable
             if (ahead > 1) _stop.Wait((int)ahead);
         }
 
-        private void Watch(Action<long, long, int> ended, Action<string> failed, Action<string>? needSite)
+        private void Watch(Action<long, long, int> ended, Action<string> failed, Action<string>? needSite, Action<Uri, GateRefusal>? refused)
         {
             // state 3 is playing; a file that ends on its own is state 6, one that cannot be decoded 7
             while (!_stop.Wait(20))
@@ -171,6 +177,15 @@ internal sealed class VlcEngine : IDisposable
                 // the state is read before the gate's flag: the gate sets the flag before the engine can reach an end or an error because of it
                 int state = _engine._api.PlayerState(_player);
                 // the video leads to a site that is not allowed: playback stops here, the viewer asks, and nothing was requested from that site
+                // the gate refused to go on (a certificate that failed the checks, a move from https down to http): the same, and the person is told plainly
+                (Uri Address, GateRefusal Why)? refusal;
+                lock (_gate) refusal = _refusal;
+                if (refusal is { } turned)
+                {
+                    _engine._api.PlayerStop(_player);
+                    refused?.Invoke(turned.Address, turned.Why);
+                    return;
+                }
                 if (Volatile.Read(ref _blockedAddress) is { } blocked)
                 {
                     _engine._api.PlayerStop(_player);
@@ -212,15 +227,18 @@ internal sealed class VlcEngine : IDisposable
         }
     }
 
-    /// <summary>Plays a plain http address on a surface and sends its sound to <paramref name="sound"/>. Anything but http is refused here too.</summary>
+    /// <summary>
+    /// Plays an http or https address on a surface and sends its sound to <paramref name="sound"/>. Anything else is refused here too. The engine is given
+    /// plain http only: an https address goes to it in the gate's marked form and the gate fetches it with the platform's TLS and certificate checks.
+    /// </summary>
     public Session PlayUrl(SharedFrame surface, string address, bool loop, Action<byte[]> sound, Action<long, long, int> ended, Action<string> failed,
-        Func<string, bool> allowedSite, Action<string> needSite)
+        Func<string, bool> allowedSite, Action<string> needSite, Action<Uri, GateRefusal> refused)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp || uri.Host.Length == 0)
-            throw new InvalidOperationException("only a plain http address can be played");
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Host.Length == 0 || SiteGate.ForEngine(uri) is not { } forEngine)
+            throw new InvalidOperationException("only an http or https address can be played");
         // the address's own site is allowed (the viewer asked the person about it before sending it); any other site is the person's to allow
         string own = uri.Host.ToLowerInvariant();
-        return new Session(this, surface, uri.AbsoluteUri, loop, sound, ended, failed, site => site == own || allowedSite(site), needSite);
+        return new Session(this, surface, forEngine.AbsoluteUri, loop, sound, ended, failed, site => site == own || allowedSite(site), needSite, refused);
     }
 
     public void Dispose()

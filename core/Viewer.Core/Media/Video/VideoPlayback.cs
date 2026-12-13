@@ -53,6 +53,17 @@ public sealed class VideoPlayback(MediaConsent consent)
         if (!known.Sites.Any(u => RadioUrl.Site(u) == RadioUrl.Site(address))) known.Sites.Add(address);
     }
 
+    /// <summary>
+    /// The helper's gate refused to go on with an address: the certificate of an https site failed the platform's checks, or an https answer pointed
+    /// down to plain http on the same site. The person is told once, with the plain message (never asked: no answer could change it), and that video
+    /// stays stopped until its surface asks for another address.
+    /// </summary>
+    public void GateRefused(string key, VideoAddressKind why, string address)
+    {
+        if (_told.Add(key + "\n" + address)) Refused?.Invoke(key, why, address);
+        _ended.Add(key + "\n" + _lastAddress.GetValueOrDefault(key, ""));
+    }
+
     /// <summary>The further sites of a surface the person has allowed: the helper is told them before the video starts again.</summary>
     public IReadOnlyList<string> ExtraSites(string key) =>
         _further.TryGetValue(key, out var known) ? known.Sites.Select(RadioUrl.Site).Where(site => consent.AnswerFor(MediaKind.Video, site) == SiteAnswer.Play).ToList() : [];

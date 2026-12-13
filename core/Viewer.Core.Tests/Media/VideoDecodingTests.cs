@@ -33,6 +33,15 @@ public sealed class VideoPackFactAttribute : FactAttribute
     }
 }
 
+/// <summary>A theory that needs the video pack, as <see cref="VideoPackFactAttribute"/>.</summary>
+public sealed class VideoPackTheoryAttribute : TheoryAttribute
+{
+    public VideoPackTheoryAttribute()
+    {
+        if (VideoPackFactAttribute.Folder is null) Skip = $"needs the video pack: {VideoPackFactAttribute.Variable} is not set (the pack is a separate download, built by tools/build-video-pack.ps1)";
+    }
+}
+
 /// <summary>
 /// The helper loads the video pack and decodes the committed test clip (H.264 video, AAC audio), and hands the pictures to a surface the
 /// viewer's side reads. Each test starts the real helper program and speaks to it through the client, as the viewer does; the clip is

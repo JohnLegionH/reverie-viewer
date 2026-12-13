@@ -12,6 +12,15 @@ using Viewer.MediaHelper;
 // The helper takes commands on its input and ends when that input does, which is also what happens when the viewer dies.
 // --ignore-input-end is for the test of the Windows job: it stays on after its input ends, as a hung helper would.
 if (OperatingSystem.IsLinux()) Linux.EndWithParent();
+#if NV_MEDIA_TEST_TRUST
+// A test build only (the project defines this when built with MediaTestTrust=true): one more root, from the PEM file that --test-trust-root or
+// NV_MEDIA_TEST_TRUST_ROOT names, is trusted by the gate of this process alone, so a test can serve an https site with a certificate of its own.
+// Nothing is installed; a build without it has no such way.
+int rootArgument = Array.IndexOf(args, "--test-trust-root");
+string? rootFile = rootArgument >= 0 && rootArgument + 1 < args.Length ? args[rootArgument + 1] : Environment.GetEnvironmentVariable("NV_MEDIA_TEST_TRUST_ROOT");
+if (!string.IsNullOrEmpty(rootFile) && System.IO.File.Exists(rootFile))
+    VlcEngine.TestRoots = [System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(System.IO.File.ReadAllText(rootFile))];
+#endif
 
 var surfaces = new Dictionary<int, Surface>();
 VlcEngine? engine = null;   // loaded from the video pack when the viewer names one
@@ -85,7 +94,8 @@ while (!quit && Console.ReadLine() is { } line)
                             (frames, samples, rms) => Console.WriteLine($"ended {id} frames={frames} samples={samples} rms={rms}"),
                             reason => Console.WriteLine($"error {id} {reason}"),
                             site => { lock (shown.Allowed) return shown.Allowed.Contains(site); },
-                            address => Console.WriteLine($"needsite {id} {address}"));
+                            address => Console.WriteLine($"needsite {id} {address}"),
+                            (address, why) => Console.WriteLine($"refused {id} {(why == GateRefusal.Certificate ? "certificate" : "downgrade")} {address.AbsoluteUri}"));
                         Console.WriteLine($"playing {id}");
                     }
                     catch (InvalidOperationException e)

@@ -80,14 +80,14 @@ public sealed class VideoPlaybackTests
     }
 
     [Theory]
-    [InlineData("https://media.example.org/clip.mp4", VideoAddressKind.Https)]
-    [InlineData("HTTPS://media.example.org/clip.mp4", VideoAddressKind.Https)]
+    [InlineData("https://[2001:db8::1]/clip.mp4", VideoAddressKind.NotHttp)]
+    [InlineData("https://media.example.org:80/clip.mp4", VideoAddressKind.NotHttp)]
     [InlineData("file:///clip.mp4", VideoAddressKind.NotHttp)]
     [InlineData("rtsp://media.example.org/live", VideoAddressKind.NotHttp)]
     [InlineData("ftp://media.example.org/clip.mp4", VideoAddressKind.NotHttp)]
     [InlineData("clip.mp4", VideoAddressKind.NotHttp)]
     [InlineData("", VideoAddressKind.Empty)]
-    public void An_address_that_is_not_plain_http_is_refused_told_once_and_never_asked_about(string address, VideoAddressKind why)
+    public void An_address_that_cannot_be_played_is_refused_told_once_and_never_asked_about(string address, VideoAddressKind why)
     {
         var rig = new Rig();
         rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);   // even an allowed site does not make it playable
@@ -104,8 +104,8 @@ public sealed class VideoPlaybackTests
     public void A_refusal_is_told_again_when_the_address_changes()
     {
         var rig = new Rig();
-        rig.Decide(Want("parcel", "https://a.example.org/x.mp4"));
-        rig.Decide(Want("parcel", "https://b.example.org/x.mp4"));
+        rig.Decide(Want("parcel", "ftp://a.example.org/x.mp4"));
+        rig.Decide(Want("parcel", "ftp://b.example.org/x.mp4"));
         Assert.Equal(2, rig.Refusals.Count);
     }
 
@@ -237,8 +237,34 @@ public sealed class VideoPlaybackTests
         Assert.Single(rig.Asker.Asked);
     }
 
+    [Theory]
+    [InlineData("https://media.example.org/clip.mp4")]
+    [InlineData("HTTPS://MEDIA.example.org/clip.mp4")]
+    public void An_https_address_is_asked_about_for_its_site_like_an_http_one_and_plays_once_allowed(string address)
+    {
+        var rig = new Rig();
+        Assert.Empty(rig.Decide(Want("parcel", address)));
+        var asked = Assert.Single(rig.Asker.Asked);
+        Assert.Equal((MediaKind.Video, "media.example.org"), (asked.Kind, asked.Site));
+        asked.Answer(true);
+        var allowed = Assert.Single(rig.Decide(Want("parcel", address)));
+        Assert.Equal("https", allowed.Value.Address.Scheme);
+        Assert.Empty(rig.Refusals);
+    }
+
     [Fact]
-    public void A_redirect_to_https_is_refused_with_the_plain_message_and_not_asked_about()
+    public void A_site_allowed_for_http_is_allowed_for_https_too_and_a_refused_site_is_refused_for_both()
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        Assert.Single(rig.Decide(Want("parcel", "https://media.example.org/clip.mp4")));
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.DontPlay);
+        Assert.Empty(rig.Decide(Want("parcel", "https://media.example.org/clip.mp4")));
+        Assert.Empty(rig.Asker.Asked);
+    }
+
+    [Fact]
+    public void A_redirect_to_https_on_another_site_is_asked_about_like_any_site()
     {
         var rig = new Rig();
         rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
@@ -246,8 +272,27 @@ public sealed class VideoPlaybackTests
         rig.Decide(want);
         rig.Playback.NeedSite("parcel", new Uri("https://cdn.example.org/real.mp4"));
         Assert.Empty(rig.Decide(want));
+        Assert.Equal("cdn.example.org", Assert.Single(rig.Asker.Asked).Site);
+        Assert.Empty(rig.Refusals);
+    }
+
+    [Theory]
+    [InlineData(VideoAddressKind.Certificate, "https://media.example.org/clip.mp4")]
+    [InlineData(VideoAddressKind.Downgrade, "http://media.example.org/clip.mp4")]
+    public void A_refusal_by_the_gate_is_told_once_and_ends_that_video_without_a_question(VideoAddressKind why, string seen)
+    {
+        var rig = new Rig();
+        rig.Store.Set(MediaKind.Video, "media.example.org", SiteAnswer.Play);
+        var want = Want("parcel", "https://media.example.org/clip.mp4");
+        Assert.Single(rig.Decide(want));
+        rig.Playback.GateRefused("parcel", why, seen);
+        rig.Playback.GateRefused("parcel", why, seen);   // the helper says it once; a second line does not make a second box
+        Assert.Empty(rig.Decide(want));
+        Assert.Empty(rig.Decide(want));
         Assert.Empty(rig.Asker.Asked);
-        Assert.Equal(VideoAddressKind.Https, Assert.Single(rig.Refusals).Why);
+        Assert.Equal([("parcel", why, seen)], rig.Refusals);
+        // another address on the same surface plays again
+        Assert.Single(rig.Decide(Want("parcel", "https://media.example.org/other.mp4")));
     }
 
     [Fact]

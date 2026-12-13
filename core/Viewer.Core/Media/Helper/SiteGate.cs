@@ -3,16 +3,26 @@
 
 using System.Globalization;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Viewer.Core.Media.Helper;
+
+/// <summary>Why the gate refused to go on with an https address (not asked about: the person's answer for the site cannot change it).</summary>
+public enum GateRefusal { Certificate, Downgrade }
 
 /// <summary>
 /// A plain http proxy on the loopback address that a video engine fetches through, so that the engine can only reach sites the person has allowed.
 /// A request for a site that is not allowed is not forwarded (no connection is made to it) and is reported through <c>blocked</c>; a redirect
 /// that names such a site is not passed on to the engine but reported the same way. Same-site requests and redirects pass.
-/// Only GET and HEAD of absolute http addresses pass; a tunnel (CONNECT, so https) never does. A site is a host name: the port is not part of it,
+/// Only GET and HEAD of absolute http addresses pass; a tunnel (CONNECT) never does.
+/// An https address is fetched by the gate itself (see <see cref="ForEngine"/>): the engine speaks plain http to the gate and the gate speaks TLS to the
+/// site, with the platform's own certificate checks (the operating system's trust, expiry and the host name) and no way around them: a certificate that
+/// fails them ends the request before any byte of it is sent, and is told through <c>refused</c>. An https answer that redirects to plain http on the same
+/// site is refused the same way (a downgrade); a redirect to another site is asked about like any other. A site is a host name: the port is not part of it,
 /// and a name that resolves to a local address is reached once the person has allowed the name. Every upstream request asks for the
 /// connection to be closed after the answer, so the engine's request is the only one on a connection.
 /// </summary>
@@ -24,24 +34,54 @@ public sealed class SiteGate : IDisposable
     private static readonly TimeSpan DefaultUpstreamTimeout = TimeSpan.FromSeconds(30);
     private static bool NotPassedOn(string header) => header is "host" or "proxy-connection" or "proxy-authorization" or "connection" or "keep-alive" or "te" or "upgrade";
 
+    /// <summary>The host-name suffix that marks an address the engine was given as plain http but that the gate fetches over https (.invalid is reserved and never resolves).</summary>
+    internal const string HttpsMark = ".https.invalid";
+
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<string, bool> _allowed;
     private readonly Action<Uri> _blocked;
     private readonly TimeSpan _timeout;
     private readonly int _maxConnections;
+    private readonly Action<Uri, GateRefusal>? _refused;
+    private readonly X509Certificate2Collection? _testRoots;
     private int _connections;
 
     /// <param name="allowed">Whether a site (a host name in lower case) may be fetched; called from several threads.</param>
     /// <param name="upstreamTimeout">How long a client may take to send its request, and a site to connect and to answer with its head (default 30 s); the body that follows has no limit, a stream may last for hours.</param>
     /// <param name="maxConnections">How many connections are served at once; one past that is closed at once.</param>
     /// <param name="blocked">Told the address of every request or redirect that was stopped because of its site; called from several threads.</param>
-    public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections)
+    /// <param name="refused">Told the address of every https request whose certificate failed the checks, and of every redirect from https down to plain http on the same site; called from several threads.</param>
+    /// <param name="testRoots">Extra roots to trust, for a test that serves a certificate of its own; null (always, outside tests) leaves the operating system's own trust alone. The roots count for this gate only; nothing is installed.</param>
+    public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
+        Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null)
     {
-        (_allowed, _blocked) = (allowed, blocked);
+        (_allowed, _blocked, _refused, _testRoots) = (allowed, blocked, refused, testRoots);
         (_timeout, _maxConnections) = (upstreamTimeout ?? DefaultUpstreamTimeout, maxConnections);
         _listener.Start();
         _ = Task.Run(Accept);
+    }
+
+    /// <summary>
+    /// The address to give the engine for one it is to play: an http address as it is; an https address as plain http with <see cref="HttpsMark"/> after the
+    /// host name (port kept), which the gate takes off again and fetches over https. Null for what cannot be carried that way: an IPv6 host (no name to
+    /// put the mark on), https with its port written as 80 (it would read as http's default), and any other scheme.
+    /// </summary>
+    public static Uri? ForEngine(Uri address)
+    {
+        if (address.Scheme == Uri.UriSchemeHttp) return address;
+        if (address.Scheme != Uri.UriSchemeHttps || address.HostNameType == UriHostNameType.IPv6 || address.Port == 80 || address.Host.Length == 0) return null;
+        var marked = new UriBuilder(address) { Scheme = Uri.UriSchemeHttp, Host = address.Host + HttpsMark, Port = address.IsDefaultPort ? -1 : address.Port };
+        return marked.Uri;
+    }
+
+    /// <summary>The address the engine's request names, as the site sees it: the mark taken off a host and https for the port that was not written.</summary>
+    private static Uri Real(Uri asked)
+    {
+        if (!asked.Host.EndsWith(HttpsMark, StringComparison.OrdinalIgnoreCase)) return asked;
+        string host = asked.Host[..^HttpsMark.Length];
+        if (host.Length == 0) return asked;
+        return new UriBuilder(asked) { Scheme = Uri.UriSchemeHttps, Host = host, Port = asked.IsDefaultPort ? -1 : asked.Port }.Uri;
     }
 
     /// <summary>The address to give the engine as its http proxy.</summary>
@@ -90,7 +130,10 @@ public sealed class SiteGate : IDisposable
                 return;
             }
             if (request.Length != 3 || request[0] is not ("GET" or "HEAD")) { await Reply(down, 405); return; }
-            if (!Uri.TryCreate(request[1], UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttp || target.Host.Length == 0) { await Reply(down, 403); return; }
+            if (!Uri.TryCreate(request[1], UriKind.Absolute, out var asked) || asked.Scheme != Uri.UriSchemeHttp || asked.Host.Length == 0) { await Reply(down, 403); return; }
+            // an address marked as https is fetched over TLS; everywhere below, target is the address as the site sees it
+            var target = Real(asked);
+            bool secure = target.Scheme == Uri.UriSchemeHttps;
             if (!_allowed(target.Host.ToLowerInvariant()))
             {
                 _blocked(target);
@@ -108,11 +151,22 @@ public sealed class SiteGate : IDisposable
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             limit.CancelAfter(_timeout);
             (byte[] Head, byte[] Extra)? answer;
-            NetworkStream origin;
+            Stream origin;
             try
             {
                 await upstream.ConnectAsync(target.Host, target.Port, limit.Token);
                 origin = upstream.GetStream();
+                if (secure)
+                {
+                    try { origin = await Handshake(origin, target, limit.Token); }
+                    catch (Exception e) when (e is AuthenticationException or IOException)
+                    {
+                        // the certificate (or the protocol) failed the platform's checks: nothing was sent, and there is no way on from here
+                        _refused?.Invoke(target, GateRefusal.Certificate);
+                        await Reply(down, 403);
+                        return;
+                    }
+                }
                 await origin.WriteAsync(Encoding.Latin1.GetBytes(up.ToString()), limit.Token);
                 answer = await ReadHead(origin, null, limit.Token);
                 // an interim answer (100 Continue, 102 Processing, 103 Early Hints; RFC 9110 section 15.2) is not the answer: it is passed over, not
@@ -130,13 +184,25 @@ public sealed class SiteGate : IDisposable
             }
             limit.CancelAfter(Timeout.InfiniteTimeSpan);   // the head is in: the body may take as long as it takes
             if (answer is null) { await Reply(down, 502); return; }
-            if (Redirects(answer.Value.Head, target).FirstOrDefault(to => to.Scheme != Uri.UriSchemeHttp || !_allowed(to.Host.ToLowerInvariant())) is { } stopped)
+            var final = answer.Value.Head;
+            var leads = Redirects(final, target);
+            // a move down from https to plain http on the same site is refused outright (nothing was asked of the person: the site is allowed, the way to it is not)
+            if (secure && leads.FirstOrDefault(to => to.Scheme == Uri.UriSchemeHttp && string.Equals(to.Host, target.Host, StringComparison.OrdinalIgnoreCase)) is { } downgrade)
+            {
+                _refused?.Invoke(downgrade, GateRefusal.Downgrade);
+                await Reply(down, 403);
+                return;
+            }
+            // anything else that is not http or https, or on a site that is not allowed, stops here and the person is asked about the site
+            if (leads.FirstOrDefault(to => !(to.Scheme == Uri.UriSchemeHttp || to.Scheme == Uri.UriSchemeHttps && ForEngine(to) is not null) || !_allowed(to.Host.ToLowerInvariant())) is { } stopped)
             {
                 _blocked(stopped);
                 await Reply(down, 403);
                 return;
             }
-            await down.WriteAsync(answer.Value.Head, _stop.Token);
+            // a redirect to an allowed https address sends the engine back through this gate
+            if (leads.Any(to => to.Scheme == Uri.UriSchemeHttps)) final = WithLocations(final, target);
+            await down.WriteAsync(final, _stop.Token);
             await down.WriteAsync(answer.Value.Extra, _stop.Token);
             await origin.CopyToAsync(down, _stop.Token);
         }
@@ -144,7 +210,7 @@ public sealed class SiteGate : IDisposable
     }
 
     /// <summary>Reads up to the end of a head; returns the head, and whatever came after it in the same reads.</summary>
-    private async Task<(byte[] Head, byte[] Extra)?> ReadHead(NetworkStream stream, byte[]? carried, CancellationToken token)
+    private async Task<(byte[] Head, byte[] Extra)?> ReadHead(Stream stream, byte[]? carried, CancellationToken token)
     {
         var buffer = new byte[MaxHead];
         int have = 0;
@@ -201,6 +267,45 @@ public sealed class SiteGate : IDisposable
         }
         if (!readable && found.Count == 0) found.Add(new Uri("about:blank"));
         return found;
+    }
+
+    /// <summary>
+    /// The TLS handshake with a site, by the platform's own checks: the host name is the one asked for, the chain must lead to a root the operating system
+    /// trusts (or, for a test, to one of the roots the gate was given), and the certificate must be in date. No callback can wave a failure through.
+    /// </summary>
+    private async Task<SslStream> Handshake(Stream raw, Uri target, CancellationToken token)
+    {
+        var tls = new SslStream(raw, false);
+        try
+        {
+            var options = new SslClientAuthenticationOptions { TargetHost = target.IdnHost };
+            if (_testRoots is not null)
+            {
+                options.CertificateChainPolicy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust, RevocationMode = X509RevocationMode.NoCheck };
+                options.CertificateChainPolicy.CustomTrustStore.AddRange(_testRoots);
+            }
+            await tls.AuthenticateAsClientAsync(options, token);
+            return tls;
+        }
+        catch
+        {
+            tls.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>The head with each Location that names an https address changed to the address the engine is given for it (see <see cref="ForEngine"/>); relative ones are read against <paramref name="from"/>.</summary>
+    private static byte[] WithLocations(byte[] head, Uri from)
+    {
+        var lines = Encoding.Latin1.GetString(head).Split("\r\n");
+        for (int i = 1; i < lines.Length; i++)
+        {
+            int colon = lines[i].IndexOf(':');
+            if (colon <= 0 || !lines[i][..colon].Trim().Equals("location", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Uri.TryCreate(from, lines[i][(colon + 1)..].Trim(), out var to) && to.Scheme == Uri.UriSchemeHttps && ForEngine(to) is { } engine)
+                lines[i] = lines[i][..(colon + 1)] + " " + engine.AbsoluteUri;
+        }
+        return Encoding.Latin1.GetBytes(string.Join("\r\n", lines));
     }
 
     private async Task Reply(NetworkStream stream, int code)
