@@ -118,7 +118,7 @@ public sealed class HelperUrlTests
         Assert.False(client.AllowSite("parcel", "cdn.example.org"));
         client.Open("parcel", 16, 16);
         Assert.False(client.AllowSite("other", "cdn.example.org"));
-        foreach (var bad in new[] { "", "a b", "cdn.example.org\nquit", "http://cdn.example.org", "cdn.example.org/x", "a\rb" })
+        foreach (var bad in new[] { "", "a b", "cdn.example.org\nquit", "http://cdn.example.org", "cdn.example.org/x", "a\rb", "cdn.example.org:80" })
             Assert.False(client.AllowSite("parcel", bad), bad);
         Assert.DoesNotContain(link.Sent, line => line.StartsWith("allow", StringComparison.Ordinal));
         Assert.True(client.AllowSite("parcel", "CDN.example.org"));
@@ -436,8 +436,7 @@ public sealed class HelperUrlTests
     public void A_playlist_that_names_a_local_file_and_other_schemes_opens_and_requests_nothing_and_playback_ends_with_a_plain_message()
     {
         // a real clip in a folder of its own: if the engine opened it by any entry below, it would decode and the helper would report its pictures
-        string folder = Path.Combine(Path.GetTempPath(), "scheme-gate-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(folder);
+        string folder = TestTemp.NewFolder("scheme-gate");
         string canary = Path.Combine(folder, "canary.mp4");
         File.Copy(ClipFile, canary);
         using var listeners = new Listeners();

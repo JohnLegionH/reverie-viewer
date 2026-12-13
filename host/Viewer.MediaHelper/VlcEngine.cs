@@ -84,7 +84,8 @@ internal sealed class VlcEngine : IDisposable
         private readonly UnlockCallback _unlock;
         private readonly DisplayCallback _display;
         private readonly PlayCallback _play;
-        private long _frames, _samples;
+        private long _frames, _samples, _clockBase;
+        private bool _closing;
         private double _sumOfSquares;
         private readonly object _gate = new();
 
@@ -153,13 +154,15 @@ internal sealed class VlcEngine : IDisposable
             foreach (short v in block) sum += (double)v * v;
             long before;
             lock (_gate) { before = _samples; _sumOfSquares += sum; _samples += count; }
-            if (_sound is null) return;
+            if (_sound is null || Volatile.Read(ref _closing)) return;
             var bytes = new byte[count * 2];
             Buffer.BlockCopy(block, 0, bytes, 0, bytes.Length);
             _sound(bytes);
             // the engine hands over sound as fast as it decodes it, the viewer plays it as it comes: keep to real time (the picture follows the sound)
             if (!_clock.IsRunning) _clock.Start();
-            double ahead = before * 1000.0 / HelperWire.SoundRate - _clock.Elapsed.TotalMilliseconds - 60;
+            double ahead = (before - _clockBase) * 1000.0 / HelperWire.SoundRate - _clock.Elapsed.TotalMilliseconds - 60;
+            // far behind (the engine stalled and caught up): measure from now on from here, so the burst after a stall is not sent unpaced
+            if (ahead < -250) { _clock.Restart(); _clockBase = before; ahead = 0; }
             if (ahead > 1) _stop.Wait((int)ahead);
         }
 
@@ -168,6 +171,8 @@ internal sealed class VlcEngine : IDisposable
             // state 3 is playing; a file that ends on its own is state 6, one that cannot be decoded 7
             while (!_stop.Wait(20))
             {
+                // the state is read before the gate's flag: the gate sets the flag before the engine can reach an end or an error because of it
+                int state = _engine._api.PlayerState(_player);
                 // the video leads to a site that is not allowed: playback stops here, the viewer asks, and nothing was requested from that site
                 if (Volatile.Read(ref _blockedAddress) is { } blocked)
                 {
@@ -175,7 +180,6 @@ internal sealed class VlcEngine : IDisposable
                     needSite?.Invoke(blocked);
                     return;
                 }
-                int state = _engine._api.PlayerState(_player);
                 if (state is not (StateEnded or StateError)) continue;
                 if (state == StateError) { failed("libvlc could not play that file"); return; }
                 // an address that led to no picture and no sound (a playlist or manifest, a list of other addresses) ends with a plain message
@@ -201,6 +205,7 @@ internal sealed class VlcEngine : IDisposable
 
         public void Dispose()
         {
+            Volatile.Write(ref _closing, true);   // sound decoded while the engine is stopping is not sent (it would go out unpaced)
             _stop.Set();
             if (Thread.CurrentThread != _watch) _watch.Join();
             _engine._api.PlayerStop(_player);

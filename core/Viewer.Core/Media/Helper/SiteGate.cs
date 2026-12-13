@@ -60,6 +60,13 @@ public sealed class SiteGate : IDisposable
             if (head is null) return;
             var lines = Encoding.Latin1.GetString(head.Value.Head).Split("\r\n");
             var request = lines[0].Split(' ');
+            if (request.Length == 3 && request[0] == "CONNECT" && Uri.TryCreate("https://" + request[1], UriKind.Absolute, out var tunnel) && tunnel.Host.Length > 0)
+            {
+                // a tunnel (https): the person is told it is not played, never asked
+                _blocked(tunnel);
+                await Reply(down, 403);
+                return;
+            }
             if (request.Length != 3 || request[0] is not ("GET" or "HEAD")) { await Reply(down, 405); return; }
             if (!Uri.TryCreate(request[1], UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttp || target.Host.Length == 0) { await Reply(down, 403); return; }
             if (!_allowed(target.Host.ToLowerInvariant()))
@@ -122,6 +129,8 @@ public sealed class SiteGate : IDisposable
         bool readable = status.Length >= 2 && int.TryParse(status[1], out _);
         bool redirect = readable && int.Parse(status[1]) is >= 300 and <= 399;
         var found = new List<Uri>();
+        // an interim answer (1xx but not an upgrade) is followed by another head this gate does not read: fail closed
+        if (readable && int.Parse(status[1]) is >= 100 and <= 199 and not 101) return [new Uri("about:blank")];
         if (readable && !redirect) return found;
         foreach (var line in lines.Skip(1))
         {

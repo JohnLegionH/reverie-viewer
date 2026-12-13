@@ -31,6 +31,8 @@ public partial class Main
         public readonly Dictionary<string, (SharedFrame Frame, byte[] Pixels, Image Picture, ImageTexture Texture, bool Drawn)> Shown = new(StringComparer.Ordinal);
         public (ViewerSession? Session, Viewer.Core.Media.ParcelMediaInfo Parcel, int Faces, PrimLayer? Layer) Planned;
         public ulong PlannedAt;
+        /// <summary>The (surface, site, address played) a stopped surface was already replayed with after the person allowed the site.</summary>
+        public readonly HashSet<(string Key, string Site, string Address)> SentSites = [];
         public PrimLayer? Layer;
         public Guid Texture;
         /// <summary>Set when a video pack is there: what may play, and what plays on each surface now. Null: the test pattern.</summary>
@@ -119,7 +121,7 @@ public partial class Main
         media.Video.Refused += (key, why, address) =>
         {
             Log.Info("media.video.refused", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("why", why.ToString()));
-            if (_mediaRefusals.Count < 1)   // one box at a time: an object that keeps changing its address cannot queue a stream of them
+            if (_mediaRefusals.Count < 3)   // one box at a time, a few waiting: an object that keeps changing its address cannot queue a stream of them
                 _mediaRefusals.Enqueue((why, address));
         };
         media.Helper.Sound += (key, data) => _mediaMixer.Push(key, data.Span);
@@ -130,7 +132,9 @@ public partial class Main
             Log.Info("media.video.needsite", Viewer.Core.Diagnostics.CoreLog.F("surface", key), Viewer.Core.Diagnostics.CoreLog.F("site", address.Host));
             media.Video?.NeedSite(key, address);
             // a site the person allowed before: the video is sent again at once, now with that site allowed (a site not answered yet closes the surface instead)
-            if (media.Video?.ExtraSites(key).Contains(address.Host.ToLowerInvariant()) == true)
+            // (once only: a site the helper was told and stopped at again is not sent again, or the video would restart for ever)
+            string host = address.Host.ToLowerInvariant();
+            if (media.Video?.ExtraSites(key).Contains(host) == true && media.Playing.TryGetValue(key, out var played) && media.SentSites.Add((key, host, played.Address.AbsoluteUri)))
                 media.Playing.Remove(key);
             media.PlannedAt = 0;
         };
@@ -208,6 +212,7 @@ public partial class Main
     {
         foreach (var site in media.Video?.ExtraSites(key) ?? [])
             media.Helper.AllowSite(key, site);
+        
         return media.Helper.PlayUrl(key, want.Address, want.Loop);
     }
 

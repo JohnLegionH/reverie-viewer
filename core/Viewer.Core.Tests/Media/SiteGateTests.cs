@@ -134,6 +134,38 @@ public sealed class SiteGateTests
     }
 
     [Fact]
+    public async Task An_interim_answer_followed_by_a_second_head_is_not_passed_on_unread()
+    {
+        // 100 Continue and then a redirect to a site that is not allowed: the gate reads only the first head, so it refuses any interim answer
+        using var site = new Site(_ => "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: ftp://127.0.0.1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var client = Through(gate);
+        using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Single(blocked);
+    }
+
+    [Fact]
+    public async Task A_tunnel_request_is_reported_as_an_https_address_and_never_connects()
+    {
+        using var site = new Site(_ => Ok("x"));
+        var blocked = new ConcurrentQueue<Uri>();
+        using var gate = new SiteGate(_ => true, blocked.Enqueue);
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(gate.Proxy.Host, gate.Proxy.Port);
+        var stream = tcp.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT cdn.example.org:443 HTTP/1.1\r\nHost: cdn.example.org:443\r\n\r\n"));
+        var buffer = new byte[64];
+        int n = await stream.ReadAsync(buffer);
+        Assert.StartsWith("HTTP/1.1 403", Encoding.ASCII.GetString(buffer, 0, n));
+        var told = Assert.Single(blocked);
+        Assert.Equal("https", told.Scheme);
+        Assert.Equal("cdn.example.org", told.Host);
+        Assert.Equal(0, site.Requests);
+    }
+
+    [Fact]
     public async Task A_tunnel_request_is_refused_and_never_connects()
     {
         using var site = new Site(_ => Ok("x"));
