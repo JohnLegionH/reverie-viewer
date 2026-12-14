@@ -41,11 +41,28 @@ public partial class Main
             _mediaNotes.Enqueue(("media.note.off", 0));   // nothing would play: say so, not nothing
             return;
         }
-        var result = media.Starts.Click(key, media.PlannedFaces.Contains(key), media.PlannedFaces.Count);
+        // a face whose site was refused (or whose address the gate stopped) plays nothing: a click on it asks about the site again, it does not stop it
+        if (media.PlannedFaces.Contains(key) && StalledFaceAddress(media, key) is { } stalled)
+        {
+            media.Video!.Retry(key, stalled);
+            Log.Info("media.face.click", CoreLog.F("surface", key), CoreLog.F("result", "Retry"));
+            media.PlannedAt = 0;
+            return;
+        }
+        // faces that auto-play started do not count against the cap: the plan puts the faces the person clicked first, so a click takes an auto-played face's place
+        var result = media.Starts.Click(key, media.PlannedFaces);
         Log.Info("media.face.click", CoreLog.F("surface", key), CoreLog.F("result", result.ToString()));
         if (result == FaceClick.Full)
             _mediaNotes.Enqueue(("media.note.full", MediaSurfacePlan.MaxFaces));
         media.PlannedAt = 0;   // planned again at once
+    }
+
+    /// <summary>The address of a face that plays nothing because its site was refused or the gate stopped its address; null for any other face.</summary>
+    private string? StalledFaceAddress(MediaSurfaces media, string key)
+    {
+        if (media.Video is null || _interactFor is not { } session || VideoWants.FaceAddress(session.ObjectsWithMedia(), key) is not { } address)
+            return null;
+        return media.Video.Stalled(key, address) ? address : null;
     }
 
     /// <summary>The pointer moved over the world: the note beside it says what a click on a face with media does.</summary>
@@ -63,7 +80,8 @@ public partial class Main
             _mediaHint = new MediaHint();
             _shell.MainView.AddChild(_mediaHint);
         }
-        string text = _shell.Shell.Strings.Get(media.PlannedFaces.Contains(key) ? "media.hint.stop" : "media.hint.play");
+        bool playing = FaceStarts.HintFor(media.PlannedFaces.Contains(key), StalledFaceAddress(media, key) is not null) == FaceHint.Stop;
+        string text = _shell.Shell.Strings.Get(playing ? "media.hint.stop" : "media.hint.play");
         _mediaHint.ShowAt(text, at, GetViewport().GetVisibleRect().Size);
     }
 

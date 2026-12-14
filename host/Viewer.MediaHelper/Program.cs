@@ -95,7 +95,7 @@ while (!quit && Console.ReadLine() is { } line)
                             reason => Console.WriteLine($"error {id} {reason}"),
                             site => { lock (shown.Allowed) return shown.Allowed.Contains(site); },
                             address => Console.WriteLine($"needsite {id} {address}"),
-                            (address, why) => Console.WriteLine($"refused {id} {why switch { GateRefusal.Certificate => "certificate", GateRefusal.NotVideo => "notvideo", _ => "downgrade" }} {address.AbsoluteUri}"),
+                            (address, why) => Console.WriteLine($"refused {id} {why switch { GateRefusal.Certificate => "certificate", GateRefusal.NotVideo => "notvideo", GateRefusal.ErrorAnswer => "erroranswer", _ => "downgrade" }} {address.AbsoluteUri}"),
                             command.Judge);
                         Console.WriteLine($"playing {id}");
                     }

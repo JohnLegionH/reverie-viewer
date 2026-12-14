@@ -11,8 +11,8 @@ using System.Text;
 
 namespace Viewer.Core.Media.Helper;
 
-/// <summary>Why the gate refused to go on with an https address (not asked about: the person's answer for the site cannot change it).</summary>
-public enum GateRefusal { Certificate, Downgrade, NotVideo }
+/// <summary>Why the gate refused to go on with an address (not asked about: the person's answer for the site cannot change it). <see cref="ErrorAnswer"/>: the site answered a judged address with an error status (4xx or 5xx) or a redirect that names nowhere to go.</summary>
+public enum GateRefusal { Certificate, Downgrade, NotVideo, ErrorAnswer }
 
 /// <summary>
 /// A plain http proxy on the loopback address that a video engine fetches through, so that the engine can only reach sites the person has allowed.
@@ -225,7 +225,7 @@ public sealed class SiteGate : IDisposable
             // included, is refused here before a byte of the body reaches the engine
             if (_judgeType && !JudgedPlayable(final, leads.Count))
             {
-                _refused?.Invoke(target, GateRefusal.NotVideo);
+                _refused?.Invoke(target, IsErrorAnswer(final, leads.Count) ? GateRefusal.ErrorAnswer : GateRefusal.NotVideo);
                 await Reply(down, 403);
                 return;
             }
@@ -270,6 +270,14 @@ public sealed class SiteGate : IDisposable
     {
         >= 300 and <= 399 => redirectCount > 0,
         (>= 200 and <= 299) or 101 => IsVideoType(ContentType(head)),
+        _ => false,
+    };
+
+    /// <summary>For an address judged by its answer: whether the site answered with an error (a 4xx or 5xx status, or a 3xx that names nowhere to go) and not with a page or a file of another type. Told apart so the person reads "the site answered with an error" and not "not a video".</summary>
+    private static bool IsErrorAnswer(byte[] head, int redirectCount) => StatusCode(head) switch
+    {
+        >= 400 and <= 599 => true,
+        >= 300 and <= 399 => redirectCount == 0,
         _ => false,
     };
 

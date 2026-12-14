@@ -66,17 +66,36 @@ public sealed class VideoPlayback(MediaConsent consent)
     public void GateRefused(string key, VideoAddressKind why, string address)
     {
         string asked = key + "\n" + _lastAddress.GetValueOrDefault(key, "");
-        if (_gateTold.Add(asked) && (why != VideoAddressKind.NotVideo || NotVideoNew(asked, address))) Refused?.Invoke(key, why, address);
+        if (_gateTold.Add(asked) && (why is not (VideoAddressKind.NotVideo or VideoAddressKind.ErrorAnswer) || SiteMessageNew(asked, address, why))) Refused?.Invoke(key, why, address);
         _ended.Add(asked);
     }
 
-    // the not-a-video message is told once for a site, however many faces on it were refused: the site, by the surface and address that told it
+    /// <summary>Whether a wanted face is waiting for nothing and playing nothing because its site was refused or its address was stopped by the gate.</summary>
+    public bool Stalled(string key, string address) =>
+        _ended.Contains(key + "\n" + address)
+        || Uri.TryCreate(address, UriKind.Absolute, out var uri) && consent.AnswerFor(MediaKind.Video, RadioUrl.Site(uri)) == SiteAnswer.DontPlay;
+
+    /// <summary>A click on a stalled face: its site is asked about again and the stop the gate made is lifted.</summary>
+    public void Retry(string key, string address)
+    {
+        string told = key + "\n" + address;
+        _ended.Remove(told);
+        _gateTold.Remove(told);
+        _told.Remove(told);
+        if (_notVideoBy.Remove(told, out var site))
+            _notVideoSites.Remove(site);
+        if (Uri.TryCreate(address, UriKind.Absolute, out var uri))
+            consent.AskAgain(MediaKind.Video, [RadioUrl.Site(uri)]);
+    }
+
+    // the not-a-video message (and the error-answer message) is told once for a site, however many faces on it were refused: the site, by the surface and address that told it
     private readonly HashSet<string> _notVideoSites = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _notVideoBy = new(StringComparer.Ordinal);
 
-    private bool NotVideoNew(string asked, string address)
+    // the same holds for the error-answer message, kept apart so that one of the two never hides the other
+    private bool SiteMessageNew(string asked, string address, VideoAddressKind why)
     {
-        string site = Uri.TryCreate(address, UriKind.Absolute, out var uri) ? RadioUrl.Site(uri) : address;
+        string site = (why == VideoAddressKind.ErrorAnswer ? "error:" : "") + (Uri.TryCreate(address, UriKind.Absolute, out var uri) ? RadioUrl.Site(uri) : address);
         _notVideoBy[asked] = site;
         return _notVideoSites.Add(site);
     }

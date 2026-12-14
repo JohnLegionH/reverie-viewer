@@ -419,14 +419,14 @@ public sealed class FaceVideoTypeTests
     [InlineData("429 Too Many Requests")]
     [InlineData("500 Internal Server Error")]
     [InlineData("503 Service Unavailable")]
-    public async Task A_judged_error_answer_is_refused_with_the_plain_message_and_not_one_byte_of_it_is_passed_on(string status)
+    public async Task A_judged_error_answer_is_refused_as_an_error_answer_not_as_not_a_video_and_not_one_byte_of_it_is_passed_on(string status)
     {
         using var site = new Site(_ => Answer("video/mp4", status: status));   // even one that says video
         using var gated = new Gated(s => s == "127.0.0.1", judge: true);
         using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
         Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
-        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.ErrorAnswer)], gated.Refused);
         Assert.Equal(1, site.Requests);
     }
 
@@ -443,7 +443,7 @@ public sealed class FaceVideoTypeTests
         using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
         Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
-        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.ErrorAnswer)], gated.Refused);
     }
 
     [Theory]

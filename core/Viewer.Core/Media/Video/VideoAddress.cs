@@ -10,7 +10,7 @@ namespace Viewer.Core.Media.Video;
 /// <see cref="VideoAddress.Check"/>: the gate that fetches an https address says them after the fact (the site's certificate failed the platform's checks;
 /// an https answer pointed down to plain http on the same site).
 /// </summary>
-public enum VideoAddressKind { Ok, Empty, NotHttp, Certificate, Downgrade, NotVideo }
+public enum VideoAddressKind { Ok, Empty, NotHttp, Certificate, Downgrade, NotVideo, ErrorAnswer }
 
 /// <summary>What a face's address says about itself before anything is requested: it names a video file, it names something that is not a video, or it says nothing (the site's answer decides).</summary>
 public enum VideoGuess { Video, Unknown, NotVideo }

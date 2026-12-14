@@ -170,10 +170,20 @@ public partial class Main
         else
         {
             // a face waits for the person's click; with auto-play on, a face whose own flag is set starts by itself
-            media.Starts.AutoPlay = UserSettings(null).Get(AudioLevels.MediaAutoPlay);
+            bool autoPlay = UserSettings(null).Get(AudioLevels.MediaAutoPlay);
+            var playingBefore = media.PlannedFaces;
+            bool autoPlayChanged = autoPlay != media.Starts.AutoPlay;
+            media.Starts.AutoPlay = autoPlay;
             media.Starts.Forget(objects.SelectMany(o => o.Faces.Select(f => MediaSurfacePlan.FaceKey(o.ObjectId, f.Face))).ToHashSet(StringComparer.Ordinal));
             wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, objects, id => session.World.ObjectByFullId(id) is not null, media.Starts);
             media.PlannedFaces = wanted.Where(k => k != MediaSurfacePlan.ParcelKey).ToHashSet(StringComparer.Ordinal);
+            if (autoPlayChanged)
+            {
+                // unticking stops the faces auto-play started and leaves the ones the person clicked: the moment and the counts are logged
+                var (autoPlayed, clicked) = FaceStarts.AutoPlayChange(playingBefore, media.PlannedFaces, media.Starts);
+                Log.Info("media.autoplay.changed", Viewer.Core.Diagnostics.CoreLog.F("on", autoPlay), Viewer.Core.Diagnostics.CoreLog.F("auto_played_before", autoPlayed),
+                    Viewer.Core.Diagnostics.CoreLog.F("clicked_on_after", clicked), Viewer.Core.Diagnostics.CoreLog.F("playing_after", media.PlannedFaces.Count));
+            }
         }
         int side = TestSurfaceSide;
         if (media.Video is { } video)

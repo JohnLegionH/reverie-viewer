@@ -36,6 +36,16 @@ public static class VideoWants
         return wants;
     }
 
+    /// <summary>The address a face with this key asks for (its current address, else its home address), or null when no object carries such a face.</summary>
+    public static string? FaceAddress(IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects, string key)
+    {
+        foreach (var (id, faces) in objects)
+            foreach (var entry in faces)
+                if (MediaSurfacePlan.FaceKey(id, entry.Face) == key)
+                    return entry.CurrentUrl.Length > 0 ? entry.CurrentUrl : entry.HomeUrl;
+        return null;
+    }
+
     /// <summary>
     /// The key of the face with this object id and face number when it carries media this viewer can play (an address that does not name a page,
     /// a picture or a document); null for any other face. A click on such a face starts or stops its media.

@@ -178,6 +178,7 @@ public partial class Main
             VideoAddressKind.Certificate => "media.refused.certificate",
             VideoAddressKind.Downgrade => "media.refused.downgrade",
             VideoAddressKind.NotVideo => "media.refused.notvideo",
+            VideoAddressKind.ErrorAnswer => "media.refused.erroranswer",
             _ => "media.refused.other",
         }, SiteOf(address));
         PopupQuestion(dialog, MusicAskWidth);

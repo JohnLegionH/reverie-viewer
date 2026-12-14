@@ -207,13 +207,24 @@ public sealed class SiteGateTests
         // a listener that accepts and says nothing
         using var silent = new TcpListener(IPAddress.Loopback, 0);
         silent.Start();
-        _ = Task.Run(async () => { try { while (true) (await silent.AcceptTcpClientAsync()).GetStream(); } catch (Exception e) when (e is ObjectDisposedException or SocketException) { } });
-        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, upstreamTimeout: TimeSpan.FromMilliseconds(300));
+        // the accepted connections are kept: a connection nobody refers to is closed by the garbage collector, and the gate would then see the site
+        // hang up (and answer nothing) instead of the site staying silent
+        var held = new ConcurrentQueue<TcpClient>();
+        _ = Task.Run(async () => { try { while (true) held.Enqueue(await silent.AcceptTcpClientAsync()); } catch (Exception e) when (e is ObjectDisposedException or SocketException) { } });
+        var timeout = TimeSpan.FromSeconds(1);
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, upstreamTimeout: timeout);
         using var client = Through(gate);
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        // garbage collections all through the wait: the site must stay silent whatever the collector does
+        using var answered = new CancellationTokenSource();
+        var pressure = Task.Run(async () => { while (!answered.IsCancellationRequested) { GC.Collect(); GC.WaitForPendingFinalizers(); await Task.Delay(50); } });
         using var reply = await client.GetAsync($"http://127.0.0.1:{((IPEndPoint)silent.LocalEndpoint).Port}/a");
         Assert.Equal(HttpStatusCode.BadGateway, reply.StatusCode);
+        Assert.True(clock.Elapsed >= timeout * 0.7, "it waited for the timeout and did not give up early");
+        answered.Cancel();
+        await pressure;
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "it gave up");
+        foreach (var each in held) each.Dispose();
     }
 
     [Fact]

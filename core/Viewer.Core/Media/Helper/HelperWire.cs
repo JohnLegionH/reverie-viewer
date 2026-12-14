@@ -72,7 +72,7 @@ public static class HelperWire
         if (parts is ["needsite", var stopped, { Length: > 0 } address] && int.TryParse(stopped, NumberStyles.None, CultureInfo.InvariantCulture, out int needing)) return new("needsite", needing, Detail: address);
         // the gate refused to go on with an address (a certificate that failed the checks, or a move from https down to http): the kind, then the address
         if (parts is ["refused", var refusedId, { Length: > 0 } what] && int.TryParse(refusedId, NumberStyles.None, CultureInfo.InvariantCulture, out int refusing)
-            && what.Split(' ', 2) is [("certificate" or "downgrade" or "notvideo"), { Length: > 0 }])
+            && what.Split(' ', 2) is [("certificate" or "downgrade" or "notvideo" or "erroranswer"), { Length: > 0 }])
             return new("refused", refusing, Detail: what);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)
