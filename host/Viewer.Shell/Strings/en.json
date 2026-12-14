@@ -1894,7 +1894,7 @@
   "media.hint.play": "Has media. Click to play.",
   "media.hint.stop": "Playing media. Click to stop.",
   "media.note.title": "Media",
-  "media.note.full": "Media is already on {0} faces, the most that play at once. Click one of them to stop it, then click this one.",
+  "media.note.full": "Media is already playing on as many faces as can play at once. Click one of them to stop it, then click this one.",
   "media.note.off": "Media is switched off. Switch it on with the media control in the top bar, then click the face again.",
   "media.pack.title.video": "Video download",
   "media.pack.title.web": "Web pages download",
