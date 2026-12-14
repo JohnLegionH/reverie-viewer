@@ -16,19 +16,21 @@ internal sealed class PrimMediaFetcher<TSim>(Func<TSim, Guid, CancellationToken,
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private CancellationTokenSource _stop = new();
 
-    public void Want(TSim sim, Guid objectId, string version)
+    /// <summary>True when this call started a request: the version is new for the object.</summary>
+    public bool Want(TSim sim, Guid objectId, string version)
     {
         if (version.Length == 0)
-            return;
+            return false;
         CancellationToken ct;
         lock (_lock)
         {
             if (_wanted.GetValueOrDefault(objectId) == version)
-                return;
+                return false;
             _wanted[objectId] = version;
             ct = _stop.Token;
         }
         _ = Task.Run(() => Run(sim, objectId, version, ct));
+        return true;
     }
 
     private bool Current(Guid objectId, string version)

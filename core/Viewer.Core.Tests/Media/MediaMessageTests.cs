@@ -197,7 +197,9 @@ public sealed class MediaMessageTests
             (_, id, _, faces) => got[id] = faces, (_, _) => Task.CompletedTask);
         var sim = new object();
         foreach (var id in ids)
-            fetcher.Want(sim, id, "x-mv:0000000001/agent");
+            Assert.True(fetcher.Want(sim, id, "x-mv:0000000001/agent"), "a new version starts a request");
+        Assert.False(fetcher.Want(sim, ids[0], "x-mv:0000000001/agent"), "the same version again starts none");
+        Assert.False(fetcher.Want(sim, ids[0], ""), "no version starts none");
         await Until(() => asked.Count == 2);
         Assert.Equal(2, asked.Count);   // the third waits for a slot
         gates[ids[1]].SetResult([new FaceMediaEntry(0, "http://example.org/b.mp4", "http://example.org/b.mp4")]);

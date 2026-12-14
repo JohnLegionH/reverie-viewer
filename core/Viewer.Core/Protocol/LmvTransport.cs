@@ -1884,8 +1884,8 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
             Raise(sound);   // the object's own sound as its update states it
         if (data.MediaFaces != 0 && e.Simulator is { } mediaSim)
         {
-            _log.Info("media.object-update", CoreLog.F("object", data.FullId), CoreLog.F("version", data.MediaVersion), CoreLog.F("faces", data.MediaFaces));
-            _primMedia.Want(mediaSim, data.FullId, data.MediaVersion);
+            if (_primMedia.Want(mediaSim, data.FullId, data.MediaVersion))   // true once for each version the object states
+                _log.Info("media.object-update", CoreLog.F("object", data.FullId), CoreLog.F("version", data.MediaVersion), CoreLog.F("faces", data.MediaFaces));
         }
         else if (data.MediaFaces == 0 && _primMedia.Forget(data.FullId))
             Raise(new ObjectMediaReceived(MapOrNull(e.Simulator), data.FullId, data.MediaVersion, []));   // its media was taken off
