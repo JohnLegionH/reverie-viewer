@@ -194,13 +194,13 @@ public sealed class FaceVideoTypeTests
         var first = new VideoWant("face:1:0", "http://media.example.org/stream", false, Judge: true);
         var other = new VideoWant("face:1:1", "http://media.example.org/stream", false, Judge: true);
         rig.Decide(first, other);
-        rig.Playback.GateRefused("face:1:0", VideoAddressKind.NotVideo, first.Address);
-        rig.Playback.GateRefused("face:1:1", VideoAddressKind.NotVideo, other.Address);
+        rig.Playback.GateRefused("face:1:0", VideoAddressKind.Certificate, first.Address);
+        rig.Playback.GateRefused("face:1:1", VideoAddressKind.Certificate, other.Address);
         rig.Decide(first, other);
         Assert.Equal(2, rig.Refusals.Count);   // one each surface, the same address
         rig.Decide(other);                     // the first surface's address is gone ...
         rig.Decide(first, other);              // ... and back: it plays again, and a new refusal is shown
-        rig.Playback.GateRefused("face:1:0", VideoAddressKind.NotVideo, first.Address);
+        rig.Playback.GateRefused("face:1:0", VideoAddressKind.Certificate, first.Address);
         Assert.Equal(3, rig.Refusals.Count);
     }
 
@@ -392,24 +392,97 @@ public sealed class FaceVideoTypeTests
     }
 
     [Fact]
-    public async Task A_judged_gate_passes_a_partial_answer_that_says_video_and_does_not_judge_an_error_or_a_redirect()
+    public async Task A_judged_gate_passes_a_partial_answer_that_says_video_and_a_redirect_that_names_where_it_goes()
     {
         using var site = new Site(path => path switch
         {
             "/part" => Answer("video/mp4", "ABC", "206 Partial Content"),
-            "/gone" => Answer("text/html", "nope", "404 Not Found"),
             "/start" => "HTTP/1.1 302 Found\r\nLocation: /end\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
             _ => Answer("video/mp4"),
         });
         using var gated = new Gated(s => s == "127.0.0.1", judge: true);
         using var part = await gated.Client.GetAsync(site.At("127.0.0.1", "/part"));
         Assert.Equal(HttpStatusCode.PartialContent, part.StatusCode);
-        using var gone = await gated.Client.GetAsync(site.At("127.0.0.1", "/gone"));
-        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);   // the engine reports its own error for it
         using var start = await gated.Client.GetAsync(site.At("127.0.0.1", "/start"));
         Assert.Equal(HttpStatusCode.Found, start.StatusCode);
         using var end = await gated.Client.GetAsync(site.At("127.0.0.1", "/end"));
         Assert.Equal(Body, await end.Content.ReadAsStringAsync());
+        Assert.Empty(gated.Refused);
+    }
+
+    [Theory]
+    [InlineData("400 Bad Request")]
+    [InlineData("401 Unauthorized")]
+    [InlineData("403 Forbidden")]
+    [InlineData("404 Not Found")]
+    [InlineData("410 Gone")]
+    [InlineData("429 Too Many Requests")]
+    [InlineData("500 Internal Server Error")]
+    [InlineData("503 Service Unavailable")]
+    public async Task A_judged_error_answer_is_refused_with_the_plain_message_and_not_one_byte_of_it_is_passed_on(string status)
+    {
+        using var site = new Site(_ => Answer("video/mp4", status: status));   // even one that says video
+        using var gated = new Gated(s => s == "127.0.0.1", judge: true);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
+        Assert.Equal(1, site.Requests);
+    }
+
+    [Theory]
+    [InlineData("300 Multiple Choices")]
+    [InlineData("301 Moved Permanently")]
+    [InlineData("302 Found")]
+    [InlineData("304 Not Modified")]
+    [InlineData("307 Temporary Redirect")]
+    public async Task A_judged_redirect_with_no_location_is_refused_and_not_one_byte_of_it_is_passed_on(string status)
+    {
+        using var site = new Site(_ => Answer("video/mp4", status: status));
+        using var gated = new Gated(s => s == "127.0.0.1", judge: true);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
+    }
+
+    [Theory]
+    [InlineData("404 Not Found")]
+    [InlineData("302 Found")]
+    public async Task A_gate_that_is_not_asked_to_judge_still_passes_an_error_or_a_bare_redirect_on(string status)
+    {
+        using var site = new Site(_ => Answer("text/html", status: status));
+        using var gated = new Gated(s => s == "127.0.0.1", judge: false);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/clip.mp4"));
+        Assert.Equal(int.Parse(status[..3]), (int)reply.StatusCode);
+        Assert.Equal(Body, await reply.Content.ReadAsStringAsync());
+        Assert.Empty(gated.Refused);
+    }
+
+    [Theory]
+    [InlineData("video/mp4, text/html")]
+    [InlineData("video/mp4,text/html")]
+    [InlineData("text/html, video/mp4")]
+    [InlineData("video/mp4; codecs=avc1, text/html")]
+    [InlineData("video/mp4, video/mp4")]
+    public async Task A_judged_answer_with_a_comma_joined_content_type_is_refused_like_a_repeated_one(string type)
+    {
+        using var site = new Site(_ => Answer(type));
+        using var gated = new Gated(s => s == "127.0.0.1", judge: true);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+        Assert.Empty(await reply.Content.ReadAsByteArrayAsync());
+        Assert.Equal([(site.At("127.0.0.1", "/stream"), GateRefusal.NotVideo)], gated.Refused);
+    }
+
+    [Fact]
+    public async Task A_comma_inside_a_quoted_parameter_is_not_a_second_type()
+    {
+        using var site = new Site(_ => Answer("video/mp4; codecs=\"avc1.42E01E,mp4a.40.2\""));
+        using var gated = new Gated(s => s == "127.0.0.1", judge: true);
+        using var reply = await gated.Client.GetAsync(site.At("127.0.0.1", "/stream"));
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        Assert.Equal(Body, await reply.Content.ReadAsStringAsync());
         Assert.Empty(gated.Refused);
     }
 

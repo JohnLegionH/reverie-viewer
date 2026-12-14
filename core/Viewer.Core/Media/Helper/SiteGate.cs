@@ -55,7 +55,7 @@ public sealed class SiteGate : IDisposable
     /// <param name="blocked">Told the address of every request or redirect that was stopped because of its site; called from several threads.</param>
     /// <param name="refused">Told the address of every https request whose certificate failed the checks, and of every redirect from https down to plain http on the same site; called from several threads.</param>
     /// <param name="testRoots">Extra roots to trust, for a test that serves a certificate of its own; null (always, outside tests) leaves the operating system's own trust alone. The roots count for this gate only; nothing is installed.</param>
-    /// <param name="judgeType">True for an address that did not name a video file: a 200 or 206 answer whose Content-Type does not say video (see <see cref="IsVideoType"/>) is not passed on, not one byte of it, and is told through <c>refused</c> as <see cref="GateRefusal.NotVideo"/>. False (the default) passes answers on as before.</param>
+    /// <param name="judgeType">True for an address that did not name a video file: an answer is not passed on, not one byte of it, and is told through <c>refused</c> as <see cref="GateRefusal.NotVideo"/>, unless it is a redirect that names where it goes or a success (any 2xx, or 101) whose Content-Type says video (see <see cref="IsVideoType"/>); so a 4xx or 5xx answer, a redirect with no Location and a success of another type are all refused. False (the default) passes answers on as before.</param>
     public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
         Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null, bool judgeType = false)
     {
@@ -223,7 +223,7 @@ public sealed class SiteGate : IDisposable
             }
             // an address that named no video file plays only if the site's own answer says video; anything else, a missing or generic type
             // included, is refused here before a byte of the body reaches the engine
-            if (_judgeType && (StatusCode(final) is (>= 200 and <= 299) or 101) && !IsVideoType(ContentType(final)))
+            if (_judgeType && !JudgedPlayable(final, leads.Count))
             {
                 _refused?.Invoke(target, GateRefusal.NotVideo);
                 await Reply(down, 403);
@@ -261,7 +261,19 @@ public sealed class SiteGate : IDisposable
         return null;
     }
 
-    /// <summary>The media type of an answer's Content-Type header, in lower case without its parameters; null when there is none, it is empty, or there is more than one header (the engine might read another one than this gate did).</summary>
+    /// <summary>
+    /// For an address judged by its answer: whether the answer may go on to the engine. A redirect that names where it goes does (the next hop is judged in
+    /// its turn); a success (any 2xx, or 101) does when its Content-Type says video; everything else does not: a 4xx or 5xx answer, a 3xx with no Location,
+    /// a success of another or no type, and a status that cannot be read.
+    /// </summary>
+    private static bool JudgedPlayable(byte[] head, int redirectCount) => StatusCode(head) switch
+    {
+        >= 300 and <= 399 => redirectCount > 0,
+        (>= 200 and <= 299) or 101 => IsVideoType(ContentType(head)),
+        _ => false,
+    };
+
+    /// <summary>The media type of an answer's Content-Type header, in lower case without its parameters; null when there is none, it is empty, there is more than one header, or one header joins several types with commas (the engine might read another one than this gate did).</summary>
     internal static string? ContentType(byte[] head)
     {
         string? found = null;
@@ -270,9 +282,23 @@ public sealed class SiteGate : IDisposable
             int colon = line.IndexOf(':');
             if (colon <= 0 || !line[..colon].Trim().Equals("content-type", StringComparison.OrdinalIgnoreCase)) continue;
             if (found is not null) return null;
-            found = line[(colon + 1)..].Split(';')[0].Trim().ToLowerInvariant();
+            string value = line[(colon + 1)..];
+            if (HasCommaOutsideQuotes(value)) return null;   // one header that joins several types: the engine might read another one than this gate did
+            found = value.Split(';')[0].Trim().ToLowerInvariant();
         }
         return string.IsNullOrEmpty(found) ? null : found;
+    }
+
+    private static bool HasCommaOutsideQuotes(string value)
+    {
+        bool quoted = false;
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (value[i] == '\\' && quoted) i++;
+            else if (value[i] == '"') quoted = !quoted;
+            else if (value[i] == ',' && !quoted) return true;
+        }
+        return false;
     }
 
     /// <summary>Whether a media type says video: video/*, or the two application types that hold video (Ogg and MP4). Generic types (application/octet-stream), playlists, pages and no type at all do not.</summary>

@@ -225,14 +225,11 @@ public partial class Main
         }
     }
 
-    /// <summary>Tells the helper the further sites the person allowed for this surface, then starts the video.</summary>
-    private static bool PlayVideo(MediaSurfaces media, string key, (Uri Address, bool Loop) want)
-    {
-        foreach (var site in media.Video?.ExtraSites(key) ?? [])
-            media.Helper.AllowSite(key, site);
-        // an address that named no video file is played only if the site's answer says video
-        return media.Helper.PlayUrl(key, want.Address, want.Loop, media.Video?.Judged(key) ?? false);
-    }
+    /// <summary>
+    /// Starts the video through <see cref="VideoPlayback.Start"/>, which tells the helper the further sites the person allowed for this surface and
+    /// whether the site's answer is to be judged (an address that named no video file is played only if the answer says video).
+    /// </summary>
+    private static bool PlayVideo(MediaSurfaces media, string key, (Uri Address, bool Loop) want) => media.Video?.Start(media.Helper, key, want) ?? false;
 
     private void EndMediaSurfaces()
     {

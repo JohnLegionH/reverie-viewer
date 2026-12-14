@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+using System.Collections.Frozen;
+
 namespace Viewer.Core.Media.Video;
 
 /// <summary>
@@ -20,10 +22,10 @@ public enum VideoGuess { Video, Unknown, NotVideo }
 /// </summary>
 public static class VideoAddress
 {
-    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> VideoExtensions = new[]
     {
         ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".mov", ".ogv", ".mpg", ".mpeg", ".ts", ".flv", ".wmv",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether an address on a face names a video file (by the file name's ending; the query is not looked at). A face's media address says no
@@ -33,11 +35,11 @@ public static class VideoAddress
         !string.IsNullOrWhiteSpace(text) && Uri.TryCreate(text.Trim(), UriKind.Absolute, out var uri) && VideoExtensions.Contains(Path.GetExtension(uri.AbsolutePath));
 
     // endings that name a page, a picture or a document: such a face address is not asked about (as before this guess existed)
-    private static readonly HashSet<string> NotVideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> NotVideoExtensions = new[]
     {
         ".htm", ".html", ".xhtml", ".php", ".asp", ".aspx", ".jsp", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg",
         ".pdf", ".txt", ".json", ".xml", ".css", ".js", ".swf",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// What a face's address says before anything is requested. A face's media entry carries no type, so an address that names a video file is a

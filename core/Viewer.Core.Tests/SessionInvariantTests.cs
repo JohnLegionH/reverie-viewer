@@ -39,8 +39,6 @@ public class SessionInvariantTests(ITestOutputHelper output)
     /// </summary>
     private static readonly string[] ProcessWideAllowed =
     [
-        "Viewer.Core.Media.Video.VideoAddress::VideoExtensions",   // a fixed set of file extensions, never changed after it is built
-        "Viewer.Core.Media.Video.VideoAddress::NotVideoExtensions",   // likewise: the endings of pages, pictures and documents
         "Viewer.Core.Physics.PhysicsWorld::s_refCount",
         "Viewer.Core.Physics.PhysicsWorld::s_pool",
         "Viewer.Core.Physics.PhysicsWorld::<DestroyNativeJobSystemAtTeardown>k__BackingField",

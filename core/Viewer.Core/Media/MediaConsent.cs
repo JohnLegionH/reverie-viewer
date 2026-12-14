@@ -83,6 +83,9 @@ public sealed class MediaConsent(IMediaSiteStore store, IMediaAsker asker)
         return MediaDecision.Waiting;
     }
 
+    /// <summary>The site whose question is open for this kind, or null.</summary>
+    public string? AskingSite(MediaKind kind) => _asking.GetValueOrDefault(kind);
+
     /// <summary>The media is not wanted any more: an open question is taken away without an answer.</summary>
     public void Release(MediaKind kind)
     {
