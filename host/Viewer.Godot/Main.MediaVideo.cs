@@ -227,6 +227,9 @@ public partial class Main
             case "off" or "on":
                 settings.Set(AudioLevels.MediaOn, what == "on");
                 break;
+            case "autoplay" or "noautoplay":
+                settings.Set(AudioLevels.MediaAutoPlay, what == "autoplay");
+                break;
             case "mute" or "unmute":
                 settings.Set(AudioLevels.MuteMedia, what == "mute");
                 break;
@@ -249,6 +252,9 @@ public partial class Main
             surfaces = media?.Shown.Select(s => new { key = s.Key, drawn = s.Value.Drawn, frame = s.Value.Frame.FrameNumber, side = s.Value.Frame.Width }).ToArray() ?? [],
             control_visible = _shell?.TopBar.Media is { Visible: true },
             on = settings.Get(AudioLevels.MediaOn),
+            auto_play = settings.Get(AudioLevels.MediaAutoPlay),
+            planned_faces = media?.PlannedFaces.Count ?? 0,
+            hint = _mediaHint?.Text ?? "",
             muted = settings.Get(AudioLevels.MuteMedia),
             level = settings.Get(AudioLevels.Media),
             sound_player = _mediaPlayer is not null,

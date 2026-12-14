@@ -507,15 +507,15 @@ public partial class Main
                 var pick = PickAt(px, includeSelf: action == "rightclick");
                 switch (action)
                 {
-                    case "hover": ic.Hover(pick); break;
-                    case "click": ic.LeftDown(pick); ic.LeftUp(pick); break;
+                    case "hover": ic.Hover(pick); MediaFaceHovered(pick, px); break;
+                    case "click": MediaFaceClicked(pick); ic.LeftDown(pick); ic.LeftUp(pick); break;
                     default:
                         ic.RightClick(pick);
                         if (ic.Entries.Count > 0)
                             _interactUi.Menu.Open(px, ic.Entries, mid => { ic.Choose(mid); ic.CloseMenu(); }, GetViewport().GetVisibleRect().Size);
                         break;
                 }
-                return new { screen_x = px.X, screen_y = px.Y, pick = Describe(pick), cursor = ic.Cursor.ToString(), menu = ic.Menu.ToString(), entries = ic.Entries.Select(e2 => new { e2.Id, e2.Enabled }).ToArray() };
+                return new { screen_x = px.X, screen_y = px.Y, pick = Describe(pick), cursor = ic.Cursor.ToString(), menu = ic.Menu.ToString(), entries = ic.Entries.Select(e2 => new { e2.Id, e2.Enabled }).ToArray(), media_hint = _mediaHint?.Text ?? "" };
             }
             case "choose":
             {
