@@ -181,6 +181,36 @@ public sealed class MediaMessageTests
         Assert.Equal(2, asked);
     }
 
+    [Fact]
+    public async Task Several_objects_each_get_their_own_answer_also_when_more_ask_than_there_are_request_slots()
+    {
+        // Three objects state media at once; the fetcher runs two requests at a time, so the third waits for a slot. Each object's answer must come
+        // back for that object alone, whatever the order the answers arrive in, and none may be lost.
+        var gates = new Dictionary<Guid, TaskCompletionSource<IReadOnlyList<FaceMediaEntry>?>>();
+        var ids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+        foreach (var id in ids)
+            gates[id] = new TaskCompletionSource<IReadOnlyList<FaceMediaEntry>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new ConcurrentQueue<Guid>();
+        var got = new ConcurrentDictionary<Guid, IReadOnlyList<FaceMediaEntry>>();
+        using var fetcher = new PrimMediaFetcher<object>(
+            (_, id, _) => { asked.Enqueue(id); return gates[id].Task; },
+            (_, id, _, faces) => got[id] = faces, (_, _) => Task.CompletedTask);
+        var sim = new object();
+        foreach (var id in ids)
+            fetcher.Want(sim, id, "x-mv:0000000001/agent");
+        await Until(() => asked.Count == 2);
+        Assert.Equal(2, asked.Count);   // the third waits for a slot
+        gates[ids[1]].SetResult([new FaceMediaEntry(0, "http://example.org/b.mp4", "http://example.org/b.mp4")]);
+        await Until(() => asked.Count == 3);
+        gates[ids[2]].SetResult([new FaceMediaEntry(0, "http://example.org/c.mp4", "http://example.org/c.mp4")]);
+        gates[ids[0]].SetResult([new FaceMediaEntry(0, "http://example.org/a.mp4", "http://example.org/a.mp4")]);
+        await Until(() => got.Count == 3);
+        Assert.Equal(3, got.Count);
+        Assert.Equal("http://example.org/a.mp4", got[ids[0]][0].CurrentUrl);
+        Assert.Equal("http://example.org/b.mp4", got[ids[1]][0].CurrentUrl);
+        Assert.Equal("http://example.org/c.mp4", got[ids[2]][0].CurrentUrl);
+    }
+
     private static async Task Until(Func<bool> done)
     {
         var end = DateTime.UtcNow.AddSeconds(10);

@@ -1245,8 +1245,13 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
     private async Task<IReadOnlyList<Viewer.Core.Media.FaceMediaEntry>?> FetchObjectMediaAsync(Simulator sim, Guid objectId, CancellationToken ct)
     {
         if (sim.Caps?.CapabilityURI("ObjectMedia") is null)
+        {
+            _log.Info("media.fetch-no-capability", CoreLog.F("object", objectId));
             return null;
-        var (ok, _, faces) = await _client.Objects.RequestObjectMediaAsync(new UUID(objectId), sim, ct).ConfigureAwait(false);
+        }
+        var (ok, version, faces) = await _client.Objects.RequestObjectMediaAsync(new UUID(objectId), sim, ct).ConfigureAwait(false);
+        _log.Info("media.fetch-answer", CoreLog.F("object", objectId), CoreLog.F("ok", ok), CoreLog.F("version", version), CoreLog.F("faces", faces?.Length ?? -1),
+            CoreLog.F("with-media", faces?.Count(f => f is not null) ?? 0));
         return ok ? ToFaceMedia(faces) : null;
     }
 
@@ -1878,7 +1883,10 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
         if (ToObjectSound(MapOrNull(e.Simulator), prim) is { } sound)
             Raise(sound);   // the object's own sound as its update states it
         if (data.MediaFaces != 0 && e.Simulator is { } mediaSim)
+        {
+            _log.Info("media.object-update", CoreLog.F("object", data.FullId), CoreLog.F("version", data.MediaVersion), CoreLog.F("faces", data.MediaFaces));
             _primMedia.Want(mediaSim, data.FullId, data.MediaVersion);
+        }
         else if (data.MediaFaces == 0 && _primMedia.Forget(data.FullId))
             Raise(new ObjectMediaReceived(MapOrNull(e.Simulator), data.FullId, data.MediaVersion, []));   // its media was taken off
         // the legacy materials its faces name, asked of the region (each id once per region)
