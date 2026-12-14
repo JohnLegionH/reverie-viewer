@@ -188,7 +188,7 @@ public partial class Main
         }
         if (!_interactUi.Menu.IsOpen && ic.Menu != MenuKind.None)
             ic.CloseMenu();
-        Input.SetDefaultCursorShape(ic.Placing ? Input.CursorShape.Cross : CursorFor(ic.Cursor));
+        Input.SetDefaultCursorShape(ic.Placing ? Input.CursorShape.Cross : _mediaHovered && ic.Cursor == HoverCursor.Arrow ? Input.CursorShape.PointingHand : CursorFor(ic.Cursor));
         _build?.Drop.Track(GetViewport());
     }
 
@@ -381,7 +381,9 @@ public partial class Main
                 {
                     _interactUi.Menu.Close();
                     ic.CloseMenu();
-                    ic.LeftDown(PickAt(b.Position));
+                    var pressed = PickAt(b.Position);
+                    MediaFaceClicked(pressed);   // a face with media starts or stops; the click goes on as a click (touch) either way
+                    ic.LeftDown(pressed);
                 }
                 else
                     ic.LeftUp(PickAt(b.Position));
@@ -401,7 +403,13 @@ public partial class Main
                 if (_orbiting && (m.Position - _rightDownAt).Length() > 4f)
                     _rightMoved = true;
                 else if (!_orbiting && OverWorld())
-                    ic.Hover(PickAt(m.Position));
+                {
+                    var over = PickAt(m.Position);
+                    ic.Hover(over);
+                    MediaFaceHovered(over, m.Position);
+                }
+                else
+                    MediaHintClear();
                 return false;
         }
         return false;

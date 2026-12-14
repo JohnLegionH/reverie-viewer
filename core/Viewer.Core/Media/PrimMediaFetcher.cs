@@ -4,16 +4,31 @@
 namespace Viewer.Core.Media;
 
 /// <summary>Asks the region for the media on an object's faces, once for each media version the object states.</summary>
-internal sealed class PrimMediaFetcher<TSim>(Func<TSim, Guid, CancellationToken, Task<IReadOnlyList<FaceMediaEntry>?>> fetch,
-    Action<TSim, Guid, string, IReadOnlyList<FaceMediaEntry>> done, Func<TimeSpan, CancellationToken, Task>? delay = null) : IDisposable where TSim : class
+internal sealed class PrimMediaFetcher<TSim> : IDisposable where TSim : class
 {
+    private readonly Func<TSim, Guid, bool, CancellationToken, Task<IReadOnlyList<FaceMediaEntry>?>> fetch;
+    private readonly Action<TSim, Guid, string, IReadOnlyList<FaceMediaEntry>> done;
+
+    /// <param name="fetch">Asks the region; its bool says whether this is the last attempt, so a failing fetch can write one log line, for the last.</param>
+    public PrimMediaFetcher(Func<TSim, Guid, bool, CancellationToken, Task<IReadOnlyList<FaceMediaEntry>?>> fetch,
+        Action<TSim, Guid, string, IReadOnlyList<FaceMediaEntry>> done, Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        this.fetch = fetch;
+        this.done = done;
+        _delay = delay ?? Task.Delay;
+    }
+
+    public PrimMediaFetcher(Func<TSim, Guid, CancellationToken, Task<IReadOnlyList<FaceMediaEntry>?>> fetch,
+        Action<TSim, Guid, string, IReadOnlyList<FaceMediaEntry>> done, Func<TimeSpan, CancellationToken, Task>? delay = null)
+        : this((sim, id, _, ct) => fetch(sim, id, ct), done, delay) { }
+
     private const int Attempts = 4;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
 
     private readonly object _lock = new();
     private readonly Dictionary<Guid, string> _wanted = [];
     private readonly SemaphoreSlim _slots = new(2);
-    private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private CancellationTokenSource _stop = new();
 
     /// <summary>True when this call started a request: the version is new for the object.</summary>
@@ -50,7 +65,7 @@ internal sealed class PrimMediaFetcher<TSim>(Func<TSim, Guid, CancellationToken,
                 {
                     if (!Current(objectId, version))
                         return;   // a newer version was stated while this one waited
-                    faces = await fetch(sim, objectId, ct).ConfigureAwait(false);
+                    faces = await fetch(sim, objectId, attempt == Attempts, ct).ConfigureAwait(false);
                 }
                 catch (Exception e) when (e is not (OperationCanceledException or OutOfMemoryException)) { }
                 finally { _slots.Release(); }

@@ -35,4 +35,21 @@ public static class VideoWants
         }
         return wants;
     }
+
+    /// <summary>
+    /// The key of the face with this object id and face number when it carries media this viewer can play (an address that does not name a page,
+    /// a picture or a document); null for any other face. A click on such a face starts or stops its media.
+    /// </summary>
+    public static string? PlayableFaceKey(IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects, Guid objectId, int face)
+    {
+        foreach (var (id, faces) in objects)
+            if (id == objectId)
+                foreach (var entry in faces)
+                    if (entry.Face == face)
+                    {
+                        string address = entry.CurrentUrl.Length > 0 ? entry.CurrentUrl : entry.HomeUrl;
+                        return address.Length > 0 && VideoAddress.FaceGuess(address) != VideoGuess.NotVideo ? MediaSurfacePlan.FaceKey(id, face) : null;
+                    }
+        return null;
+    }
 }

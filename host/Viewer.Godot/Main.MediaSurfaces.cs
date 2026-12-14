@@ -35,6 +35,10 @@ public partial class Main
         public readonly HashSet<(string Key, string Site, string Address)> SentSites = [];
         /// <summary>Surfaces that are to start again at once because the person allowed the site that stopped them (their SentSites stay).</summary>
         public readonly HashSet<string> Replaying = new(StringComparer.Ordinal);
+        /// <summary>Which faces play: the ones the person started, and auto-played ones (see <see cref="FaceStarts"/>).</summary>
+        public readonly FaceStarts Starts = new();
+        /// <summary>The faces planned now (playing, or waiting for their site's answer): what a click on a face stops, and what the cap counts.</summary>
+        public HashSet<string> PlannedFaces = new(StringComparer.Ordinal);
         public PrimLayer? Layer;
         public Guid Texture;
         /// <summary>Set when a video pack is there: what may play, and what plays on each surface now. Null: the test pattern.</summary>
@@ -160,7 +164,17 @@ public partial class Main
         EnsureVideo(media);
         var parcel = session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None;
         var objects = session is null ? [] : session.ObjectsWithMedia();
-        var wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, objects, id => session.World.ObjectByFullId(id) is not null);
+        IReadOnlyList<string> wanted;
+        if (media.Video is null)
+            wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, objects, id => session.World.ObjectByFullId(id) is not null);
+        else
+        {
+            // a face waits for the person's click; with auto-play on, a face whose own flag is set starts by itself
+            media.Starts.AutoPlay = UserSettings(null).Get(AudioLevels.MediaAutoPlay);
+            media.Starts.Forget(objects.SelectMany(o => o.Faces.Select(f => MediaSurfacePlan.FaceKey(o.ObjectId, f.Face))).ToHashSet(StringComparer.Ordinal));
+            wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, objects, id => session.World.ObjectByFullId(id) is not null, media.Starts);
+            media.PlannedFaces = wanted.Where(k => k != MediaSurfacePlan.ParcelKey).ToHashSet(StringComparer.Ordinal);
+        }
         int side = TestSurfaceSide;
         if (media.Video is { } video)
         {

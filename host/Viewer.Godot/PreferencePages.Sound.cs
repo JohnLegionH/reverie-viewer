@@ -96,10 +96,12 @@ public sealed partial class PrefPageView
         volume.AddChild(optionGrid);
         FitOptions = () => FitOptionColumns(optionGrid);
         Resized += () => FitOptions();
-        foreach (var key in new[] { AudioLevels.CollisionSounds.Key, AudioLevels.GestureSounds.Key, AudioLevels.Mono.Key, UiSoundSettings.MuteWhenMinimized.Key })
+        foreach (var key in new[] { AudioLevels.CollisionSounds.Key, AudioLevels.GestureSounds.Key, AudioLevels.MediaAutoPlay.Key, AudioLevels.Mono.Key, UiSoundSettings.MuteWhenMinimized.Key })
             AddSetting(optionGrid, PreferenceCatalog.Find(key)!);
         if (_controls.GetValueOrDefault(AudioLevels.Mono.Key) is { } mono)
             mono.TooltipText = _strings.Get("prefs.sound.mono.tip");
+        if (_controls.GetValueOrDefault(AudioLevels.MediaAutoPlay.Key) is { } autoPlay)
+            autoPlay.TooltipText = _strings.Get("prefs.sound.autoplay.tip");
 
         // More: what few users change, closed until opened
         Section(page, "more", true, () => _strings.Get("prefs.sound.more.summary",

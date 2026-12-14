@@ -77,7 +77,7 @@ public partial class TestRender
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
-        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
@@ -542,6 +542,20 @@ public partial class TestRender
                     : Viewer.Core.Media.Video.VideoAddressKind.Certificate,
                     scene.StartsWith("media-refused-notvideo", StringComparison.Ordinal) ? "https://video.example.org/stream" : "https://video.example.org/clip.mp4");
                 askShown = mediaRefusal;
+                break;
+            case "media-hint":   // the note beside the pointer over a face that has media, before it was started
+            case "media-hint-stop":   // and over one that plays
+                var hint = new MediaHint();
+                shell.MainView.AddChild(hint);
+                hint.ShowAt(strings.Get(scene == "media-hint" ? "media.hint.play" : "media.hint.stop"), new Vector2(420, 260), shell.MainView.Size);
+                break;
+            case "media-note-full":   // the word when a click would be the fifth face
+            case "media-note-off":   // and when media is switched off
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var mediaNote = Main.BuildMediaRefusal(strings);
+                shell.AddChild(mediaNote);
+                Main.ShowMediaNote(mediaNote, strings, scene == "media-note-full" ? "media.note.full" : "media.note.off", Viewer.Core.Media.Helper.MediaSurfacePlan.MaxFaces);
+                askShown = mediaNote;
                 break;
             case "pack-ask":   // the question before a pack's download, built and shown as the viewer does it
                 rig.Viewport.GuiEmbedSubwindows = true;

@@ -138,6 +138,15 @@ public partial class Main
             }
             ShowMediaRefusal(_mediaRefusal, strings, refusal.Why, refusal.Address);
         }
+        else if (_mediaNotes.TryDequeue(out var note))
+        {
+            if (_mediaRefusal is null)
+            {
+                _mediaRefusal = BuildMediaRefusal(strings);
+                AddChild(_mediaRefusal);
+            }
+            ShowMediaNote(_mediaRefusal, strings, note.Key, note.Faces);
+        }
     }
 
     /// <summary>The question before a video plays from a site, as the viewer builds it (the render scenes build it the same way).</summary>
@@ -163,6 +172,7 @@ public partial class Main
 
     internal static void ShowMediaRefusal(ConfirmationDialog dialog, Viewer.Shell.StringTable strings, VideoAddressKind why, string address)
     {
+        dialog.Title = strings.Get("media.refused.title");   // the box is shared with the plain notes of Main.MediaClick.cs
         dialog.DialogText = strings.Get(why switch
         {
             VideoAddressKind.Certificate => "media.refused.certificate",

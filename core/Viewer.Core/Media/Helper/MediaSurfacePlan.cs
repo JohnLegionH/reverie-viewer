@@ -31,4 +31,31 @@ public static class MediaSurfacePlan
             }
         return wanted;
     }
+
+    /// <summary>
+    /// The same plan for faces that wait for a click: the parcel's surface as before, then only the faces <paramref name="starts"/> wants (started by
+    /// the person, or auto-played), those the person started first, at most <see cref="MaxFaces"/> of them. A face nobody started and that does not
+    /// auto-play is not in the plan, so nothing is asked, requested or played for it.
+    /// </summary>
+    public static IReadOnlyList<string> Wanted(ParcelMediaInfo parcel, IEnumerable<(Guid ObjectId, IReadOnlyList<FaceMediaEntry> Faces)> objects,
+        Func<Guid, bool>? present, Video.FaceStarts starts)
+    {
+        var wanted = new List<string>();
+        if (parcel.Url.Length > 0 && parcel.TextureId != Guid.Empty && parcel.Type != "none/none") wanted.Add(ParcelKey);
+        var clicked = new List<string>();
+        var automatic = new List<string>();
+        foreach (var (id, entries) in objects)
+        {
+            if (present is not null && !present(id)) continue;
+            foreach (var entry in entries)
+            {
+                string key = FaceKey(id, entry.Face);
+                if (!starts.Wants(key, entry.AutoPlay)) continue;
+                (starts.IsStarted(key) ? clicked : automatic).Add(key);
+            }
+        }
+        foreach (var key in clicked.Concat(automatic).Take(MaxFaces))
+            wanted.Add(key);
+        return wanted;
+    }
 }
