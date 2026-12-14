@@ -96,7 +96,7 @@ public sealed partial class PrefPageView
         volume.AddChild(optionGrid);
         FitOptions = () => FitOptionColumns(optionGrid);
         Resized += () => FitOptions();
-        foreach (var key in new[] { AudioLevels.CollisionSounds.Key, AudioLevels.GestureSounds.Key, AudioLevels.MediaAutoPlay.Key, AudioLevels.Mono.Key, UiSoundSettings.MuteWhenMinimized.Key })
+        foreach (var key in new[] { AudioLevels.CollisionSounds.Key, AudioLevels.GestureSounds.Key, AudioLevels.Mono.Key, UiSoundSettings.MuteWhenMinimized.Key })
             AddSetting(optionGrid, PreferenceCatalog.Find(key)!);
         if (_controls.GetValueOrDefault(AudioLevels.Mono.Key) is { } mono)
             mono.TooltipText = _strings.Get("prefs.sound.mono.tip");
@@ -110,6 +110,8 @@ public sealed partial class PrefPageView
             null, out var more);
         AddLabeledSetting(more, PreferenceCatalog.Find(UiSoundSettings.MoneyThreshold.Key)!);
         AddLabeledSetting(more, PreferenceCatalog.Find(UiSoundSettings.HealthThreshold.Key)!);
+        // a switch of this section: a fifth option beside the others would add a row and push the closed Interface sounds header out of the page
+        AddSetting(more, PreferenceCatalog.Find(AudioLevels.MediaAutoPlay.Key)!);
 
         // Interface sounds: one line a sound, closed until opened, its header saying how many play
         var all = new Button { Name = "sound_all_" + UiSoundSettings.IdOf(UiSoundSource.Grid), Text = _strings.Get("prefs.sound.all_grid") };
