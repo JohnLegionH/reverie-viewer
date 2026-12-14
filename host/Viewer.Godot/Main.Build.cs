@@ -100,7 +100,8 @@ public partial class Main
 
     /// <summary>The automation's build command. state: the tools' state, the own objects in the region (ids and places) and the inventory items
     /// of the Textures and Objects folders (ids; a name only as a count matching <paramref name="expect"/>); create: Build, Create, then a click at
-    /// the point; rez: the inventory object <paramref name="id"/> dropped on the world at the point; upload_image and upload_bulk: the files in
+    /// the point (as the click of a person: the box lands where the ray from the camera through the point meets the ground, so name a point on the
+    /// ground; a point above it lands beyond it, and more so where the ground falls away, and the avatar in the way of the ray is hit instead); rez: the inventory object <paramref name="id"/> dropped on the world at the point; upload_image and upload_bulk: the files in
     /// <paramref name="text"/> (separated by '|') opened in the window; press_upload: its Upload button (text: image or bulk).</summary>
     public object? BuildCall(string action, Guid id, float x, float y, float z, string? text, string? expect)
     {
