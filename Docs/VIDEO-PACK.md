@@ -74,7 +74,7 @@ address (no ending, a stream or watch address, a playlist) is asked about like a
 `playjudged <id> <loop> <address>`. For that command the helper's gate reads the status and `Content-Type` of the site's answer: a success (any 2xx, or 101) whose type is `video/*`,
 `application/ogg` or `application/mp4` passes to the engine, and so does a redirect that names where it goes (the next address is judged the same way). A page, a
 playlist, a generic type such as `application/octet-stream`, a missing type, a type header that is repeated or joins several types with commas, any 4xx or 5xx
-answer and a redirect with no `Location` do not, and not one byte of that answer reaches the engine. The helper says `refused <id> notvideo <address>` and the viewer tells the person in plain words.
+answer and a redirect with no `Location` do not, and not one byte of that answer reaches the engine. The helper says `refused <id> notvideo <address>` for a page, a type that is not video or a missing type, and `refused <id> erroranswer <address>` for a 4xx or 5xx answer or a redirect with no `Location`; the viewer tells the person in plain words, with its own wording for each.
 This is stricter than the ending test for the unknown case on purpose: the site must positively say video. (Sniffing the first bytes of an unlabelled
 answer is not done.) `fixtures/media/test-clip.mp4` is a 2 second H.264 + AAC clip made by `tools/media-pack/make-test-clip.ps1` with the
 encoders Windows ships; `fixtures/media/README.md` says what is in it. The decoding tests run when `NV_VIDEO_PACK` names a built pack folder and are
