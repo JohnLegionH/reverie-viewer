@@ -186,7 +186,10 @@ function Get-RelativeFiles([string]$Folder) {
     $root = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\')
     $items = Get-ChildItem -LiteralPath $root -Recurse -Force -File
     $names = foreach ($i in $items) { $i.FullName.Substring($root.Length + 1).Replace('\', '/') }
-    return @($names | Sort-Object { $_ } -CaseSensitive)
+    # Ordinal order, not the machine's culture, so the zip lists its entries the same way on every machine.
+    $sorted = [string[]]@($names)
+    [Array]::Sort($sorted, [System.StringComparer]::Ordinal)
+    return $sorted
 }
 
 function New-LicencesText($Plist) {
@@ -379,8 +382,18 @@ Write-Output "pack folder: $Output  files=$($files.Count) uncompressed=$total"
 if ($Zip) {
     $archive = [System.IO.Compression.ZipFile]::Open($Zip, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
+        # The same inputs give the same zip byte for byte, in any folder and at any time: entries in ordinal order (Get-RelativeFiles) and
+        # one fixed time stamp on every entry, instead of the file's own time (the files the build writes itself carry the build time).
+        $entryTime = New-Object System.DateTimeOffset(2000, 1, 1, 0, 0, 0, [System.TimeSpan]::Zero)
         foreach ($rel in $files) {
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $Output $rel.Replace('/', '\')), $rel, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entry = $archive.CreateEntry($rel, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = $entryTime
+            $in = [System.IO.File]::OpenRead((Join-Path $Output $rel.Replace('/', '\')))
+            try {
+                $out = $entry.Open()
+                try { $in.CopyTo($out) } finally { $out.Dispose() }
+            }
+            finally { $in.Dispose() }
         }
     }
     finally { $archive.Dispose() }

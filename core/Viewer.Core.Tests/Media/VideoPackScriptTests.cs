@@ -375,6 +375,48 @@ public sealed class VideoPackScriptTests
     }
 
     [Fact]
+    public void Two_builds_in_different_folders_and_with_different_file_times_give_the_same_zip_byte_for_byte()
+    {
+        // The pack manifest pins the SHA-256 of the zip, so a rebuild from the same inputs has to give the same bytes.
+        // The second rig gets other file times on every input, a different folder, and is built later than the first.
+        var first = GoodRig();
+        first.Library("Example Library", "example.txt", "demux/libmp4_plugin.dll");
+        var second = GoodRig();
+        second.Library("Example Library", "example.txt", "demux/libmp4_plugin.dll");
+        var other = new DateTime(2015, 3, 4, 5, 6, 8, DateTimeKind.Utc);
+        foreach (string file in Directory.GetFiles(second.Vlc, "*", SearchOption.AllDirectories).Concat(Directory.GetFiles(second.Source)).Concat(Directory.GetFiles(second.Notices)))
+            File.SetLastWriteTimeUtc(file, other);
+
+        string zipA = Path.Combine(first.Root, "video-pack.zip");
+        var runA = first.Build(zipA);
+        string zipB = Path.Combine(second.Root, "video-pack.zip");
+        var runB = second.Build(zipB);
+
+        Assert.Equal(0, runA.ExitCode);
+        Assert.Equal(0, runB.ExitCode);
+        Assert.NotEqual(first.Root, second.Root);
+        Assert.Equal(File.ReadAllBytes(zipA), File.ReadAllBytes(zipB));
+        string sha = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zipA))).ToLowerInvariant();
+        Assert.Contains($"sha256={sha}", runA.Output);
+        Assert.Contains($"sha256={sha}", runB.Output);
+        using var archive = ZipFile.OpenRead(zipA);
+        Assert.All(archive.Entries, e => Assert.Equal(new DateTime(2000, 1, 1, 0, 0, 0), e.LastWriteTime.DateTime));
+    }
+
+    [Fact]
+    public void The_zip_lists_its_entries_in_ordinal_order_whatever_the_culture_of_the_machine()
+    {
+        var r = GoodRig();
+        // The pack holds names in upper case (LICENSES/, NOTICE.txt, SOURCE.txt) and in lower case; a culture-aware sort puts them in another order.
+        string zip = Path.Combine(r.Root, "video-pack.zip");
+        var run = r.Build(zip);
+        Assert.True(run.ExitCode == 0, run.Output);
+        using var archive = ZipFile.OpenRead(zip);
+        string[] names = archive.Entries.Select(e => e.FullName).ToArray();
+        Assert.Equal(names.OrderBy(x => x, StringComparer.Ordinal).ToArray(), names);
+    }
+
+    [Fact]
     public void A_pack_made_by_the_script_passes_the_check()
     {
         var r = GoodRig();

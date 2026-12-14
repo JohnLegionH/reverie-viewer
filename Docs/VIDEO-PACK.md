@@ -52,8 +52,11 @@ still state the LGPL.
 
 `tools/media-pack/video-pack-manifest.json` is the pack's entry in the format the pack store reads (`id` video, `platform` win-x64, size and
 SHA-256 of the zip that `build-video-pack.ps1 -Zip` printed). **Its `url` is a placeholder (example.org): nothing is published, and where the
-pack will be hosted is not decided.** Set the real address when the zip is published; a rebuilt zip has another hash (the zip is not
-reproducible), so the entry is made again from the zip that is published. A test compares the entry with the zip when `NV_VIDEO_PACK_ZIP` names it.
+pack will be hosted is not decided.** Set the real address when the zip is published. The zip is reproducible: the script writes the entries in ordinal order with one fixed
+time stamp (2000-01-01 00:00), so the same inputs give the same zip byte for byte, in any folder and at any time, and a rebuild has the
+hash the entry holds. (It holds for the same .NET compression code; a different Windows PowerShell or .NET runtime may deflate to other bytes,
+and then the entry is made again from the zip that is published.) A test builds a small pack twice and compares the zips, and another compares
+the entry with the zip when `NV_VIDEO_PACK_ZIP` names it.
 
 The hashes that pin the inputs (`@archive-sha256` and `@source-sha256` in `tools/media-pack/video-plugins.tsv`) were checked against VideoLAN's
 signed release, not only against the `.sha256` files the download mirrors serve: `gpg --verify` of each archive's `.asc` (fetched through the
