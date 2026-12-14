@@ -34,7 +34,7 @@ public sealed class FaceClickRulesTests
     private static IReadOnlySet<string> Plan(IEnumerable<(Guid, IReadOnlyList<FaceMediaEntry>)> objects, FaceStarts starts) =>
         MediaSurfacePlan.Wanted(ParcelMediaInfo.None, objects.Select(o => (o.Item1, o.Item2)), null, starts).ToHashSet(StringComparer.Ordinal);
 
-    // ---- F-1926: a click wins over auto-play
+    // ---- a click wins over auto-play
 
     [Fact]
     public void A_click_starts_a_face_when_the_cap_is_filled_by_auto_played_faces_and_one_of_them_gives_way()
@@ -90,7 +90,7 @@ public sealed class FaceClickRulesTests
         Assert.DoesNotContain(Key(objects[0]), Plan(objects, starts));
     }
 
-    // ---- F-1927: a face whose site was refused says it has media, and a click asks again
+    // ---- a face whose site was refused says it has media, and a click asks again
 
     private sealed class Rig
     {
@@ -181,7 +181,7 @@ public sealed class FaceClickRulesTests
         Assert.Null(VideoWants.FaceAddress(objects, MediaSurfacePlan.FaceKey(id, 2)));
     }
 
-    // ---- F-1944: unticking auto-play stops the faces auto-play started and leaves the clicked ones
+    // ---- unticking auto-play stops the faces auto-play started and leaves the clicked ones
 
     [Fact]
     public void Unticking_auto_play_stops_the_faces_it_started_and_leaves_the_faces_the_person_clicked()
@@ -226,7 +226,7 @@ public sealed class FaceClickRulesTests
         Assert.Equal((3, 1), FaceStarts.AutoPlayChange(before, after, starts));
     }
 
-    // ---- F-1943: an error answer has its own kind and wording
+    // ---- an error answer has its own kind and wording
 
     [Fact]
     public void An_error_answer_reply_crosses_the_wire_and_reaches_the_event_with_its_own_kind()
