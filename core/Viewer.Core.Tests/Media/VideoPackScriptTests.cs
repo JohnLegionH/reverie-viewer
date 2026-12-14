@@ -404,7 +404,7 @@ public sealed class VideoPackScriptTests
     }
 
     [Fact]
-    public void The_zip_lists_its_entries_in_ordinal_order_whatever_the_culture_of_the_machine()
+    public void The_zip_lists_its_entries_in_ordinal_order()
     {
         var r = GoodRig();
         // The pack holds names in upper case (LICENSES/, NOTICE.txt, SOURCE.txt) and in lower case; a culture-aware sort puts them in another order.

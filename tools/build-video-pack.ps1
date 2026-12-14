@@ -155,7 +155,7 @@ function Read-LibraryList([string]$Path, $Plist) {
 function New-LibrariesText($Libs) {
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("# library`tversion`tlicence`tnotice`tplugins`tsource`tsource sha512")
-    foreach ($l in ($Libs | Sort-Object { $_.Name } -CaseSensitive)) { $lines.Add("$($l.Name)`t$($l.Version)`t$($l.Licence)`t$((@($l.NoticeFiles) | ForEach-Object { "LICENSES/third-party/$_" }) -join ';')`t$($l.Plugins)`t$($l.Source)`t$($l.Hash)") }
+    foreach ($l in (Sort-Ordinal @($Libs) { $_.Name })) { $lines.Add("$($l.Name)`t$($l.Version)`t$($l.Licence)`t$((@($l.NoticeFiles) | ForEach-Object { "LICENSES/third-party/$_" }) -join ';')`t$($l.Plugins)`t$($l.Source)`t$($l.Hash)") }
     return (($lines -join "`n") + "`n")
 }
 
@@ -182,6 +182,14 @@ function Get-Acknowledgements($Libs) {
     }
 }
 
+# Items in ordinal order of a text key, not the machine's culture: the lists written into the pack come out the same on every machine.
+function Sort-Ordinal([object[]]$Items, [scriptblock]$Key) {
+    $keys = [string[]]@($Items | ForEach-Object { [string](& $Key) })
+    $copy = [object[]]@($Items)
+    [Array]::Sort($keys, $copy, [System.StringComparer]::Ordinal)
+    return $copy
+}
+
 function Get-RelativeFiles([string]$Folder) {
     $root = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\')
     $items = Get-ChildItem -LiteralPath $root -Recurse -Force -File
@@ -195,7 +203,7 @@ function Get-RelativeFiles([string]$Folder) {
 function New-LicencesText($Plist) {
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("# plugin`tlicence`tnote")
-    foreach ($row in (@($Plist.Rows | Where-Object { $_.Status -eq 'include' }) | Sort-Object { $_.Path } -CaseSensitive)) { $lines.Add("plugins/$($row.Path)`t$($row.Licence)`t$($row.Note)") }
+    foreach ($row in (Sort-Ordinal @($Plist.Rows | Where-Object { $_.Status -eq 'include' }) { $_.Path })) { $lines.Add("plugins/$($row.Path)`t$($row.Licence)`t$($row.Note)") }
     return (($lines -join "`n") + "`n")
 }
 
