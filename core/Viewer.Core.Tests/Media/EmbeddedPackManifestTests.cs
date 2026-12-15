@@ -101,19 +101,19 @@ public sealed class EmbeddedPackManifestTests
         var (zip, offer) = PackFile();
         var answers = new Answers();
         answers.Reply = uri => uri.Host == "github.com"
-            ? Moved("https://release-assets.githubusercontent.com/github-production-release-asset/1/video-pack.zip?sig=abc&n=1")
+            ? Moved("https://downloads.example.org/github-production-release-asset/1/video-pack.zip?sig=abc&n=1")
             : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(zip) };
         var store = Store(answers, out _);
         Assert.Equal(PackInstallResult.Installed, await store.InstallAsync(offer).WaitAsync(TimeSpan.FromSeconds(30)));
-        Assert.Equal(["github.com", "release-assets.githubusercontent.com"], answers.Asked.Select(a => a.Host));
+        Assert.Equal(["github.com", "downloads.example.org"], answers.Asked.Select(a => a.Host));
         Assert.All(answers.Asked, a => Assert.Equal(Uri.UriSchemeHttps, a.Scheme));
     }
 
     [Theory]
-    [InlineData("http://release-assets.githubusercontent.com/video-pack.zip")]
+    [InlineData("http://downloads.example.org/video-pack.zip")]
     [InlineData("http://127.0.0.1:8766/video-pack.zip")]
-    [InlineData("ftp://release-assets.githubusercontent.com/video-pack.zip")]
-    [InlineData("https://user:word@release-assets.githubusercontent.com/video-pack.zip")]
+    [InlineData("ftp://downloads.example.org/video-pack.zip")]
+    [InlineData("https://user:word@downloads.example.org/video-pack.zip")]
     public async Task A_hand_off_to_anything_that_is_not_plain_https_is_refused_with_the_plain_message_and_nothing_is_asked_there(string to)
     {
         var (zip, offer) = PackFile();
