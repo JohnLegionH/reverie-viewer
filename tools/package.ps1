@@ -15,7 +15,7 @@
 # What it does, in order (any failure stops it before anything is packed; exit 1):
 #   0. makes -Exports when it is missing and, before exporting, restores Viewer.sln in NuGet locked mode (a fresh clone needs no steps first);
 #   1. exports each platform's shipping preset (export-release) and checks the export's outputs are fresh;
-#   1a. builds the media helper (host\Viewer.MediaHelper) as a Release for each platform and puts its four files into the export's runtime
+#   1a. builds the media helper (host\Viewer.MediaHelper; the step is tools\add-media-helper.ps1, shared with the shipping export in s1.ps1) as a Release for each platform and puts its four files into the export's runtime
 #      folder (data_Viewer.Godot_*), where it runs on the export's own .NET runtime and brings none (core\Viewer.Core\Media\Helper\ShippedMediaHelper.cs
 #      names the files); on Windows it then starts the helper from the export, which must say it is ready. Nothing of the video engine goes in;
 #   1b. refuses (exit 1, before anything is packed) an export that holds the viewer's saved-login file (remembered-logins.dat) or
@@ -125,17 +125,10 @@ if (-not $NoExport) {
         $stale = @($fresh | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Item -LiteralPath $_).LastWriteTime -lt $start })
         if ($exit -ne 0 -or $data.Count -ne 1 -or $stale.Count -gt 0) { Write-Output "package: export $p failed (exit $exit; data folders $($data.Count); missing or stale: $($stale -join ', '))"; exit 1 }
         Write-Output "  export  $p  ok"
-        # ---- 1a. the media helper, a Release build, into the export's runtime folder ----
+        # ---- 1a. the media helper, through the step the shipping export uses too (tools\add-media-helper.ps1) ----
         $helperOut = Join-Path (Join-Path $Exports "helper-build") $p
-        $ErrorActionPreference = "Continue"
-        $helperLog = & dotnet publish (Join-Path $repo "host\Viewer.MediaHelper\Viewer.MediaHelper.csproj") -c Release -r $t.Rid --self-contained true -nodeReuse:false -p:UseSharedCompilation=false -o $helperOut 2>&1
-        $helperExit = $LASTEXITCODE
-        $ErrorActionPreference = "Stop"
-        if ($helperExit -ne 0) { $helperLog | Select-Object -Last 20 | ForEach-Object { Write-Output "    $_" }; Write-Output "package: the media helper did not build for $p (exit $helperExit)"; exit 1 }
-        $helperFiles = if ($t.Os -eq "windows") { @("Viewer.MediaHelper.exe", "Viewer.MediaHelper.dll", "Viewer.MediaHelper.deps.json", "Viewer.MediaHelper.runtimeconfig.json") } else { @("Viewer.MediaHelper", "Viewer.MediaHelper.dll", "Viewer.MediaHelper.deps.json", "Viewer.MediaHelper.runtimeconfig.json") }
-        foreach ($hf in $helperFiles) { Copy-FileNew (Join-Path $helperOut $hf) (Join-Path $data[0].FullName $hf) }
-        $helperBytes = ($helperFiles | ForEach-Object { (Get-Item -LiteralPath (Join-Path $data[0].FullName $_)).Length } | Measure-Object -Sum).Sum
-        Write-Output ("  helper  {0}  4 files, {1:N0} bytes, into {2}" -f $p, $helperBytes, $data[0].Name)
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "add-media-helper.ps1") -Repo $repo -DataFolder $data[0].FullName -Rid $t.Rid -Os $t.Os -WorkFolder $helperOut | ForEach-Object { Write-Output "  $_" }
+        if ($LASTEXITCODE -ne 0) { Write-Output "package: the media helper step failed for $p"; exit 1 }
         if ($t.Os -eq "windows") {
             # it runs on the export's own runtime: started from the export it says it is ready, and ends when told to
             $psi = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $data[0].FullName "Viewer.MediaHelper.exe")

@@ -7,7 +7,7 @@ viewer can offer is built into it (`EmbeddedPackManifest`): https addresses only
 build. A release whose list holds no pack makes no offer, no hover note and no message. With a video pack listed for the system, a click on a
 face with video offers the download, and once the pack is in, the face goes on to the question about its site.
 
-Every release package does carry the media helper program (four files, about 250 KB, in the runtime folder of the export, where it runs on the
+Every release package, and the shipping build made for local use, carries the media helper program (both add it through `tools/add-media-helper.ps1`) (four files, about 250 KB, in the runtime folder of the export, where it runs on the
 export's own .NET runtime and brings none). It is a release build and takes no command-line switch. It is not started, and no engine is
 loaded, until a video pack is installed; nothing in a shipping build reaches it yet.
 

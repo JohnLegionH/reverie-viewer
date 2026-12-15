@@ -74,29 +74,24 @@ public partial class Main
         }
 #endif
         var manifest = json is null ? EmbeddedPackManifest.Load(platform) : PackManifest.Parse(json, platform, allowLoopbackHttp: loopbackHttp);
-        if (!manifest.ListsAnyPack)
-            return;   // no pack is listed: no store, no offers, no folder, as before any offer existed
-        string folder;
+        PackOffers? offers;
+        PackStore? store;
         try
         {
-            folder = DataDirectories.PacksFolder(DataDirectories.Current, System.Environment.GetEnvironmentVariable, Viewer.Core.Identity.ViewerIdentity.DataFolderName);
+            // with no pack in the list core makes nothing: no store, no offers, and the folder is not even looked up
+            offers = VideoPackPrompt.Open(manifest, () => DataDirectories.PacksFolder(DataDirectories.Current, System.Environment.GetEnvironmentVariable, Viewer.Core.Identity.ViewerIdentity.DataFolderName),
+                loopbackHttp, _packSessionAnswers, new PackAsker(this), out store);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Log.Info("media.pack.folder-unknown", CoreLog.F("reason", e.GetType().Name));
             return;
         }
+        if (offers is null)
+            return;
         _packManifest = manifest;
-        _packStore = new PackStore(folder, allowLoopbackHttp: loopbackHttp);
-        _packs = new PackOffers(manifest, _packStore, _packSessionAnswers, new PackAsker(this));
-    }
-
-    /// <summary>What a click on a face with video does while the video pack is not there (see <see cref="VideoPackPrompt"/>).</summary>
-    private VideoPackStep VideoPackStepNow()
-    {
-        if (!_packsLooked)
-            LookForPacks();
-        return _packs is null ? VideoPackStep.None : VideoPackPrompt.For(_packManifest, videoReady: _media is { Video: not null });
+        _packStore = store;
+        _packs = offers;
     }
 
     /// <summary>Every frame.</summary>
@@ -125,12 +120,12 @@ public partial class Main
             Log.Info("media.pack.finished", CoreLog.F("pack", done.Offer.Id), CoreLog.F("version", done.Offer.Version), CoreLog.F("result", done.Result.ToString()));
             var clicked = _packClickFace;
             _packClickFace = null;
+            if (done.Result == PackInstallResult.Installed && _media is null)
+                _mediaHelperLooked = false;   // look for the helper again, now that there is a pack to play with (also after a download from Preferences)
             if (done.Result == PackInstallResult.Installed && clicked is not null)
             {
                 // the offer came from a click: no box about it, the video goes on to the question about its site
                 _packResumeFace = clicked;
-                if (_media is null)
-                    _mediaHelperLooked = false;   // look for the helper again, now that there is a pack to play with
             }
             else if (done.Result != PackInstallResult.Cancelled)
                 _packWaitingWord = done;
@@ -167,6 +162,29 @@ public partial class Main
         }
         else if (_media is not { Video: not null })
             ShowMediaBoxes();   // the notes a click on a face with video leaves while there is no video player to carry them
+    }
+
+    /// <summary>What the Preferences row for the video pack asks: how the pack stands, a download (the usual offer), and a removal.</summary>
+    private VideoPackPrefs MakeVideoPackPrefs() => new(VideoPackRowNow, () => WantPack("video", again: true), RemoveVideoPack);
+
+    private VideoPackRowInfo VideoPackRowNow()
+    {
+        if (!_packsLooked)
+            LookForPacks();
+        return VideoPackRow.For(_packManifest, _packStore, _packs?.IsDownloading("video") ?? false);
+    }
+
+    /// <summary>
+    /// Removes the video pack for the person: the faces that play stop and the helper ends first (it keeps the engine's library open, and a folder
+    /// with an open file cannot be removed), then the pack goes. The next click on a face with video offers the pack again.
+    /// </summary>
+    private bool RemoveVideoPack()
+    {
+        if (_packs is not { } packs)
+            return false;
+        bool removed = VideoPackRemoval.Run(StopMediaFaces, () => { EndMediaSurfaces(); _mediaHelperLooked = false; }, () => packs.Remove("video"));
+        Log.Info("media.pack.removed", CoreLog.F("pack", "video"), CoreLog.F("removed", removed));
+        return removed;
     }
 
     private PackWant WantPack(string id, bool again = false)

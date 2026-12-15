@@ -168,6 +168,15 @@ public partial class TestRender
     }
 
     /// <summary>The Open (object contents) window listing the example box's items, and the Buy window offering a copy of it. No session or grid.</summary>
+    /// <summary>The video pack row of a render case: how the pack stands in each state the row shows.</summary>
+    private static Viewer.Core.Media.Packs.VideoPackRowInfo ExampleVideoPack(string state) => state switch
+    {
+        "installed" => new(Viewer.Core.Media.Packs.VideoPackRowState.Installed, "3.0.21", 14_400_000),
+        "downloading" => new(Viewer.Core.Media.Packs.VideoPackRowState.Downloading, null, 0),
+        "unavailable" => new(Viewer.Core.Media.Packs.VideoPackRowState.NotAvailableHere, null, 0),
+        _ => new(Viewer.Core.Media.Packs.VideoPackRowState.NotInstalled, null, 0),
+    };
+
     private static void ExampleTrade(InteractFeature.Panels interact, ShellRoot shell, string scene)
     {
         static Guid G(int n) => new($"00000000-0000-4000-8000-{n:D12}");

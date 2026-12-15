@@ -536,9 +536,9 @@ public sealed class PackTests : IDisposable
     }
 
     [Theory]
-    [InlineData(52_000_000L, "52\u00A0MB")]
-    [InlineData(172_600_000L, "173\u00A0MB")]
-    [InlineData(1_000_001L, "2\u00A0MB")]
-    [InlineData(900L, "1\u00A0MB")]
+    [InlineData(52_000_000L, "52\u2060\u00A0\u2060MB")]
+    [InlineData(172_600_000L, "173\u2060\u00A0\u2060MB")]
+    [InlineData(1_000_001L, "2\u2060\u00A0\u2060MB")]
+    [InlineData(900L, "1\u2060\u00A0\u2060MB")]
     public void The_size_shown_is_never_smaller_than_the_download(long bytes, string shown) => Assert.Equal(shown, MediaPackSettings.SizeText(bytes));
 }

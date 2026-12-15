@@ -79,7 +79,9 @@ public partial class TestRender
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
-        "media-hint-pack", "media-note-novideo", "media-note-packrefused", "media-note-packbusy",
+        "media-hint-pack", "media-note-novideo", "media-note-packbusy",
+        "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable",
+        "preferences-videopack-none-150", "preferences-videopack-none-200", "preferences-videopack-installed-150", "preferences-videopack-installed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
     ];
@@ -409,6 +411,11 @@ public partial class TestRender
         // "media-settings-sites": the media settings window with its content scrolled to the allowed-sites section
         bool sitesView = scene.StartsWith("media-settings-sites", StringComparison.Ordinal);
         int pct = scene.EndsWith("-150", StringComparison.Ordinal) ? 150 : scene.EndsWith("-200", StringComparison.Ordinal) ? 200 : 100;
+        // "preferences-videopack-<state>": the Sound page with More open, the video pack row in that state (none, installed, downloading or unavailable)
+        const string VideoPackScene = "preferences-videopack-";
+        string? videoPackState = scene.StartsWith(VideoPackScene, StringComparison.Ordinal) ? scene[VideoPackScene.Length..].Replace("-150", "").Replace("-200", "") : null;
+        if (videoPackState is not null)
+            scene = "preferences-sound-open";
         bool soundOpen = scene.StartsWith("preferences-sound-open", StringComparison.Ordinal);
         if (scene.StartsWith("preferences-sound", StringComparison.Ordinal))
             scene = soundOpen ? "preferences-sound" : scene;
@@ -558,7 +565,6 @@ public partial class TestRender
                 packHint.ShowAt(strings.Get("media.hint.getpack"), new Vector2(420, 260), shell.MainView.Size);
                 break;
             case "media-note-novideo":   // a click where the built-in list has a video pack for other systems only
-            case "media-note-packrefused":   // a click after Not now
             case "media-note-packbusy":   // a click while the pack downloads
                 rig.Viewport.GuiEmbedSubwindows = true;
                 var packNote = Main.BuildMediaRefusal(strings);
@@ -663,6 +669,8 @@ public partial class TestRender
                 if (scene == "objectinfo")
                     ExampleObjectInfo(noticePanels, shell);
                 var prefs = PreferencesFeature.Install(shell, settings, () => 0, () => false);
+                if (videoPackState is not null)
+                    prefs.VideoPack = new VideoPackPrefs(() => ExampleVideoPack(videoPackState), () => { }, () => true);
                 if (scene.StartsWith("preferences", StringComparison.Ordinal))
                     prefs.ShowCategory(scene == "preferences" ? "interface" : scene["preferences-".Length..]);   // "preferences" is the Interface page
                 if (scene.StartsWith("commandlist", StringComparison.Ordinal))

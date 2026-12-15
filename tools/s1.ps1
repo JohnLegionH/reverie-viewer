@@ -129,6 +129,19 @@ $size = (Get-ChildItem -LiteralPath $build -Recurse -File | Where-Object { $_.Fu
 $rc = Get-Content -Raw -LiteralPath (Join-Path $build "data_Viewer.Godot_windows_x86_64\Viewer.Godot.runtimeconfig.json") | ConvertFrom-Json
 $selfContained = [bool]($rc.runtimeOptions.includedFrameworks)
 Add-Case "export" "PASS" ("export ok; self-contained={0}; size={1:N1} MiB" -f $selfContained, ($size / 1MB)) $secs
+# The media helper: the same step the release packages use (tools\add-media-helper.ps1), so the shipping build carries the helper's four files exactly
+# as a package does. An export that was made before (-BuildFolder) is only checked, with the same script.
+$helperScript = Join-Path $PSScriptRoot "add-media-helper.ps1"
+$helperData = Join-Path $build "data_Viewer.Godot_windows_x86_64"
+$helperArgs = @("-Repo", $repo, "-DataFolder", $helperData)
+if ($existing) { $helperArgs += "-Test" } else { $helperArgs += @("-Rid", "win-x64", "-Os", "windows", "-WorkFolder", (Join-Path $results "helper-build")) }
+$helperOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $helperScript @helperArgs
+if ($LASTEXITCODE -ne 0) {
+    Add-Case "helper_files" "FAIL" ("the export lacks a media helper file: " + (($helperOutput | Out-String).Trim())) 0
+    Write-JUnit
+    exit 1
+}
+Add-Case "helper_files" "PASS" (($helperOutput | Out-String).Trim()) 0
 # The stamp: the commit this export was made from, read by tools\render.ps1 (it refuses a render of any other build).
 if (-not $existing) {
     . (Join-Path $PSScriptRoot "build-stamp.ps1")

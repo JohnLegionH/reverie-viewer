@@ -53,6 +53,19 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
         }
     }
 
+    /// <summary>The size in bytes of the files of an installed pack; 0 when they cannot be read.</summary>
+    public long SizeOf(InstalledPack pack)
+    {
+        try
+        {
+            return new DirectoryInfo(pack.Folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
     /// <summary>Whether the installed pack may be used. A version the manifest has withdrawn may not.</summary>
     public PackState State(string id, PackManifest manifest) =>
         Find(id) is not { } pack ? PackState.NotInstalled

@@ -270,6 +270,30 @@ public partial class Main
     /// </summary>
     private static bool PlayVideo(MediaSurfaces media, string key, (Uri Address, bool Loop) want) => media.Video?.Start(media.Helper, key, want) ?? false;
 
+    /// <summary>Stops every face that plays: each waits for a click again, its surface and picture are released and the faces show their own textures.</summary>
+    private void StopMediaFaces()
+    {
+        if (_media is not { } media)
+            return;
+        media.Starts.Forget(new HashSet<string>(StringComparer.Ordinal));
+        media.PlannedFaces = new HashSet<string>(StringComparer.Ordinal);
+        media.Playing.Clear();
+        media.Helper.Show([], VideoSurfaceSide);
+        foreach (var (key, surface) in media.Shown)
+        {
+            _mediaMixer.Drop(key);
+            surface.Texture.Dispose();
+            surface.Picture.Dispose();
+        }
+        media.Shown.Clear();
+        if (_presenter?.Prims is { } layer)
+        {
+            layer.LiveTexture = null;
+            layer.LiveTexturesChanged();
+            media.Layer = null;
+        }
+    }
+
     private void EndMediaSurfaces()
     {
         if (_media is { } media)

@@ -138,10 +138,12 @@ public sealed class ShippedHelperTests
     [Fact]
     public void The_packaging_script_builds_the_helper_as_a_release_and_the_scan_expects_what_it_adds()
     {
+        // the helper is built and its four files named in the step the shipping export and the package script share
+        string shared = Source("tools", "add-media-helper.ps1");
         string package = Source("tools", "package.ps1");
-        Assert.Contains("host\\Viewer.MediaHelper\\Viewer.MediaHelper.csproj\") -c Release -r $t.Rid --self-contained true", package);
+        Assert.Contains("host\\Viewer.MediaHelper\\Viewer.MediaHelper.csproj\") -c Release -r $Rid --self-contained true", shared);
         foreach (var file in ShippedMediaHelper.Files(windows: true).Concat(ShippedMediaHelper.Files(windows: false)))
-            Assert.Contains("\"" + file + "\"", package);
+            Assert.Contains("\"" + file + "\"", shared);
         Assert.Contains("($f.Name -eq \"Viewer.MediaHelper\")", package);   // the Linux launcher is packed as an executable
         // the scan's count of passed tests: the five shipping tests of the class and the three of the helper
         Assert.Matches(new Regex(@"notmatch ""Passed:\\s\+8,"""), package);

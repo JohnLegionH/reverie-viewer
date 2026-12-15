@@ -255,7 +255,7 @@ Package versions are pinned in `Directory.Packages.props` and the `packages.lock
   runtime pack's `THIRD-PARTY-NOTICES.TXT` (46 notices) is copied unchanged to
   `ThirdPartyLicenses/THIRD-PARTY-NOTICES-dotnet-runtime-10.0.11.txt`.
   The launcher of the media helper program (`Viewer.MediaHelper.exe`, and `Viewer.MediaHelper` on Linux) is the .NET host program (Microsoft.NETCore.App.Host, same release and notice)
-  host program, copied by `dotnet publish` and given the helper's name; it is under the same notice.
+  copied by `dotnet publish` and given the helper's name; it is under the same notice.
 - **Microsoft.Bcl.AsyncInterfaces, Microsoft.Extensions.Configuration, .Configuration.Abstractions, .Configuration.Binder,
   .DependencyInjection, .DependencyInjection.Abstractions, .Logging, .Logging.Abstractions, .Logging.Configuration,
   .Logging.Console, .ObjectPool, .Options, .Options.ConfigurationExtensions, .Primitives and System.Threading.RateLimiting

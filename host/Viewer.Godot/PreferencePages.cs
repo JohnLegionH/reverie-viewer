@@ -29,6 +29,7 @@ public sealed partial class PrefPageView : ScrollContainer
     private readonly List<Label> _accountNotes = new();
     private readonly Dictionary<string, Control> _controls = new();
     private readonly Func<UiSounds?> _sounds;
+    private readonly Func<VideoPackPrefs?> _videoPack;
     private readonly Dictionary<UiSoundSlot, (Label Note, OptionButton Source)> _soundStatus = new();
     private double _statusAge;
     private bool _syncing;
@@ -64,10 +65,11 @@ public sealed partial class PrefPageView : ScrollContainer
     public float NeededWidth => FindChild("page", false, false) is Control box ? box.GetCombinedMinimumSize().X : 0;
 
     public PrefPageView(StringTable strings, PrefPage page, Func<PreferencesModel> model, Action<string, bool> say,
-        Func<int>? clearCache, Func<bool>? clearNames, Func<UiSounds?>? sounds = null)
+        Func<int>? clearCache, Func<bool>? clearNames, Func<UiSounds?>? sounds = null, Func<VideoPackPrefs?>? videoPack = null)
     {
         _strings = strings;
         _sounds = sounds ?? (() => null);
+        _videoPack = videoPack ?? (() => null);
         _model = model;
         _say = say;
         Page = page;
@@ -431,8 +433,11 @@ public sealed partial class PrefPageView : ScrollContainer
 
     public override void _Process(double delta)
     {
+        if (!IsVisibleInTree())
+            return;
+        RefreshVideoPackRow(delta);
         // a grid sound's answer arrives later than the edit that asked for it
-        if (_soundStatus.Count == 0 || !IsVisibleInTree())
+        if (_soundStatus.Count == 0)
             return;
         _statusAge += delta;
         if (_statusAge < 0.5)

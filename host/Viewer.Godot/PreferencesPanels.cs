@@ -85,6 +85,9 @@ public sealed partial class PreferencesPanel : VBoxContainer
     /// <summary>The interface sounds, for the Sound page's Play buttons and the grid's answers (null: none yet).</summary>
     public Viewer.Shell.Sound.UiSounds? Sounds { get; set; }
 
+    /// <summary>What the Sound page's video pack row asks of the viewer (null: no row).</summary>
+    public VideoPackPrefs? VideoPack { get; set; }
+
 
     /// <summary>The page logic for the ordinary pages.</summary>
     public PreferencesModel Model => _model;
@@ -187,7 +190,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         _interfaceScroll = scroll;
         foreach (var pageId in Enum.GetValues<PrefPage>())
         {
-            var view = new PrefPageView(strings, pageId, () => _model, Say, clearCache, clearNames, () => Sounds) { Visible = false };
+            var view = new PrefPageView(strings, pageId, () => _model, Say, clearCache, clearNames, () => Sounds, () => VideoPack) { Visible = false };
             content.AddChild(view);
             _views[pageId] = view;
         }

@@ -55,6 +55,9 @@ public sealed class PackOffers(PackManifest manifest, PackStore store, IPackAnsw
         return PackWant.Asking;
     }
 
+    /// <summary>A download of <paramref name="id"/> runs now.</summary>
+    public bool IsDownloading(string id) => _download is { } running && running.Offer.Id == id;
+
     /// <summary>The person asks for the pack themselves: an earlier no is forgotten.</summary>
     public PackWant AskAgain(string id)
     {

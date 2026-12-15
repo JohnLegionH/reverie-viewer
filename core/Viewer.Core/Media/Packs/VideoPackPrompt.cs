@@ -14,6 +14,24 @@ public enum VideoPackStep
     NotAvailable,
 }
 
+/// <summary>What a click on a face with video does while the video pack is not there.</summary>
+public enum VideoPackClick
+{
+    /// <summary>Nothing: no note, no offer.</summary>
+    None,
+    /// <summary>The offer to download the pack is raised.</summary>
+    Offer,
+    /// <summary>The note that video is not available on this system yet.</summary>
+    NotAvailable,
+}
+
+/// <summary>What a face with video shows and does while the video pack is not there: the note beside the pointer and what a click does.</summary>
+public readonly record struct VideoPackFaceResponse(bool Hint, VideoPackClick Click)
+{
+    /// <summary>No hint, no offer and no message.</summary>
+    public static VideoPackFaceResponse Nothing => new(false, VideoPackClick.None);
+}
+
 public static class VideoPackPrompt
 {
     public static VideoPackStep For(PackManifest manifest, bool videoReady) =>
@@ -21,6 +39,36 @@ public static class VideoPackPrompt
         : manifest.Offer("video") is not null ? VideoPackStep.Offer
         : manifest.ListsOtherSystemsFor("video") ? VideoPackStep.NotAvailable
         : VideoPackStep.None;
+
+    /// <summary>
+    /// The one place that decides what hovering over, and clicking, a face with video does while the pack is not there. With no pack entry in the
+    /// list (<see cref="EmbeddedPackManifest"/> today) it is <see cref="VideoPackFaceResponse.Nothing"/>, however the host asks: no offer, no hint
+    /// and no message.
+    /// </summary>
+    public static VideoPackFaceResponse Respond(PackManifest manifest, bool videoReady, bool faceHasVideo)
+    {
+        if (!faceHasVideo)
+            return VideoPackFaceResponse.Nothing;
+        return For(manifest, videoReady) switch
+        {
+            VideoPackStep.Offer => new VideoPackFaceResponse(true, VideoPackClick.Offer),
+            VideoPackStep.NotAvailable => new VideoPackFaceResponse(false, VideoPackClick.NotAvailable),
+            _ => VideoPackFaceResponse.Nothing,
+        };
+    }
+
+    /// <summary>
+    /// Makes what the offers need, or nothing: with no pack in the list there is no store, no offers and no folder (<paramref name="packsFolder"/>
+    /// is not even called), as before any offer existed. Returns null then.
+    /// </summary>
+    public static PackOffers? Open(PackManifest manifest, Func<string> packsFolder, bool allowLoopbackHttp, IPackAnswers answers, IPackAsker asker, out PackStore? store)
+    {
+        store = null;
+        if (!manifest.ListsAnyPack)
+            return null;
+        store = new PackStore(packsFolder(), allowLoopbackHttp);
+        return new PackOffers(manifest, store, answers, asker);
+    }
 }
 
 /// <summary>What is kept about the answers to an offer: for the session only. A no is forgotten when the person logs in again.</summary>

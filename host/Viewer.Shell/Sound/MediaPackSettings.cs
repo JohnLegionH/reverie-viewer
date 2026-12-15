@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-using System.Globalization;
 using Viewer.Core.Media.Packs;
 
 namespace Viewer.Shell.Sound;
@@ -28,5 +27,5 @@ public sealed class MediaPackSettings(Func<string, string?> read, Action<string,
     }
 
     /// <summary>A download's size in whole megabytes (a million bytes), rounded up so it is never shown smaller than it is.</summary>
-    public static string SizeText(long bytes) => Math.Max(1, (bytes + 999_999) / 1_000_000).ToString(CultureInfo.CurrentCulture) + "\u00A0MB";
+    public static string SizeText(long bytes) => PackSize.Text(bytes);
 }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Viewer.Core.Media.Packs;
 using Viewer.Shell;
 using Viewer.Shell.Sound;
 
@@ -112,6 +113,7 @@ public sealed partial class PrefPageView
         AddLabeledSetting(more, PreferenceCatalog.Find(UiSoundSettings.HealthThreshold.Key)!);
         // a switch of this section: a fifth option beside the others would add a row and push the closed Interface sounds header out of the page
         AddSetting(more, PreferenceCatalog.Find(AudioLevels.MediaAutoPlay.Key)!);
+        AddVideoPackRow(more);
 
         // Interface sounds: one line a sound, closed until opened, its header saying how many play
         var all = new Button { Name = "sound_all_" + UiSoundSettings.IdOf(UiSoundSource.Grid), Text = _strings.Get("prefs.sound.all_grid") };
@@ -126,6 +128,86 @@ public sealed partial class PrefPageView
         Section(page, "interface", true, () => _strings.Get("prefs.sound.summary", _model().InterfaceSoundsOn, PreferencesModel.InterfaceSoundCount), all, out var list);
         AddInterfaceTable(list);
         RefreshSoundStatus();
+    }
+
+    private HBoxContainer? _videoPackRow;
+    private Label? _videoPackStatus;
+    private Button? _videoPackButton;
+    private VideoPackRowInfo? _videoPackShown;
+    private double _videoPackAge;
+
+    /// <summary>
+    /// The video pack beside "Allow media to auto-play": how it stands (version and size, "Not installed", or that a download runs) and the button
+    /// for the next step, Download (raises the usual offer) or Remove. The row is not there while the viewer's list names no video pack for any
+    /// system, and is read again about twice a second while the page shows, since a download ends by itself.
+    /// </summary>
+    private void AddVideoPackRow(VBoxContainer box)
+    {
+        string label = _strings.Get("prefs.sound.videopack.label");
+        var row = new HBoxContainer { Name = "row_videopack", Visible = false, TooltipText = _strings.Get("prefs.sound.videopack.tip") };
+        row.AddThemeConstantOverride("separation", 10);
+        var caption = new Label { Name = "videopack_label", Text = label, CustomMinimumSize = new Vector2(LabelColumn, 0), AutowrapMode = TextServer.AutowrapMode.Off };
+        caption.AccessibilityName = label;
+        var status = new Label { Name = "videopack_status", AutowrapMode = TextServer.AutowrapMode.Off, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var button = new Button { Name = "videopack_button", Visible = false };
+        button.Pressed += VideoPackButtonPressed;
+        row.AddChild(caption);
+        row.AddChild(status);
+        row.AddChild(button);
+        box.AddChild(row);
+        (_videoPackRow, _videoPackStatus, _videoPackButton) = (row, status, button);
+        ShowVideoPack(null);
+        _sync["videopack"] = () => ReadVideoPack();
+    }
+
+    private void ReadVideoPack() => ShowVideoPack(_videoPack()?.State());
+
+    private void RefreshVideoPackRow(double delta)
+    {
+        if (_videoPackRow is null)
+            return;
+        _videoPackAge += delta;
+        if (_videoPackAge < 0.5)
+            return;
+        _videoPackAge = 0;
+        ReadVideoPack();
+    }
+
+    private void ShowVideoPack(VideoPackRowInfo? info)
+    {
+        if (_videoPackRow is not { } row || _videoPackStatus is not { } status || _videoPackButton is not { } button)
+            return;
+        if (info is null || info == _videoPackShown)
+        {
+            if (info is null)
+                row.Visible = false;
+            return;
+        }
+        _videoPackShown = info;
+        row.Visible = info.State != VideoPackRowState.Hidden;
+        (status.Text, button.Text, button.Visible) = info.State switch
+        {
+            VideoPackRowState.Installed => (_strings.Get("prefs.sound.videopack.installed", info.Version ?? "", PackSize.Text(info.Bytes)), _strings.Get("prefs.sound.videopack.remove"), true),
+            VideoPackRowState.NotInstalled => (_strings.Get("prefs.sound.videopack.none"), _strings.Get("prefs.sound.videopack.download"), true),
+            VideoPackRowState.Downloading => (_strings.Get("prefs.sound.videopack.downloading"), "", false),
+            VideoPackRowState.NotAvailableHere => (_strings.Get("prefs.sound.videopack.unavailable"), "", false),
+            _ => ("", "", false),
+        };
+        status.AccessibilityName = status.Text;
+        status.TooltipText = status.Text;
+        button.AccessibilityName = button.Text + " " + _strings.Get("prefs.sound.videopack.label");
+    }
+
+    private void VideoPackButtonPressed()
+    {
+        if (_videoPack() is not { } pack)
+            return;
+        if (_videoPackShown?.State == VideoPackRowState.Installed)
+            pack.Remove();
+        else
+            pack.Download();
+        _videoPackShown = null;
+        ReadVideoPack();
     }
 
     private HashSet<string> OpenSoundSections() =>

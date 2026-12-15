@@ -68,7 +68,14 @@ public sealed class HelperProcessLink : IHelperLink
 
     public void Dispose()
     {
-        try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(5000);   // its files (the engine's library) are free once it is gone, which a removal of the video pack waits for
+            }
+        }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         CloseJobForTest();
         _process.Dispose();

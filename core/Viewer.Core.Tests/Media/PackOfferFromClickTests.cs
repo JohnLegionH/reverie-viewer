@@ -110,7 +110,7 @@ public sealed class PackOfferFromClickTests
     }
 
     [Fact]
-    public void A_click_asks_once_and_a_refusal_is_not_asked_again_in_the_session()
+    public void A_plain_want_asks_once_and_a_refusal_is_not_asked_again_unless_the_person_asks_again()
     {
         var manifest = PackManifest.Parse(Manifest(("win-x64", "https://downloads.example.org/video.zip")), "win-x64");
         var asker = new CountingAsker();
@@ -137,12 +137,12 @@ public sealed class PackOfferFromClickTests
     public void The_new_words_are_in_the_catalogue_for_the_video_pack()
     {
         var strings = Source("host", "Viewer.Shell", "Strings", "en.json");
-        foreach (var key in new[] { "media.hint.getpack", "media.note.novideo", "media.note.packrefused", "media.note.packbusy", "media.pack.done.mismatch.video" })
+        foreach (var key in new[] { "media.hint.getpack", "media.note.novideo", "media.note.packbusy", "media.pack.done.mismatch.video" })
             Assert.Matches("\"" + Regex.Escape(key) + "\": \"[^\"]{10,}", strings);
         Assert.Contains("direct video links", Regex.Match(strings, "\"media.pack.ask.text.video\": \"([^\"]*)\"").Groups[1].Value);
         Assert.Contains("VLC", Regex.Match(strings, "\"media.pack.ask.text.video\": \"([^\"]*)\"").Groups[1].Value);
         Assert.Contains("not available on this system yet", Regex.Match(strings, "\"media.note.novideo\": \"([^\"]*)\"").Groups[1].Value);
-        Assert.Contains("one-time download", Regex.Match(strings, "\"media.hint.getpack\": \"([^\"]*)\"").Groups[1].Value);
+        Assert.Contains("download the video pack", Regex.Match(strings, "\"media.hint.getpack\": \"([^\"]*)\"").Groups[1].Value);
     }
 
     [Fact]
@@ -163,12 +163,12 @@ public sealed class PackOfferFromClickTests
     public void A_shipping_build_makes_no_pack_machinery_when_the_manifest_lists_nothing()
     {
         var source = Source("host", "Viewer.Godot", "Main.MediaPacks.cs");
-        // the built-in manifest is read, and with no pack in it nothing is made: no store, no offers, no folder
-        int load = source.IndexOf("EmbeddedPackManifest.Load", StringComparison.Ordinal);
-        Assert.True(load > 0);
-        int guard = source.IndexOf("ListsAnyPack", load, StringComparison.Ordinal);
-        int made = source.IndexOf("new PackStore", load, StringComparison.Ordinal);
-        Assert.True(guard > 0 && made > guard, "a manifest with no pack must return before any store is made");
+        // the built-in manifest is read, and core makes the store, the offers and the folder only when a pack is listed (VideoPackGateTests runs that
+        // with the real list); the host makes none of them itself
+        Assert.Contains("EmbeddedPackManifest.Load", source);
+        Assert.Contains("VideoPackPrompt.Open(", source);
+        Assert.DoesNotContain("new PackStore", source);
+        Assert.DoesNotContain("new PackOffers", source);
     }
 
     [Fact]

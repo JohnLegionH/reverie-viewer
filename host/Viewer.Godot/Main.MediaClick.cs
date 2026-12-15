@@ -35,12 +35,25 @@ public partial class Main
         return VideoWants.PlayableFaceKey(session.ObjectsWithMedia(), hit.FullId, hit.Face);
     }
 
-    /// <summary>The key of the face with video under a pick while the video pack is not there, or null (no pack is listed, or none of this kind of face is there).</summary>
-    private string? PackFaceAt(PickResult pick)
+    /// <summary>
+    /// The key of the face with video under a pick while the video pack is not there, with what core says hovering and clicking it do; null when
+    /// there is nothing to say or do (no pack is listed, or no face with video is there).
+    /// </summary>
+    private (string Key, VideoPackFaceResponse Response)? PackFaceAt(PickResult pick)
     {
         if (_media is { Video: not null } || _interactFor is not { } session || _edit is { BuildMode: true } || pick is not { Kind: PickKind.Object, Hit: { } hit })
             return null;
-        return VideoPackStepNow() == VideoPackStep.None ? null : VideoWants.PlayableFaceKey(session.ObjectsWithMedia(), hit.FullId, hit.Face);
+        string? key = VideoWants.PlayableFaceKey(session.ObjectsWithMedia(), hit.FullId, hit.Face);
+        var response = PackResponse(faceHasVideo: key is not null);
+        return key is null || response == VideoPackFaceResponse.Nothing ? null : (key, response);
+    }
+
+    /// <summary>What a face with video does while the pack is not there: core's rule, which says nothing when the built-in list names no pack.</summary>
+    private VideoPackFaceResponse PackResponse(bool faceHasVideo)
+    {
+        if (!_packsLooked)
+            LookForPacks();
+        return VideoPackPrompt.Respond(_packManifest, videoReady: _media is { Video: not null }, faceHasVideo);
     }
 
     /// <summary>The left button went down over the world: starts or stops the media of the face under it.</summary>
@@ -48,26 +61,26 @@ public partial class Main
     {
         if (MediaFaceAt(pick) is { } key && _media is { } media)
             StartMediaFace(media, key);
-        else if (PackFaceAt(pick) is { } packKey)
-            PackFaceClicked(packKey);
+        else if (PackFaceAt(pick) is { } pack)
+            PackFaceClicked(pack.Key, pack.Response);
     }
 
     /// <summary>A click on a face with video while the video pack is not there: the offer, or the word that this system has none yet.</summary>
-    private void PackFaceClicked(string key)
+    private void PackFaceClicked(string key, VideoPackFaceResponse response)
     {
         if (!UserSettings(null).Get(AudioLevels.MediaOn))
         {
             _mediaNotes.Enqueue(("media.note.off", 0));
             return;
         }
-        if (VideoPackStepNow() == VideoPackStep.NotAvailable)
+        if (response.Click == VideoPackClick.NotAvailable)
         {
             Log.Info("media.pack.click", CoreLog.F("surface", key), CoreLog.F("result", "NotAvailable"));
             _mediaNotes.Enqueue(("media.note.novideo", 0));
             return;
         }
         _packClickFace = key;   // the video goes on from here once the pack is in
-        var want = WantPack("video");
+        var want = WantPack("video", again: true);   // a click always raises the offer again after Not now
         Log.Info("media.pack.click", CoreLog.F("surface", key), CoreLog.F("result", want.ToString()));
         switch (want)
         {
@@ -75,10 +88,6 @@ public partial class Main
                 break;   // the question is on its way to the screen
             case PackWant.Downloading:
                 _mediaNotes.Enqueue(("media.note.packbusy", 0));
-                break;
-            case PackWant.Refused:
-                _packClickFace = null;
-                _mediaNotes.Enqueue(("media.note.packrefused", 0));
                 break;
             case PackWant.Ready:
                 // the pack is in, the player is not yet made: the face starts when it is
@@ -128,7 +137,7 @@ public partial class Main
     private void MediaFaceHovered(PickResult pick, Vector2 at)
     {
         string? key = MediaFaceAt(pick);
-        if (key is null && _shell is not null && VideoPackStepNow() == VideoPackStep.Offer && PackFaceAt(pick) is not null)
+        if (key is null && _shell is not null && PackFaceAt(pick) is { Response.Hint: true })
         {
             // video would play here, but needs the one-time download first
             _mediaHovered = true;
