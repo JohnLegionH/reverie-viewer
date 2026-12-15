@@ -466,15 +466,15 @@ public partial class AutomationHost : Node
             }
             case "ui_sounds":   // {action: log|clear|play|state|find|close_window, slot?, name?}: the interface sounds' decisions, a slot played as its Play button does, where a control is, a window closed (development builds only)
                 return m.UiSoundsCall(Str(call.Body, "action") ?? "log", Str(call.Body, "slot"), Str(call.Body, "name")) is { } snd ? AutomationReply.Ok(snd) : AutomationReply.Error(409, "no sounds");
-            case "media_pack":   // {action: state|want|ask_again|remove|yes|no, id}: how an optional pack stands, a want for it as the viewer would raise one, and its removal (development builds only)
+            case "media_pack":   // {action: state|want|ask_again|remove|yes|no|close_word, id}: how an optional pack stands, a want for it as the viewer would raise one, and its removal (development builds only)
             {
                 string packAction = Str(call.Body, "action") ?? "state", packId = Str(call.Body, "id") ?? "video";
                 // video: the parcel and face video's state and the answers a person gives (id: state|allow|dont|close_refusal|on|off|mute|unmute|autoplay|noautoplay)
                 if (packAction == "video")
                     return packId is "state" or "allow" or "dont" or "close_refusal" or "on" or "off" or "mute" or "unmute" or "autoplay" or "noautoplay"
                         ? AutomationReply.Ok(m.MediaVideoCall(packId)) : AutomationReply.Error(400, "id must be state, allow, dont, close_refusal, on, off, mute, unmute, autoplay or noautoplay");
-                return packAction is "state" or "want" or "ask_again" or "remove" or "yes" or "no"
-                    ? AutomationReply.Ok(m.MediaPackCall(packAction, packId)) : AutomationReply.Error(400, "action must be state, want, ask_again, remove, yes, no or video");
+                return packAction is "state" or "want" or "ask_again" or "remove" or "yes" or "no" or "close_word"
+                    ? AutomationReply.Ok(m.MediaPackCall(packAction, packId)) : AutomationReply.Error(400, "action must be state, want, ask_again, remove, yes, no, close_word or video");
             }
             case "world_sounds":   // {action: state|clear|feed, events?, objects?, listener?}: sounds in the world: each source, where it plays and at what gain, the decisions; feed (without a session) puts sound events into a service made for the check (development builds only)
                 return m.WorldSoundsCall(Str(call.Body, "action") ?? "state", call.Body) is { } ws ? AutomationReply.Ok(ws) : AutomationReply.Error(409, "no sounds");

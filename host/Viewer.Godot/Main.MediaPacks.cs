@@ -246,6 +246,8 @@ public partial class Main
             _packAsk.Hide();   // the person pressing Download or Not now
             AnswerPack(action == "yes");
         }
+        if (action == "close_word")
+            _packDone?.Hide();
         string? want = action switch { "want" => WantPack(id).ToString(), "ask_again" => WantPack(id, again: true).ToString(), _ => null };
         bool? removed = action == "remove" ? _packs?.Remove(id) ?? false : null;
         if (action == "remove" && _packWaitingWord?.Offer.Id == id)
