@@ -48,6 +48,14 @@ public sealed class VideoPackManifestTests
     }
 
     [Fact]
+    public void The_manifest_file_holds_the_entry_built_into_the_viewer()
+    {
+        var file = PackManifest.Parse(File.ReadAllText(ManifestFile), "win-x64").Offer("video")!;
+        var built = EmbeddedPackManifest.Load("win-x64").Offer("video")!;
+        Assert.Equal(built, file);   // address, version, size and hash: one entry, kept in step
+    }
+
+    [Fact]
     public void The_manifest_entry_names_the_vlc_release_the_plugin_list_is_pinned_to_and_withdraws_nothing()
     {
         string pinned = File.ReadAllLines(Path.Combine(TestPaths.RepoRoot, "tools", "media-pack", "video-plugins.tsv"))
