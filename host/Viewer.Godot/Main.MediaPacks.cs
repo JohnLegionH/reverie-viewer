@@ -14,7 +14,7 @@ namespace Viewer.Godot;
 
 /// <summary>
 /// Optional media packs in the running viewer: the question before a download and the word on how it ended. The list of packs is the one
-/// built into the viewer (<see cref="EmbeddedPackManifest"/>); with no pack in it nothing here asks, downloads or makes a folder, and a
+/// built into the viewer (<see cref="EmbeddedPackManifest"/>); with no pack in it for this system nothing here asks, downloads or makes a folder, and a
 /// frame costs one test of a field. A click on a face with video, while the video pack is not there, raises the question for it; when the
 /// pack has arrived the video goes on to the question about the video's site for that same face. A development build may be given a
 /// list to try it with: NV_MEDIA_PACK_MANIFEST names a manifest file (its addresses may then be plain http on this computer), and

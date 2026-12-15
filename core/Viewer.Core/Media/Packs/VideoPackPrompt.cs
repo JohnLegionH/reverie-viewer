@@ -42,7 +42,7 @@ public static class VideoPackPrompt
 
     /// <summary>
     /// The one place that decides what hovering over, and clicking, a face with video does while the pack is not there. With no pack entry in the
-    /// list (<see cref="EmbeddedPackManifest"/> today) it is <see cref="VideoPackFaceResponse.Nothing"/>, however the host asks: no offer, no hint
+    /// list it is <see cref="VideoPackFaceResponse.Nothing"/>, however the host asks: no offer, no hint
     /// and no message.
     /// </summary>
     public static VideoPackFaceResponse Respond(PackManifest manifest, bool videoReady, bool faceHasVideo)

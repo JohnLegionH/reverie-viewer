@@ -28,10 +28,11 @@ public sealed class VideoPackRowTests
     [Fact]
     public void With_no_pack_entry_for_any_system_the_row_is_not_shown()
     {
-        var info = VideoPackRow.For(EmbeddedPackManifest.Load("win-x64"), store: null, downloading: false);
+        var none = PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64");
+        var info = VideoPackRow.For(none, store: null, downloading: false);
         Assert.Equal(VideoPackRowState.Hidden, info.State);
         // even with a pack folder on disk (an older viewer's), a list with no entry shows no row
-        Assert.Equal(VideoPackRowState.Hidden, VideoPackRow.For(EmbeddedPackManifest.Load("win-x64"), StoreWithPack("row-hidden", 1, 10), false).State);
+        Assert.Equal(VideoPackRowState.Hidden, VideoPackRow.For(none, StoreWithPack("row-hidden", 1, 10), false).State);
     }
 
     [Fact]

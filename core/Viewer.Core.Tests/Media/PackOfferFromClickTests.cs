@@ -22,10 +22,9 @@ public sealed class PackOfferFromClickTests
     private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([TestPaths.RepoRoot, .. parts]));
 
     [Fact]
-    public void The_manifest_built_into_the_viewer_lists_no_pack_at_all()
+    public void A_list_with_no_entry_lists_no_pack_at_all()
     {
-        // the first build to carry a pack entry changes this on purpose, together with the address and hash of the published file
-        var manifest = EmbeddedPackManifest.Load("win-x64");
+        var manifest = PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64");
         Assert.Null(manifest.Offer("video"));
         Assert.False(manifest.ListsAnyPack);
         Assert.False(manifest.ListsOtherSystems);
@@ -34,7 +33,7 @@ public sealed class PackOfferFromClickTests
     [Fact]
     public void With_no_entry_a_click_gets_no_offer_no_hint_and_no_message()
     {
-        var manifest = EmbeddedPackManifest.Load("win-x64");
+        var manifest = PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64");
         Assert.Equal(VideoPackStep.None, VideoPackPrompt.For(manifest, videoReady: false));
         Assert.Equal(VideoPackStep.None, VideoPackPrompt.For(PackManifest.Parse(null, "win-x64"), videoReady: false));
         Assert.Equal(VideoPackStep.None, VideoPackPrompt.For(PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64"), videoReady: false));

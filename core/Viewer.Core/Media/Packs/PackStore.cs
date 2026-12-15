@@ -31,6 +31,10 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
 
     private readonly TimeSpan _idle = idleTimeout ?? TimeSpan.FromSeconds(60);
 
+    /// <summary>Tests only: the handler a download goes through, so a redirect to a secure address can be tried with no certificate and no network.
+    /// It must not follow redirects itself.</summary>
+    internal Func<HttpMessageHandler>? HandlerFactory { get; init; }
+
     /// <summary>The installed pack with this id; null when there is none.</summary>
     public InstalledPack? Find(string id)
     {
@@ -143,7 +147,7 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
     private async Task<PackInstallResult> Download(PackOffer offer, string part, CancellationToken cancel)
     {
         // redirects are followed here, so that each address is checked before it is opened; no cookies and no sign-in are sent
-        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None };
+        using var handler = HandlerFactory?.Invoke() ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None };
         using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var url = offer.Url;
