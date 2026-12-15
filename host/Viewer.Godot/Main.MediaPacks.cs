@@ -13,8 +13,10 @@ using Viewer.Shell.Sound;
 namespace Viewer.Godot;
 
 /// <summary>
-/// Optional media packs in the running viewer: the question before a download and the word on how it ended. This version lists no
-/// pack, so nothing here asks, downloads or makes a folder, and a frame costs one test of a field. A development build may be given a
+/// Optional media packs in the running viewer: the question before a download and the word on how it ended. The list of packs is the one
+/// built into the viewer (<see cref="EmbeddedPackManifest"/>); with no pack in it nothing here asks, downloads or makes a folder, and a
+/// frame costs one test of a field. A click on a face with video, while the video pack is not there, raises the question for it; when the
+/// pack has arrived the video goes on to the question about the video's site for that same face. A development build may be given a
 /// list to try it with: NV_MEDIA_PACK_MANIFEST names a manifest file (its addresses may then be plain http on this computer), and
 /// NV_MEDIA_PACK_OFFER names a pack to ask about once the agent is logged in. A refusal given to such a list is kept apart.
 /// </summary>
@@ -24,6 +26,12 @@ public partial class Main
     private PackStore? _packStore;
     private ViewerSession? _packSession;
     private bool _packsLooked;
+    private PackManifest _packManifest = PackManifest.Empty;
+    private readonly SessionPackAnswers _packSessionAnswers = new();
+    /// <summary>The face whose click raised the offer: once the pack is in, its video goes on to the question about its site.</summary>
+    private string? _packClickFace;
+    /// <summary>The pack arrived for this face: it starts as soon as the video player is ready.</summary>
+    private string? _packResumeFace;
     private string? _packOfferAtLogin;
     private ConfirmationDialog? _packAsk;
     private AcceptDialog? _packDone;
@@ -46,28 +54,52 @@ public partial class Main
     private void LookForPacks()
     {
         _packsLooked = true;
+        string? platform = PackPlatform.Current() ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+        IPackAnswers? answers = null;
+        bool loopbackHttp = false;
+        string? json = null;
 #if NV_AUTOMATION
-        if (System.Environment.GetEnvironmentVariable("NV_MEDIA_PACK_MANIFEST") is not { Length: > 0 } path || !System.IO.Path.IsPathFullyQualified(path))
-            return;
-        string json;
+        if (System.Environment.GetEnvironmentVariable("NV_MEDIA_PACK_MANIFEST") is { Length: > 0 } path && System.IO.Path.IsPathFullyQualified(path))
+        {
+            try
+            {
+                json = System.IO.File.ReadAllText(path);
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            {
+                Log.Info("media.pack.manifest-unread", CoreLog.F("reason", e.GetType().Name));
+                return;
+            }
+            var settings = UserSettings(null);
+            answers = new MediaPackSettings(key => settings.GetText(key + "_test"), (key, text) => settings.SetText(key + "_test", text));
+            loopbackHttp = true;
+            _packOfferAtLogin = System.Environment.GetEnvironmentVariable("NV_MEDIA_PACK_OFFER");
+        }
+#endif
+        var manifest = json is null ? EmbeddedPackManifest.Load(platform) : PackManifest.Parse(json, platform, allowLoopbackHttp: loopbackHttp);
+        if (!manifest.ListsAnyPack)
+            return;   // no pack is listed: no store, no offers, no folder, as before any offer existed
         string folder;
         try
         {
-            json = System.IO.File.ReadAllText(path);
             folder = DataDirectories.PacksFolder(DataDirectories.Current, System.Environment.GetEnvironmentVariable, Viewer.Core.Identity.ViewerIdentity.DataFolderName);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            Log.Info("media.pack.manifest-unread", CoreLog.F("reason", e.GetType().Name));
+            Log.Info("media.pack.folder-unknown", CoreLog.F("reason", e.GetType().Name));
             return;
         }
-        var manifest = PackManifest.Parse(json, System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, allowLoopbackHttp: true);
-        var settings = UserSettings(null);
-        var answers = new MediaPackSettings(key => settings.GetText(key + "_test"), (key, text) => settings.SetText(key + "_test", text));
-        _packStore = new PackStore(folder, allowLoopbackHttp: true);
-        _packs = new PackOffers(manifest, _packStore, answers, new PackAsker(this));
-        _packOfferAtLogin = System.Environment.GetEnvironmentVariable("NV_MEDIA_PACK_OFFER");
-#endif
+        _packManifest = manifest;
+        _packStore = new PackStore(folder, allowLoopbackHttp: loopbackHttp);
+        _packs = new PackOffers(manifest, _packStore, answers ?? _packSessionAnswers, new PackAsker(this));
+    }
+
+    /// <summary>What a click on a face with video does while the video pack is not there (see <see cref="VideoPackPrompt"/>).</summary>
+    private VideoPackStep VideoPackStepNow()
+    {
+        if (!_packsLooked)
+            LookForPacks();
+        return _packs is null ? VideoPackStep.None : VideoPackPrompt.For(_packManifest, videoReady: _media is { Video: not null });
     }
 
     /// <summary>Every frame.</summary>
@@ -82,6 +114,9 @@ public partial class Main
             if (_packSession is not null)
                 packs.CancelQuestion();   // leaving takes an open question away; it is not an answer
             _packSession = session;
+            _packClickFace = _packResumeFace = null;
+            if (session is not null)
+                _packSessionAnswers.Clear();   // a Not now lasts until the next login
         }
         if (_packOfferAtLogin is { Length: > 0 } id && session is { IsEnded: false } && session.AgentId != Guid.Empty)
         {
@@ -91,10 +126,32 @@ public partial class Main
         if (packs.Poll() is { } done)
         {
             Log.Info("media.pack.finished", CoreLog.F("pack", done.Offer.Id), CoreLog.F("version", done.Offer.Version), CoreLog.F("result", done.Result.ToString()));
-            if (done.Result != PackInstallResult.Cancelled)
+            var clicked = _packClickFace;
+            _packClickFace = null;
+            if (done.Result == PackInstallResult.Installed && clicked is not null)
+            {
+                // the offer came from a click: no box about it, the video goes on to the question about its site
+                _packResumeFace = clicked;
+                if (_media is null)
+                    _mediaHelperLooked = false;   // look for the helper again, now that there is a pack to play with
+            }
+            else if (done.Result != PackInstallResult.Cancelled)
                 _packWaitingWord = done;
         }
-        if (_musicAsk is { Visible: true } || PackBoxUp)
+        if (_packResumeFace is { } resume)
+        {
+            if (_media is { Video: not null } playing)
+            {
+                _packResumeFace = null;
+                StartMediaFace(playing, resume);
+            }
+            else if (_mediaHelperLooked && _media is null)
+            {
+                _packResumeFace = null;   // there is no helper to play with: nothing more can be done for the click
+                Log.Info("media.pack.resume-failed");
+            }
+        }
+        if (_musicAsk is { Visible: true } || PackBoxUp || _mediaAsk is { Visible: true } || _mediaRefusal is { Visible: true })
             return;
         if (_packWaitingAsk is { } ask)
         {
@@ -109,8 +166,10 @@ public partial class Main
                 _packDone = BuildPackDone(strings);
                 AddChild(_packDone);
             }
-            ShowPackDone(_packDone, strings, word.Offer.Id, word.Result == PackInstallResult.Installed);
+            ShowPackDone(_packDone, strings, word.Offer.Id, PackWords.Outcome(word.Result));
         }
+        else if (_media is not { Video: not null })
+            ShowMediaBoxes();   // the notes a click on a face with video leaves while there is no video player to carry them
     }
 
     private PackWant WantPack(string id, bool again = false)
@@ -171,10 +230,11 @@ public partial class Main
         Name = "media_pack_done", OkButtonText = strings.Get("media.pack.done.ok"), DialogAutowrap = true,
     };
 
-    internal static void ShowPackDone(AcceptDialog dialog, StringTable strings, string id, bool installed)
+    /// <param name="outcome">"added", "mismatch" or "failed" (see <see cref="PackWords.Outcome"/>).</param>
+    internal static void ShowPackDone(AcceptDialog dialog, StringTable strings, string id, string outcome)
     {
         dialog.Title = strings.Get($"media.pack.title.{id}");
-        dialog.DialogText = strings.Get($"media.pack.done.{(installed ? "added" : "failed")}.{id}");
+        dialog.DialogText = strings.Get($"media.pack.done.{outcome}.{id}");
         PopupQuestion(dialog, PackBoxWidth);
     }
 

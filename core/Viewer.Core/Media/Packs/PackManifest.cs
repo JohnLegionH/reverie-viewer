@@ -22,6 +22,17 @@ public sealed class PackManifest
     private readonly Dictionary<string, PackOffer> _offers = new(StringComparer.Ordinal);
     private readonly HashSet<(string Id, string Version)> _withdrawn = [];
 
+    /// <summary>The list holds at least one complete, https entry for this platform, or for another.</summary>
+    public bool ListsAnyPack => _offers.Count > 0 || ListsOtherSystems;
+
+    /// <summary>The list holds a complete, usable entry, but only for other systems than the one it was read for.</summary>
+    public bool ListsOtherSystems => _otherSystems.Count > 0;
+
+    /// <summary>The list holds a complete, usable entry for the pack <paramref name="id"/>, but only for other systems.</summary>
+    public bool ListsOtherSystemsFor(string id) => _otherSystems.Contains(id) && !_offers.ContainsKey(id);
+
+    private readonly HashSet<string> _otherSystems = new(StringComparer.Ordinal);
+
     private PackManifest() { }
 
     public static PackManifest Empty { get; } = new();
@@ -42,14 +53,20 @@ public sealed class PackManifest
                     manifest._withdrawn.Add((id, version));
             foreach (var entry in Entries(root, "packs"))
             {
-                if (Text(entry, "platform") != platform
-                    || Text(entry, "id") is not { } id || !IsId(id)
+                if (Text(entry, "id") is not { } id || !IsId(id)
                     || Text(entry, "version") is not { } version || !IsVersion(version)
                     || !Uri.TryCreate(Text(entry, "url"), UriKind.Absolute, out var url) || !UrlAllowed(url, allowLoopbackHttp)
                     || !entry.TryGetProperty("bytes", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt64(out long bytes) || bytes <= 0 || bytes > MaxBytes
                     || Text(entry, "sha256") is not { Length: 64 } sha || !sha.All(char.IsAsciiHexDigit)
                     || manifest._withdrawn.Contains((id, version)))
                     continue;
+                if (Text(entry, "platform") is not { Length: > 0 } entryPlatform)
+                    continue;
+                if (entryPlatform != platform)
+                {
+                    manifest._otherSystems.Add(id);   // a usable entry, for another system: said so when asked for here
+                    continue;
+                }
                 manifest._offers.TryAdd(id, new PackOffer(id, version, url, bytes, sha.ToLowerInvariant()));
             }
         }

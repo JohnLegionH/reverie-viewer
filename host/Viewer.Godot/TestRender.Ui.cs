@@ -78,7 +78,8 @@ public partial class TestRender
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
-        "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200",
+        "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
+        "media-hint-pack", "media-note-novideo", "media-note-packrefused", "media-note-packbusy",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
     ];
@@ -551,6 +552,20 @@ public partial class TestRender
                 shell.MainView.AddChild(hint);
                 hint.ShowAt(strings.Get(scene == "media-hint" ? "media.hint.play" : "media.hint.stop"), new Vector2(420, 260), shell.MainView.Size);
                 break;
+            case "media-hint-pack":   // over a face with video while the video pack is not there
+                var packHint = new MediaHint();
+                shell.MainView.AddChild(packHint);
+                packHint.ShowAt(strings.Get("media.hint.getpack"), new Vector2(420, 260), shell.MainView.Size);
+                break;
+            case "media-note-novideo":   // a click where the built-in list has a video pack for other systems only
+            case "media-note-packrefused":   // a click after Not now
+            case "media-note-packbusy":   // a click while the pack downloads
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var packNote = Main.BuildMediaRefusal(strings);
+                shell.AddChild(packNote);
+                Main.ShowMediaNote(packNote, strings, scene.Replace("media-note-", "media.note.", StringComparison.Ordinal), 0);
+                askShown = packNote;
+                break;
             case "media-note-full":   // the word when a click would be the fifth face
             case "media-note-off":   // and when media is switched off
                 rig.Viewport.GuiEmbedSubwindows = true;
@@ -570,8 +585,15 @@ public partial class TestRender
                 rig.Viewport.GuiEmbedSubwindows = true;
                 var packDone = Main.BuildPackDone(strings);
                 shell.AddChild(packDone);
-                Main.ShowPackDone(packDone, strings, "web", installed: false);
+                Main.ShowPackDone(packDone, strings, "web", "failed");
                 askShown = packDone;
+                break;
+            case "pack-mismatch":   // the word after a download whose size or hash was not the listed one
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var packMismatch = Main.BuildPackDone(strings);
+                shell.AddChild(packMismatch);
+                Main.ShowPackDone(packMismatch, strings, "video", "mismatch");
+                askShown = packMismatch;
                 break;
             case "gestures-used":
                 ExampleGestureListUsed(shell);

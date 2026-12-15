@@ -2,7 +2,10 @@
 
 Playing video on a parcel or a prim needs a video engine. The viewer does not carry one: it is an optional download (a "pack",
 see the pack store in `core/Viewer.Core/Media/Packs/`), fetched only after the person agrees, with its size shown and its SHA-256
-checked. With no pack installed the viewer loads no engine, starts no helper program and shows no media menu entries.
+checked. With no pack installed the viewer loads no engine, starts no helper program and shows no media menu entries. The list of packs the
+viewer can offer is built into it (`EmbeddedPackManifest`): https addresses only, and no development setting can replace it in a release
+build. A release whose list holds no pack makes no offer, no hover note and no message. With a video pack listed for the system, a click on a
+face with video offers the download, and once the pack is in, the face goes on to the question about its site.
 
 Every release package does carry the media helper program (four files, about 250 KB, in the runtime folder of the export, where it runs on the
 export's own .NET runtime and brings none). It is a release build and takes no command-line switch. It is not started, and no engine is

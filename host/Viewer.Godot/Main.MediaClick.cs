@@ -7,6 +7,7 @@ using Viewer.Core.Diagnostics;
 using Viewer.Core.Interaction;
 using Viewer.Core.Media;
 using Viewer.Core.Media.Helper;
+using Viewer.Core.Media.Packs;
 using Viewer.Core.Media.Video;
 using Viewer.Shell.Sound;
 
@@ -15,7 +16,10 @@ namespace Viewer.Godot;
 /// <summary>
 /// A face with media waits for the person's click (see <see cref="FaceStarts"/>). A click on such a face starts its media, or stops it while it
 /// plays; hovering over it says so. The click goes on as any click does (a touch still reaches the object's script), and with the Build tools
-/// open a click only selects: it never starts or stops media. It exists only where a video pack is there (see <c>EnsureVideo</c>).
+/// open a click only selects: it never starts or stops media. It exists only where a video pack is there (see <c>EnsureVideo</c>). Where the
+/// viewer's built-in list names a video pack for this system and it is not there yet, a face with video says so when the pointer is over it,
+/// and a click raises the offer to download it (see <c>Main.MediaPacks.cs</c>); where the list names packs for other systems only, a click says
+/// video is not available on this system yet; with no pack listed at all, nothing here is shown or said.
 /// </summary>
 public partial class Main
 {
@@ -31,11 +35,66 @@ public partial class Main
         return VideoWants.PlayableFaceKey(session.ObjectsWithMedia(), hit.FullId, hit.Face);
     }
 
+    /// <summary>The key of the face with video under a pick while the video pack is not there, or null (no pack is listed, or none of this kind of face is there).</summary>
+    private string? PackFaceAt(PickResult pick)
+    {
+        if (_media is { Video: not null } || _interactFor is not { } session || _edit is { BuildMode: true } || pick is not { Kind: PickKind.Object, Hit: { } hit })
+            return null;
+        return VideoPackStepNow() == VideoPackStep.None ? null : VideoWants.PlayableFaceKey(session.ObjectsWithMedia(), hit.FullId, hit.Face);
+    }
+
     /// <summary>The left button went down over the world: starts or stops the media of the face under it.</summary>
     private void MediaFaceClicked(PickResult pick)
     {
-        if (MediaFaceAt(pick) is not { } key || _media is not { } media)
+        if (MediaFaceAt(pick) is { } key && _media is { } media)
+            StartMediaFace(media, key);
+        else if (PackFaceAt(pick) is { } packKey)
+            PackFaceClicked(packKey);
+    }
+
+    /// <summary>A click on a face with video while the video pack is not there: the offer, or the word that this system has none yet.</summary>
+    private void PackFaceClicked(string key)
+    {
+        if (!UserSettings(null).Get(AudioLevels.MediaOn))
+        {
+            _mediaNotes.Enqueue(("media.note.off", 0));
             return;
+        }
+        if (VideoPackStepNow() == VideoPackStep.NotAvailable)
+        {
+            Log.Info("media.pack.click", CoreLog.F("surface", key), CoreLog.F("result", "NotAvailable"));
+            _mediaNotes.Enqueue(("media.note.novideo", 0));
+            return;
+        }
+        _packClickFace = key;   // the video goes on from here once the pack is in
+        var want = WantPack("video");
+        Log.Info("media.pack.click", CoreLog.F("surface", key), CoreLog.F("result", want.ToString()));
+        switch (want)
+        {
+            case PackWant.Asking:
+                break;   // the question is on its way to the screen
+            case PackWant.Downloading:
+                _mediaNotes.Enqueue(("media.note.packbusy", 0));
+                break;
+            case PackWant.Refused:
+                _packClickFace = null;
+                _mediaNotes.Enqueue(("media.note.packrefused", 0));
+                break;
+            case PackWant.Ready:
+                // the pack is in, the player is not yet made: the face starts when it is
+                (_packClickFace, _packResumeFace) = (null, key);
+                if (_media is null)
+                    _mediaHelperLooked = false;
+                break;
+            default:
+                _packClickFace = null;
+                break;
+        }
+    }
+
+    /// <summary>Starts or stops the media of a face the person clicked (or whose pack arrived after the click).</summary>
+    private void StartMediaFace(MediaSurfaces media, string key)
+    {
         if (!UserSettings(null).Get(AudioLevels.MediaOn))
         {
             _mediaNotes.Enqueue(("media.note.off", 0));   // nothing would play: say so, not nothing
@@ -69,19 +128,33 @@ public partial class Main
     private void MediaFaceHovered(PickResult pick, Vector2 at)
     {
         string? key = MediaFaceAt(pick);
+        if (key is null && _shell is not null && VideoPackStepNow() == VideoPackStep.Offer && PackFaceAt(pick) is not null)
+        {
+            // video would play here, but needs the one-time download first
+            _mediaHovered = true;
+            ShowMediaHint(_shell.Shell.Strings.Get("media.hint.getpack"), at);
+            return;
+        }
         _mediaHovered = key is not null;
         if (key is null || _media is not { } media || _shell is null)
         {
             _mediaHint?.Clear();
             return;
         }
+        bool playing = FaceStarts.HintFor(media.PlannedFaces.Contains(key), StalledFaceAddress(media, key) is not null) == FaceHint.Stop;
+        string text = _shell.Shell.Strings.Get(playing ? "media.hint.stop" : "media.hint.play");
+        ShowMediaHint(text, at);
+    }
+
+    private void ShowMediaHint(string text, Vector2 at)
+    {
+        if (_shell is null)
+            return;
         if (_mediaHint is null)
         {
             _mediaHint = new MediaHint();
             _shell.MainView.AddChild(_mediaHint);
         }
-        bool playing = FaceStarts.HintFor(media.PlannedFaces.Contains(key), StalledFaceAddress(media, key) is not null) == FaceHint.Stop;
-        string text = _shell.Shell.Strings.Get(playing ? "media.hint.stop" : "media.hint.play");
         _mediaHint.ShowAt(text, at, GetViewport().GetVisibleRect().Size);
     }
 

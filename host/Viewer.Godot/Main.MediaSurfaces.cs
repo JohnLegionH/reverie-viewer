@@ -7,6 +7,7 @@ using System.Linq;
 using Godot;
 using Viewer.Core.Media;
 using Viewer.Core.Media.Helper;
+using Viewer.Core.Media.Packs;
 using Viewer.Core.Media.Video;
 using Viewer.Core.Session;
 using Viewer.Godot.Presentation;
@@ -82,7 +83,8 @@ public partial class Main
             return named;
         return _packStore?.Find("video")?.Folder;
 #else
-        return null;
+        // only a build whose built-in list names a pack has a store at all; with none, this stays null and nothing of the video path runs
+        return _packStore is { } store && store.State("video", _packManifest) == PackState.Ready ? store.Find("video")?.Folder : null;
 #endif
     }
 
