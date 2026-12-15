@@ -55,6 +55,8 @@ public sealed class PackTests : IDisposable
         public long? StatedLength { get; set; }
         public bool NoLength { get; set; }
         public string? RedirectTo { get; set; }
+        /// <summary>Answers every request with this status and no body (404: the file is not there any more); 200 serves the body.</summary>
+        public int Status { get; set; } = 200;
         /// <summary>Sends half the body and then nothing, with the connection held open.</summary>
         public bool Stall { get; set; }
         /// <summary>The server waits this long before it answers, as it does when the machine gives it no thread for a while.</summary>
@@ -75,6 +77,11 @@ public sealed class PackTests : IDisposable
                     head.Append((char)one[0]);
                 }
                 bool redirect = RedirectTo is not null && head.ToString().StartsWith("GET /pack.zip ", StringComparison.Ordinal);
+                if (Status != 200)
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.0 {Status} Not Found\r\nContent-Length: 0\r\n\r\n"), _stop.Token);
+                    return;
+                }
                 string answer = redirect
                     ? $"HTTP/1.0 302 Found\r\nLocation: {RedirectTo}\r\nContent-Length: 0\r\n\r\n"
                     : "HTTP/1.0 200 OK\r\n" + (NoLength ? "" : $"Content-Length: {StatedLength ?? Body.Length}\r\n") + "\r\n";
@@ -278,6 +285,18 @@ public sealed class PackTests : IDisposable
         var body = Encoding.ASCII.GetBytes("this is not a zip file");
         using var server = new PackServer { Body = body };
         Assert.Equal(PackInstallResult.BadArchive, await Store().InstallAsync(OfferFor(server, body)));
+        Assert.Equal(0, FilesUnderRoot());
+    }
+
+    [Fact]
+    public async Task An_address_that_answers_404_is_a_failed_download_with_nothing_kept()
+    {
+        var zip = GoodZip();
+        using var server = new PackServer { Body = zip, Status = 404 };
+        var result = await Store().InstallAsync(OfferFor(server, zip)).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(PackInstallResult.DownloadFailed, result);
+        Assert.Equal("failed", PackWords.Outcome(result));   // the word that picks the plain message: the pack was not added
+        Assert.Null(Store().Find("video"));
         Assert.Equal(0, FilesUnderRoot());
     }
 
