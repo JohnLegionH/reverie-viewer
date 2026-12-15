@@ -33,7 +33,8 @@ public sealed class SourceOfferScriptTests
         public string Libraries => Path.Combine(Root, "libraries.tsv");
         public string Sources => Path.Combine(Root, "sources");
         public Dictionary<string, byte[]> Kept = [];
-        public (string Name, string Version, string File, string Hash)[] Rows = [];
+        public (string Name, string Version, string File, string Hash)[] Rows = [];   // File: the original file name, the name in the bundle
+        public static string Disk((string Name, string Version, string File, string Hash) row) => $"{row.Name}-{row.Version}.archive";   // the name the kept copy has
 
         public Rig(int count = 3)
         {
@@ -42,10 +43,10 @@ public sealed class SourceOfferScriptTests
             var lines = new List<string> { "# stand-in library list" };
             for (int i = 1; i <= count; i++)
             {
-                string name = "Lib" + i, version = $"{i}.0.{i}", file = $"{name}-{version}.archive";
+                string name = "Lib" + i, version = $"{i}.0.{i}", disk = $"{name}-{version}.archive", file = $"{name.ToLowerInvariant()}-{version}.tar.xz";
                 var bytes = Encoding.ASCII.GetBytes($"stand-in source archive {i}\n" + new string((char)('a' + i), 1000 * i));
                 Kept[file] = bytes;
-                File.WriteAllBytes(Path.Combine(Sources, file), bytes);
+                File.WriteAllBytes(Path.Combine(Sources, disk), bytes);
                 string hash = Sha512(bytes);
                 rows.Add((name, version, file, hash));
                 lines.Add($"{name}\t{version}\tBSD-3-Clause\t{name}.txt\tcodec/lib{i}_plugin.dll\thttps://example.org/{name.ToLowerInvariant()}-{version}.tar.xz\t{hash}");
@@ -188,7 +189,7 @@ public sealed class SourceOfferScriptTests
     public void An_archive_that_does_not_match_its_listed_sha512_stops_the_bundle_and_leaves_no_file()
     {
         var r = new Rig();
-        File.WriteAllText(Path.Combine(r.Sources, r.Rows[1].File), "changed");
+        File.WriteAllText(Path.Combine(r.Sources, Rig.Disk(r.Rows[1])), "changed");
         var run = r.MakeBundle("bundle.zip");
         Assert.Equal(4, run.ExitCode);
         Assert.Contains(r.Rows[1].File, run.Output);
@@ -199,7 +200,7 @@ public sealed class SourceOfferScriptTests
     public void A_missing_archive_or_folder_stops_the_bundle_and_leaves_no_file()
     {
         var r = new Rig();
-        File.Move(Path.Combine(r.Sources, r.Rows[0].File), Path.Combine(r.Root, "moved.archive"));
+        File.Move(Path.Combine(r.Sources, Rig.Disk(r.Rows[0])), Path.Combine(r.Root, "moved.archive"));
         Assert.Equal(3, r.MakeBundle("bundle.zip").ExitCode);
         Assert.Equal(3, r.MakeBundle("bundle2.zip", Path.Combine(r.Root, "no-such-folder")).ExitCode);
         Assert.False(File.Exists(Path.Combine(r.Root, "bundle.zip")));
@@ -217,6 +218,58 @@ public sealed class SourceOfferScriptTests
     }
 
     [Fact]
+    public void The_bundle_keeps_the_original_file_names_and_no_kept_name_appears_in_it_or_in_the_offer()
+    {
+        var r = new Rig();
+        Assert.Equal(0, r.MakeBundle("bundle.zip").ExitCode);
+        Assert.Equal(0, r.MakeOffer("offer.txt").ExitCode);
+        using var zip = ZipFile.OpenRead(Path.Combine(r.Root, "bundle.zip"));
+        string list = new StreamReader(zip.GetEntry("SOURCES.txt")!.Open(), new UTF8Encoding(false)).ReadToEnd();
+        string offer = File.ReadAllText(Path.Combine(r.Root, "offer.txt"));
+        foreach (var row in r.Rows)
+        {
+            Assert.NotNull(zip.GetEntry(row.File));
+            Assert.Null(zip.GetEntry(Rig.Disk(row)));
+            Assert.DoesNotContain(Rig.Disk(row), list);
+            Assert.DoesNotContain(Rig.Disk(row), offer);
+        }
+    }
+
+    [Fact]
+    public void Two_libraries_with_the_same_original_file_name_stop_the_bundle_and_the_offer()
+    {
+        var r = new Rig();
+        string[] lines = File.ReadAllLines(r.Libraries);
+        lines[2] = lines[2].Replace("lib2-2.0.2.tar.xz", "lib1-1.0.1.tar.xz");
+        File.WriteAllLines(r.Libraries, lines);
+        Assert.Equal(2, r.MakeBundle("bundle.zip").ExitCode);
+        Assert.False(File.Exists(Path.Combine(r.Root, "bundle.zip")));
+        Assert.Equal(2, r.MakeOffer("offer.txt").ExitCode);
+        Assert.False(File.Exists(Path.Combine(r.Root, "offer.txt")));
+    }
+
+    [Fact]
+    public void An_address_with_no_file_name_stops_the_bundle_and_the_offer()
+    {
+        var r = new Rig();
+        string[] lines = File.ReadAllLines(r.Libraries);
+        lines[1] = lines[1].Replace("https://example.org/lib1-1.0.1.tar.xz", "https://example.org/pub/");
+        File.WriteAllLines(r.Libraries, lines);
+        Assert.Equal(2, r.MakeBundle("bundle.zip").ExitCode);
+        Assert.Equal(2, r.MakeOffer("offer.txt").ExitCode);
+    }
+
+    [Fact]
+    public void The_checked_in_lists_give_a_bundle_whose_names_are_the_last_part_of_each_address()
+    {
+        var rows = File.ReadAllLines(RealLibraries).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).ToArray();
+        string[] names = [.. rows.Select(f => f[5][(f[5].LastIndexOf('/') + 1)..])];
+        Assert.Equal(17, names.Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains("ffmpeg-8.1.2.tar.xz", names);
+        Assert.DoesNotContain(names, n => n.EndsWith(".archive", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_checked_in_lists_give_an_offer_that_names_all_seventeen_archives_of_the_bundle()
     {
         string root = TestTemp.NewFolder("source-offer-real");
@@ -227,7 +280,9 @@ public sealed class SourceOfferScriptTests
         Assert.Equal(17, rows.Length);
         foreach (var f in rows)
         {
-            Assert.Contains($"{f[0]}-{f[1]}.archive", text);
+            string original = f[5][(f[5].LastIndexOf('/') + 1)..];
+            Assert.Contains($"  file     {original}   (in video-pack-library-sources-3.0.24-4.zip)", text);
+            Assert.DoesNotContain($"{f[0]}-{f[1]}.archive", text);
             Assert.Contains(f[6], text);
         }
         string pin = File.ReadAllLines(RealPlugins).First(l => l.StartsWith("@source-sha256\t", StringComparison.Ordinal)).Split('\t')[1];

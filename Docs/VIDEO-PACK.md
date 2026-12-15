@@ -76,7 +76,8 @@ pins. The key itself is trusted by the address it came from; a second source for
 A release that offers the pack for download carries five files: the pack zip, VLC's own source archive (the file that `@source` in
 `tools/media-pack/video-plugins.tsv` pins), one bundle of the libraries' source archives, the source offer, and the test clip. Every source archive the
 offer names is in that same release. The bundle is made by `make-source-bundle.ps1` from the source archives kept under the names
-`<Name>-<Version>.archive`; it checks each one against its SHA-512 in `video-libraries.tsv` before it stores it, byte for byte, in a zip with a fixed
+`<Name>-<Version>.archive`; it checks each one against its SHA-512 in `video-libraries.tsv` before it stores it, byte for byte, under its original file
+name (the last part of its source address, for example `ffmpeg-8.1.2.tar.xz`), in a zip with a fixed
 order, no compression and one fixed time stamp (so two builds give the same bytes). Its first entry, `SOURCES.txt`, lists each file's name and SHA-512
 (`sha512sum -c SOURCES.txt` checks the unpacked files):
 
@@ -91,7 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\media-pack\make-source
 ```
 
 It says that every source archive it names is in the same release, names VLC's source archive with its SHA-256 and the bundle, and gives for each library in
-`video-libraries.tsv` the version, license, file name in the bundle and SHA-512; the original source address stays in the text as information. It cannot
+`video-libraries.tsv` the version, license, original file name (the name in the bundle) and SHA-512; the original source address stays in the text as information. It cannot
 say anything the lists do not. The same lists always give the same bytes, and an existing output file is refused. Before a release is made, run
 `build-video-pack.ps1 -Verify` on the exact zip's folder, and check the Windows signature of every DLL in it (`Get-AuthenticodeSignature`): the files are
 VideoLAN's unmodified, so each must read as valid with VideoLAN as the signer.

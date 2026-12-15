@@ -59,8 +59,11 @@ foreach ($line in [System.IO.File]::ReadAllLines($Libraries)) {
     $f = $line.Split("`t")
     if ($f.Count -ne 7) { Stop-With 2 "a library row needs seven tab separated fields: $line" }
     if ($f[6] -cnotmatch '^[0-9a-f]{128}$') { Stop-With 2 "the source hash of $($f[0]) is not 128 lower case hex digits" }
-    $libs.Add([pscustomobject]@{ Name = $f[0]; Version = $f[1]; Licence = $f[2]; Source = $f[5]; Hash = $f[6] })
+    $original = $f[5].Substring($f[5].LastIndexOf('/') + 1)
+    if ($original -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') { Stop-With 2 "the source address of $($f[0]) does not end in a plain file name: $($f[5])" }
+    $libs.Add([pscustomobject]@{ Name = $f[0]; Version = $f[1]; Licence = $f[2]; Source = $f[5]; Hash = $f[6]; File = $original })
 }
+if (($libs | ForEach-Object { $_.File } | Select-Object -Unique).Count -ne $libs.Count) { Stop-With 2 'two library rows give the same original file name' }
 if ($libs.Count -eq 0) { Stop-With 2 'the library list has no rows' }
 
 $t = New-Object System.Collections.Generic.List[string]
@@ -86,7 +89,7 @@ $t.Add('')
 $t.Add('2. Libraries inside the plugins')
 $t.Add('')
 $t.Add("Some plugins contain libraries that keep their own licenses. The source files of all $($libs.Count) of them are in the same release, in one zip file, $BundleName.")
-$t.Add('Each file is stored unmodified under the name given below. The zip also holds SOURCES.txt, which lists every file with its SHA-512; after unpacking,')
+$t.Add('Each file is stored unmodified under its original file name, the last part of its original address, given below. The zip also holds SOURCES.txt, which lists every file with its SHA-512; after unpacking,')
 $t.Add('"sha512sum -c SOURCES.txt" checks them. Each library is listed here with its version, the license its own files state, the file name in the bundle and the')
 $t.Add("SHA-512 of that file, which is the one VLC $($pins['version'])'s own build recipes name for the source file. If you fetch a file from its original address instead, check it")
 $t.Add('against the SHA-512 before you use it. Each library''s own licence and copyright text is in the pack under LICENSES/third-party/.')
@@ -96,7 +99,7 @@ $t.Add('VideoLAN''s contrib mirror (http://downloads.videolan.org/pub/contrib/<n
 $t.Add('')
 foreach ($l in $libs) {
     $t.Add("$($l.Name) $($l.Version) ($($l.Licence))")
-    $t.Add("  file     $($l.Name)-$($l.Version).archive   (in $BundleName)")
+    $t.Add("  file     $($l.File)   (in $BundleName)")
     $t.Add("  sha512   $($l.Hash)")
     $t.Add("  address  $($l.Source)   (for information)")
 }

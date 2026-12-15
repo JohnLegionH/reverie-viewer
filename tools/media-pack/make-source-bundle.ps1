@@ -6,7 +6,8 @@
 
 .DESCRIPTION
   For every row of video-libraries.tsv the script takes the kept source archive <Name>-<Version>.archive from -SourceFolder, checks its SHA-512
-  against the list (the hash VLC's own build recipes name), and stores it in the bundle byte for byte under the same name. The first entry,
+  against the list (the hash VLC's own build recipes name), and stores it in the bundle byte for byte under its original file name: the last part
+  of the row's source address (for example ffmpeg-8.1.2.tar.xz). An address with no such name, or two rows with the same name, stop the script. The first entry,
   SOURCES.txt, lists every file as "<sha512>  <name>" (the layout sha512sum -c reads), with the original address of each library in a comment
   line above the list. Nothing is downloaded and no archive is changed.
 
@@ -54,20 +55,22 @@ foreach ($line in [System.IO.File]::ReadAllLines($Libraries)) {
     if ($f.Count -ne 7) { Stop-With 2 "a library row needs seven tab separated fields: $line" }
     if ($f[6] -cnotmatch '^[0-9a-f]{128}$') { Stop-With 2 "the source hash of $($f[0]) is not 128 lower case hex digits" }
     if ("$($f[0])-$($f[1])" -cnotmatch '^[A-Za-z0-9._+]+-[A-Za-z0-9._+-]+$') { Stop-With 2 "the name or version of a library is not a plain file name part: $($f[0]) $($f[1])" }
-    $libs.Add([pscustomobject]@{ Name = $f[0]; Version = $f[1]; Source = $f[5]; Hash = $f[6]; File = "$($f[0])-$($f[1]).archive" })
+    $original = $f[5].Substring($f[5].LastIndexOf('/') + 1)
+    if ($original -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$') { Stop-With 2 "the source address of $($f[0]) does not end in a plain file name: $($f[5])" }
+    $libs.Add([pscustomobject]@{ Name = $f[0]; Version = $f[1]; Source = $f[5]; Hash = $f[6]; Kept = "$($f[0])-$($f[1]).archive"; File = $original })
 }
 if ($libs.Count -eq 0) { Stop-With 2 'the library list has no rows' }
 $files = [string[]]($libs | ForEach-Object { $_.File })
 [Array]::Sort($files, [System.StringComparer]::Ordinal)
-if (($files | Select-Object -Unique).Count -ne $files.Count) { Stop-With 2 'two library rows give the same file name' }
+if (($files | Select-Object -Unique).Count -ne $files.Count) { Stop-With 2 'two library rows give the same original file name' }
 $byFile = @{}
 foreach ($l in $libs) { $byFile[$l.File] = $l }
 
 # each archive is read once; the hash is checked on the very bytes that are stored, so the bundle cannot hold bytes other than the ones that matched
 $content = @{}
 foreach ($name in $files) {
-    $path = Join-Path $SourceFolder $name
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-With 3 "a source archive is not there: $path" }
+    $path = Join-Path $SourceFolder $byFile[$name].Kept
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-With 3 "the source archive of $name is not there: $path" }
     $bytes = [System.IO.File]::ReadAllBytes($path)
     $sha = [System.Security.Cryptography.SHA512]::Create()
     try { $got = ([System.BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
