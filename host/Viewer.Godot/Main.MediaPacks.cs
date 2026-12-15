@@ -24,6 +24,9 @@ public partial class Main
 {
     private PackOffers? _packs;
     private PackStore? _packStore;
+    // The removal of the video pack from Preferences: it never waits, it goes on in UpdateMediaPacks until the helper's files are free.
+    private readonly VideoPackRemover _packRemover = new();
+    private long _packRemoverStamp;
     private ViewerSession? _packSession;
     private bool _packsLooked;
     private PackManifest _packManifest = PackManifest.Empty;
@@ -99,6 +102,16 @@ public partial class Main
     {
         if (!_packsLooked)
             LookForPacks();
+        if (_packRemover.Status == VideoPackRemoveStatus.Removing)
+        {
+            double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(_packRemoverStamp).TotalSeconds;
+            _packRemoverStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_packRemover.Poll(seconds))
+            {
+                Log.Info("media.pack.removed", CoreLog.F("pack", "video"), CoreLog.F("removed", _packRemover.Status == VideoPackRemoveStatus.Idle));
+                _mediaHelperLooked = false;   // the pack is gone, or it stayed whole and the helper may start again for it
+            }
+        }
         if (_packs is not { } packs || _strings is not { } strings)
             return;
         if (!ReferenceEquals(_packSession, session))
@@ -171,20 +184,27 @@ public partial class Main
     {
         if (!_packsLooked)
             LookForPacks();
-        return VideoPackRow.For(_packManifest, _packStore, _packs?.IsDownloading("video") ?? false);
+        return VideoPackRow.For(_packManifest, _packStore, _packs?.IsDownloading("video") ?? false, _packRemover.Status);
     }
 
     /// <summary>
     /// Removes the video pack for the person: the faces that play stop and the helper ends first (it keeps the engine's library open, and a folder
-    /// with an open file cannot be removed), then the pack goes. The next click on a face with video offers the pack again.
+    /// with an open file cannot be removed), then the pack goes. The window never waits for it: when the files are not free yet, the row says
+    /// "Removing..." and the frame loop tries again for a few seconds; if they stay in use the row says so and the pack stays whole. The next
+    /// click on a face with video offers the pack again.
     /// </summary>
     private bool RemoveVideoPack()
     {
         if (_packs is not { } packs)
             return false;
-        bool removed = VideoPackRemoval.Run(StopMediaFaces, () => { EndMediaSurfaces(); _mediaHelperLooked = false; }, () => packs.Remove("video"));
-        Log.Info("media.pack.removed", CoreLog.F("pack", "video"), CoreLog.F("removed", removed));
-        return removed;
+        _packRemoverStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        _packRemover.Begin(StopMediaFaces, () => { EndMediaSurfaces(); _mediaHelperLooked = true; }, () => packs.Remove("video"));   // looked: no helper starts while the files are being freed
+        if (_packRemover.Status != VideoPackRemoveStatus.Removing)
+        {
+            _mediaHelperLooked = false;
+            Log.Info("media.pack.removed", CoreLog.F("pack", "video"), CoreLog.F("removed", true));
+        }
+        return true;
     }
 
     private PackWant WantPack(string id, bool again = false)

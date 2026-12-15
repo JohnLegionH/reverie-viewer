@@ -81,6 +81,7 @@ public partial class TestRender
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
         "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable",
+        "preferences-videopack-removing", "preferences-videopack-removefailed", "preferences-videopack-removefailed-150", "preferences-videopack-removefailed-200",
         "preferences-videopack-none-150", "preferences-videopack-none-200", "preferences-videopack-installed-150", "preferences-videopack-installed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",

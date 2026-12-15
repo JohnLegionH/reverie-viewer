@@ -174,6 +174,8 @@ public partial class TestRender
         "installed" => new(Viewer.Core.Media.Packs.VideoPackRowState.Installed, "3.0.21", 14_400_000),
         "downloading" => new(Viewer.Core.Media.Packs.VideoPackRowState.Downloading, null, 0),
         "unavailable" => new(Viewer.Core.Media.Packs.VideoPackRowState.NotAvailableHere, null, 0),
+        "removing" => new(Viewer.Core.Media.Packs.VideoPackRowState.Removing, null, 0),
+        "removefailed" => new(Viewer.Core.Media.Packs.VideoPackRowState.Installed, "3.0.21", 14_400_000, RemoveFailed: true),
         _ => new(Viewer.Core.Media.Packs.VideoPackRowState.NotInstalled, null, 0),
     };
 

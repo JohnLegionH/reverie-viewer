@@ -72,8 +72,9 @@ public sealed class HelperProcessLink : IHelperLink
         {
             if (!_process.HasExited)
             {
+                // Ends it and goes on: the caller is the window's thread (quit, or Remove in Preferences). The files of the engine's library are
+                // free a moment later, which the removal of the video pack waits for in the frame loop (VideoPackRemover), not here.
                 _process.Kill(entireProcessTree: true);
-                _process.WaitForExit(5000);   // its files (the engine's library) are free once it is gone, which a removal of the video pack waits for
             }
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }

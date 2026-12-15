@@ -53,12 +53,20 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
         }
     }
 
-    /// <summary>The size in bytes of the files of an installed pack; 0 when they cannot be read.</summary>
+    // The size of each pack folder, worked out once: the files of an installed pack do not change, and a page that shows the size reads it often.
+    // A removal or an install of the folder forgets it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> _sizes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The size in bytes of the files of an installed pack, read from the disk once; 0 when they cannot be read.</summary>
     public long SizeOf(InstalledPack pack)
     {
+        if (_sizes.TryGetValue(pack.Folder, out long known))
+            return known;
         try
         {
-            return new DirectoryInfo(pack.Folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+            long size = new DirectoryInfo(pack.Folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+            _sizes[pack.Folder] = size;
+            return size;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -111,13 +119,34 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
         }
     }
 
-    /// <summary>Removes every version of a pack. False when there was nothing to remove or it could not be removed.</summary>
+    /// <summary>
+    /// Removes every version of a pack, whole or not at all. The pack's folder is first moved aside in one step: a folder with a file in use (the
+    /// helper keeps the engine's library open while it runs) cannot be moved, so the pack then stays as it was, usable and complete, and this
+    /// returns false. Once it is moved the pack is gone for the viewer; what is left of the moved folder is cleared at once, or by the sweep of
+    /// old leftovers in the staging folder. False too when there was nothing to remove.
+    /// </summary>
     public bool Remove(string id)
     {
         if (!PackManifest.IsId(id))
             return false;
         string home = Path.Combine(root, id);
-        return Directory.Exists(home) && TryDeleteFolder(home);
+        if (!Directory.Exists(home))
+            return false;
+        string stages = Path.Combine(root, StagingFolder), aside = Path.Combine(stages, "removed-" + id + "-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(stages);
+            Directory.Move(home, aside);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        foreach (var folder in _sizes.Keys.Where(k => k.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
+            _sizes.TryRemove(folder, out _);
+        TryDeleteFolder(aside);
+        TryDeleteEmpty(stages);
+        return true;
     }
 
     /// <summary>Removes what a viewer that ended during a download left behind. Only what is more than a day old: another viewer of the same
@@ -235,6 +264,7 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
         Directory.CreateDirectory(home);
         if (Directory.Exists(folder))
             Directory.Delete(folder, true);
+        _sizes.TryRemove(folder, out _);
         Directory.Move(staging, folder);
         foreach (var old in Directory.GetDirectories(home))
             if (!old.Equals(folder, StringComparison.OrdinalIgnoreCase))

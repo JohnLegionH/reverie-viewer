@@ -1925,6 +1925,8 @@
   "prefs.sound.videopack.installed": "Installed: version {0}, {1}",
   "prefs.sound.videopack.none": "Not installed",
   "prefs.sound.videopack.downloading": "Downloading...",
+  "prefs.sound.videopack.removing": "Removing...",
+  "prefs.sound.videopack.removefailed": "Couldn't remove the video pack: a file is in use. Try again.",
   "prefs.sound.videopack.unavailable": "Not available on this system yet",
   "prefs.sound.videopack.download": "Download",
   "prefs.sound.videopack.remove": "Remove",

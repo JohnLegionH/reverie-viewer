@@ -47,10 +47,32 @@ public sealed class VideoPackWordingTests
     }
 
     [Fact]
+    public void A_removal_that_waits_and_one_that_could_not_take_the_pack_away_say_so_plainly()
+    {
+        Assert.Equal("Removing...", Strings["prefs.sound.videopack.removing"]);
+        Assert.Equal("Couldn't remove the video pack: a file is in use. Try again.", Strings["prefs.sound.videopack.removefailed"]);
+    }
+
+    [Fact]
+    public void The_preferences_row_shows_those_words_for_those_states_and_the_host_removes_through_the_remover()
+    {
+        string sound = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "PreferencePages.Sound.cs"));
+        Assert.Contains("VideoPackRowState.Installed when info.RemoveFailed => (_strings.Get(\"prefs.sound.videopack.removefailed\"), _strings.Get(\"prefs.sound.videopack.remove\"), true)", sound);
+        Assert.Contains("VideoPackRowState.Removing => (_strings.Get(\"prefs.sound.videopack.removing\"), \"\", false)", sound);
+        string packs = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "Main.MediaPacks.cs"));
+        Assert.Contains("_packRemover.Begin(StopMediaFaces,", packs);
+        Assert.Contains("_packRemover.Poll(seconds)", packs);                       // tried again from the frame loop, never waited for
+        Assert.Contains("VideoPackRow.For(_packManifest, _packStore, _packs?.IsDownloading(\"video\") ?? false, _packRemover.Status)", packs);
+        Assert.DoesNotContain("Thread.Sleep", packs);
+        string surfaces = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "Main.MediaSurfaces.cs"));
+        Assert.DoesNotContain("WaitForExit", surfaces);
+    }
+
+    [Fact]
     public void The_preferences_row_has_its_words()
     {
         foreach (var key in new[] { "prefs.sound.videopack.label", "prefs.sound.videopack.installed", "prefs.sound.videopack.none", "prefs.sound.videopack.downloading",
-                     "prefs.sound.videopack.unavailable", "prefs.sound.videopack.download", "prefs.sound.videopack.remove", "prefs.sound.videopack.tip" })
+                     "prefs.sound.videopack.unavailable", "prefs.sound.videopack.removing", "prefs.sound.videopack.removefailed", "prefs.sound.videopack.download", "prefs.sound.videopack.remove", "prefs.sound.videopack.tip" })
             Assert.True(Strings.TryGetValue(key, out var text) && text.Length >= 3, key);
         Assert.Contains("{0}", Strings["prefs.sound.videopack.installed"]);
         Assert.Contains("{1}", Strings["prefs.sound.videopack.installed"]);

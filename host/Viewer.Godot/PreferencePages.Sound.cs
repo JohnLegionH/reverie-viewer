@@ -188,7 +188,9 @@ public sealed partial class PrefPageView
         row.Visible = info.State != VideoPackRowState.Hidden;
         (status.Text, button.Text, button.Visible) = info.State switch
         {
+            VideoPackRowState.Installed when info.RemoveFailed => (_strings.Get("prefs.sound.videopack.removefailed"), _strings.Get("prefs.sound.videopack.remove"), true),
             VideoPackRowState.Installed => (_strings.Get("prefs.sound.videopack.installed", info.Version ?? "", PackSize.Text(info.Bytes)), _strings.Get("prefs.sound.videopack.remove"), true),
+            VideoPackRowState.Removing => (_strings.Get("prefs.sound.videopack.removing"), "", false),
             VideoPackRowState.NotInstalled => (_strings.Get("prefs.sound.videopack.none"), _strings.Get("prefs.sound.videopack.download"), true),
             VideoPackRowState.Downloading => (_strings.Get("prefs.sound.videopack.downloading"), "", false),
             VideoPackRowState.NotAvailableHere => (_strings.Get("prefs.sound.videopack.unavailable"), "", false),
