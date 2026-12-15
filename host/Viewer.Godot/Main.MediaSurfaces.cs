@@ -17,7 +17,7 @@ namespace Viewer.Godot;
 /// <summary>
 /// Media surfaces: pictures a media helper draws, shown on the faces that carry the parcel's media texture and on faces with media.
 /// With no helper there is no surface, and a frame costs one test of a field. A development build may be given a helper to try the
-/// surfaces with: NV_MEDIA_TEST_HELPER names the program. With no video pack it draws a test pattern and loads nothing. With a video pack
+/// surfaces with: NV_MEDIA_TEST_HELPER names the program. With no video pack a development build draws a test pattern and loads nothing; a shipping build draws nothing. With a video pack
 /// (an installed one, or one named by NV_VIDEO_PACK) it plays the video the parcel or the face names: nothing is opened until the person
 /// has allowed the video's site (see <see cref="VideoPlayback"/>), only plain http addresses are played, and the sound goes to the
 /// speakers through <c>Main.MediaVideo.cs</c>.
@@ -64,6 +64,12 @@ public partial class Main
 #if NV_AUTOMATION
         if (MediaHelperClient.ForProgram(System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER"), Log) is { } helper)
             _media = new MediaSurfaces(helper);
+#else
+        // A package carries the helper program, but with no video pack nothing of it is used: no client, no process, no engine.
+        if (VideoPackFolder() is not null
+            && ShippedMediaHelper.Find(OperatingSystem.IsWindows(), AppContext.BaseDirectory, System.IO.Path.GetDirectoryName(System.Environment.ProcessPath)) is { } program
+            && MediaHelperClient.ForProgram(program, Log) is { } shipped)
+            _media = new MediaSurfaces(shipped);
 #endif
     }
 
@@ -166,7 +172,14 @@ public partial class Main
         var objects = session is null ? [] : session.ObjectsWithMedia();
         IReadOnlyList<string> wanted;
         if (media.Video is null)
+        {
+            // with no video pack, a development build draws the helper's test pattern on every face; a shipping build draws nothing
+#if NV_AUTOMATION
             wanted = session is null ? [] : MediaSurfacePlan.Wanted(parcel, objects, id => session.World.ObjectByFullId(id) is not null);
+#else
+            wanted = [];
+#endif
+        }
         else
         {
             // a face waits for the person's click; with auto-play on, a face whose own flag is set starts by itself

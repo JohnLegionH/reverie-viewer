@@ -4,6 +4,10 @@ Playing video on a parcel or a prim needs a video engine. The viewer does not ca
 see the pack store in `core/Viewer.Core/Media/Packs/`), fetched only after the person agrees, with its size shown and its SHA-256
 checked. With no pack installed the viewer loads no engine, starts no helper program and shows no media menu entries.
 
+Every release package does carry the media helper program (four files, about 250 KB, in the runtime folder of the export, where it runs on the
+export's own .NET runtime and brings none). It is a release build and takes no command-line switch. It is not started, and no engine is
+loaded, until a video pack is installed; nothing in a shipping build reaches it yet.
+
 This page describes what the video pack holds and how it is made. The pack is built from VLC media player's Windows x64
 release (libvlc 3.0.x).
 

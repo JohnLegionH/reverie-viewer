@@ -15,13 +15,17 @@
 # What it does, in order (any failure stops it before anything is packed; exit 1):
 #   0. makes -Exports when it is missing and, before exporting, restores Viewer.sln in NuGet locked mode (a fresh clone needs no steps first);
 #   1. exports each platform's shipping preset (export-release) and checks the export's outputs are fresh;
+#   1a. builds the media helper (host\Viewer.MediaHelper) as a Release for each platform and puts its four files into the export's runtime
+#      folder (data_Viewer.Godot_*), where it runs on the export's own .NET runtime and brings none (core\Viewer.Core\Media\Helper\ShippedMediaHelper.cs
+#      names the files); on Windows it then starts the helper from the export, which must say it is ready. Nothing of the video engine goes in;
 #   1b. refuses (exit 1, before anything is packed) an export that holds the viewer's saved-login file (remembered-logins.dat) or
 #      any file with a login hash in it ("$1$" and 32 hex digits): a remembered password must never ship. It names the file, never the
 #      hash, and runs again just before packing;
 #   2. copies the avatar data folder (NV_CHARACTER_DIR) beside the executable as character\, with its NOTICE.txt, as S-1 does;
 #   3. checks the physics native: Windows, every joltc*.dll is the patched build (assert-joltc.ps1); Linux, libjoltc.so is
 #      byte-identical to the vendored native\joltc\<rid>\libjoltc.so and no joltc*.dll is there;
-#   4. scans every export for the developer tools (ShippingExportsScanTests, NV_SHIP_EXPORTS = -Exports): 4 passed, 0 skipped;
+#   4. scans every export for the developer tools, for the helper's files and a release-built helper, and for any engine, pack or clip
+#      (ShippingExportsScanTests, NV_SHIP_EXPORTS = -Exports): 8 passed, 0 skipped;
 #   4b. checks every export comes with no grid filled in (assert-no-grid-address.ps1) and carries no Linden Lab or InWorldz logo
 #      (assert-no-logo.ps1; by content too when NV_CHARACTER_DIR points into the official viewer's source);
 #   5. packs: Windows as a .zip, Linux as a .tar.gz with Unix modes (the executable, the launcher "reverie", createdump and every .so 0755, the rest
@@ -121,6 +125,31 @@ if (-not $NoExport) {
         $stale = @($fresh | Where-Object { -not (Test-Path -LiteralPath $_) -or (Get-Item -LiteralPath $_).LastWriteTime -lt $start })
         if ($exit -ne 0 -or $data.Count -ne 1 -or $stale.Count -gt 0) { Write-Output "package: export $p failed (exit $exit; data folders $($data.Count); missing or stale: $($stale -join ', '))"; exit 1 }
         Write-Output "  export  $p  ok"
+        # ---- 1a. the media helper, a Release build, into the export's runtime folder ----
+        $helperOut = Join-Path (Join-Path $Exports "helper-build") $p
+        $ErrorActionPreference = "Continue"
+        $helperLog = & dotnet publish (Join-Path $repo "host\Viewer.MediaHelper\Viewer.MediaHelper.csproj") -c Release -r $t.Rid --self-contained true -nodeReuse:false -p:UseSharedCompilation=false -o $helperOut 2>&1
+        $helperExit = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
+        if ($helperExit -ne 0) { $helperLog | Select-Object -Last 20 | ForEach-Object { Write-Output "    $_" }; Write-Output "package: the media helper did not build for $p (exit $helperExit)"; exit 1 }
+        $helperFiles = if ($t.Os -eq "windows") { @("Viewer.MediaHelper.exe", "Viewer.MediaHelper.dll", "Viewer.MediaHelper.deps.json", "Viewer.MediaHelper.runtimeconfig.json") } else { @("Viewer.MediaHelper", "Viewer.MediaHelper.dll", "Viewer.MediaHelper.deps.json", "Viewer.MediaHelper.runtimeconfig.json") }
+        foreach ($hf in $helperFiles) { Copy-FileNew (Join-Path $helperOut $hf) (Join-Path $data[0].FullName $hf) }
+        $helperBytes = ($helperFiles | ForEach-Object { (Get-Item -LiteralPath (Join-Path $data[0].FullName $_)).Length } | Measure-Object -Sum).Sum
+        Write-Output ("  helper  {0}  4 files, {1:N0} bytes, into {2}" -f $p, $helperBytes, $data[0].Name)
+        if ($t.Os -eq "windows") {
+            # it runs on the export's own runtime: started from the export it says it is ready, and ends when told to
+            $psi = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $data[0].FullName "Viewer.MediaHelper.exe")
+            $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true
+            $hp = [System.Diagnostics.Process]::Start($psi)
+            try {
+                $said = $hp.StandardOutput.ReadLineAsync()
+                $hp.StandardInput.WriteLine("quit"); $hp.StandardInput.Close()
+                $okLine = $said.Wait(30000) -and "$($said.Result)" -like "ready *"
+                $ended = $hp.WaitForExit(30000)
+            } finally { if (-not $hp.HasExited) { $hp.Kill() } }
+            if (-not $okLine -or -not $ended -or $hp.ExitCode -ne 0) { Write-Output "package: the helper did not start from the $p export on its runtime"; exit 1 }
+            Write-Output "  helper  $p  starts from the export and ends when told to"
+        }
     }
 }
 
@@ -195,7 +224,7 @@ $scanExit = $LASTEXITCODE
 $ErrorActionPreference = "Stop"
 $env:NV_SHIP_EXPORTS = $null
 $scanLine = "$($scan | Select-String -Pattern 'Passed!|Failed!' | Select-Object -Last 1)".Trim()
-if ($scanExit -ne 0 -or $scanLine -notmatch "Passed:\s+4," -or $scanLine -notmatch "Skipped:\s+0,") {
+if ($scanExit -ne 0 -or $scanLine -notmatch "Passed:\s+8," -or $scanLine -notmatch "Skipped:\s+0,") {
     $scan | Select-String -Pattern "Failed |Assert|Error Message|Expected|Actual" | Select-Object -First 20 | ForEach-Object { Write-Output "    $_" }
     Write-Output "package: STOPPED, the developer-tools scan did not pass: $scanLine"; exit 1
 }
@@ -264,7 +293,7 @@ foreach ($p in $Platforms) {
         }
         foreach ($f in Get-ChildItem -LiteralPath $stage -Recurse -File -Force | Sort-Object FullName) {
             $rel = $f.FullName.Substring($stage.Length + 1).Replace('\', '/')
-            $exec = ($rel -eq $t.Exe) -or ($rel -eq "reverie") -or ($f.Name -eq "createdump") -or ($f.Name -like "*.so") -or ($f.Name -like "*.so.*")
+            $exec = ($rel -eq $t.Exe) -or ($rel -eq "reverie") -or ($f.Name -eq "createdump") -or ($f.Name -eq "Viewer.MediaHelper") -or ($f.Name -like "*.so") -or ($f.Name -like "*.so.*")
             $mode = if ($exec) { "0755" } else { "0644" }
             $lines.Add("$(Get-MtreePath ($pkg + '/' + $rel)) type=file mode=$mode uid=0 gid=0 contents=$(Get-MtreePath $f.FullName.Replace('\', '/'))")
         }

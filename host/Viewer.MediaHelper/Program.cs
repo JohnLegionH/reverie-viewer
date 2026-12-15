@@ -11,6 +11,17 @@ using Viewer.MediaHelper;
 
 // The helper takes commands on its input and ends when that input does, which is also what happens when the viewer dies.
 // --ignore-input-end is for the test of the Windows job: it stays on after its input ends, as a hung helper would.
+#if DEBUG
+const bool testBuild = true;
+#else
+const bool testBuild = false;
+#endif
+// A release build takes no arguments at all (the viewer starts it with none), so it refuses every test switch before it does anything else.
+if (HelperOptions.Refusal(args, testBuild: testBuild) is { } refusal)
+{
+    Console.Error.WriteLine(refusal);
+    return 2;
+}
 if (OperatingSystem.IsLinux()) Linux.EndWithParent();
 #if DEBUG
 // A Debug build only (a build for tests and development; a Release build has no such way): one more root, from the PEM file that --test-trust-root or
@@ -124,7 +135,9 @@ while (!quit && Console.ReadLine() is { } line)
         }
     }
 }
+#if DEBUG
 if (!quit && args.Contains("--ignore-input-end")) Thread.Sleep(TimeSpan.FromMinutes(2));
+#endif
 done.Set();
 drawing.Join();
 foreach (var surface in surfaces.Values)
@@ -133,6 +146,7 @@ foreach (var surface in surfaces.Values)
     surface.Frame.Dispose();
 }
 engine?.Dispose();
+return 0;
 
 /// <summary>One surface: its shared picture, the test pattern's buffer, and the file playing on it, if any.</summary>
 internal sealed class Surface(SharedFrame frame, byte[] pixels)
