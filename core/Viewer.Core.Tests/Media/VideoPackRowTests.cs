@@ -101,4 +101,24 @@ public sealed class VideoPackRowTests
         public void Ask(PackOffer offer, Action<bool> answered) => Asked++;
         public void Cancel() { }
     }
+
+    [Fact]
+    public void The_row_states_are_chosen_in_this_order_no_entry_then_installed_then_downloading_then_not_available_then_not_installed()
+    {
+        var here = Listed("win-x64", "win-x64");
+        var other = Listed("win-x64", "linux-x64");
+        var empty = EmbeddedPackManifest.Load("win-x64");
+        // nothing listed beats everything, a pack on disk and a download included
+        Assert.Equal(VideoPackRowState.Hidden, VideoPackRow.For(empty, StoreWithPack("row-order-a", 1, 10), downloading: true).State);
+        // a pack on disk beats a download that runs (a reinstall leaves the old pack in place until the new one is ready)
+        var installed = VideoPackRow.For(here, StoreWithPack("row-order-b", 1, 10), downloading: true);
+        Assert.Equal(VideoPackRowState.Installed, installed.State);
+        Assert.Equal("1.0", installed.Version);
+        // a download that runs beats "not installed"
+        Assert.Equal(VideoPackRowState.Downloading, VideoPackRow.For(here, new PackStore(TestTemp.NewFolder("row-order-c")), downloading: true).State);
+        // for another system only: not available; a pack on disk still shows as installed
+        Assert.Equal(VideoPackRowState.NotAvailableHere, VideoPackRow.For(other, new PackStore(TestTemp.NewFolder("row-order-d")), downloading: false).State);
+        Assert.Equal(VideoPackRowState.Installed, VideoPackRow.For(other, StoreWithPack("row-order-e", 1, 10), downloading: false).State);
+        Assert.Equal(VideoPackRowState.NotInstalled, VideoPackRow.For(here, null, downloading: false).State);
+    }
 }

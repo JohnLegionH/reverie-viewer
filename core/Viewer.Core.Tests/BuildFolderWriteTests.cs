@@ -27,7 +27,7 @@ public sealed class BuildFolderWriteTests
         public string Kept => Path.Combine(Root, "kept");
         public string Characters => Path.Combine(Root, "characters");
 
-        public Rig()
+        public Rig(bool realHelperStep = false)
         {
             Directory.CreateDirectory(Tools);
             foreach (var f in Directory.GetFiles(Path.Combine(TestPaths.RepoRoot, "tools"), "*.ps1"))
@@ -42,7 +42,7 @@ public sealed class BuildFolderWriteTests
                 "[IO.File]::WriteAllText((Join-Path $b '" + Data + "\\Viewer.Godot.runtimeconfig.json'), '{\"runtimeOptions\":{}}')",
                 "exit 0") + "\r\n");
             // the helper step builds a real project: the stand-in puts the four helper files where the real one does (the script itself runs in the real S-1 and package runs)
-            File.WriteAllText(Path.Combine(Tools, "add-media-helper.ps1"), string.Join("\r\n",
+            if (!realHelperStep) File.WriteAllText(Path.Combine(Tools, "add-media-helper.ps1"), string.Join("\r\n",
                 "param([string]$Repo, [string]$DataFolder, [string]$Rid, [string]$Os, [string]$WorkFolder, [switch]$Test)",
                 "foreach ($n in 'Viewer.MediaHelper.exe','Viewer.MediaHelper.dll','Viewer.MediaHelper.deps.json','Viewer.MediaHelper.runtimeconfig.json') { [IO.File]::WriteAllText((Join-Path $DataFolder $n), 'new') }",
                 "Write-Output 'stand-in helper step'",
@@ -156,5 +156,42 @@ public sealed class BuildFolderWriteTests
         Assert.Equal("new notice", File.ReadAllText(notice.InBuild));
         Assert.Equal("old", File.ReadAllText(data.Link));
         Assert.Equal("old notice", File.ReadAllText(notice.Link));
+    }
+
+    // ---- an export made before is checked by the real helper step (the rig's stand-in step is blind to the helper's files)
+
+    private static readonly string[] HelperFiles = ["Viewer.MediaHelper.exe", "Viewer.MediaHelper.dll", "Viewer.MediaHelper.deps.json", "Viewer.MediaHelper.runtimeconfig.json"];
+
+    private (int ExitCode, string Output) CheckExistingExport(Rig r, string? without)
+    {
+        string dataFolder = Path.Combine(r.Build, Data);
+        Directory.CreateDirectory(dataFolder);
+        foreach (var n in new[] { "Reverie.exe", "Reverie.console.exe", "Reverie.pck" }) Rig.Write(Path.Combine(r.Build, n), "new");
+        Rig.Write(Path.Combine(dataFolder, "Viewer.Godot.dll"), "new");
+        Rig.Write(Path.Combine(dataFolder, "Viewer.Godot.runtimeconfig.json"), "{\"runtimeOptions\":{}}");
+        foreach (var n in HelperFiles.Where(f => f != without)) Rig.Write(Path.Combine(dataFolder, n), "helper");
+        var run = r.Run("s1.ps1", "-ExportOnly", "-BuildFolder", r.Build, "-GodotExe", Path.Combine(r.Root, "godot-stand-in.exe"));
+        _out.WriteLine($"exit {run.ExitCode}\n{run.Output}");
+        return run;
+    }
+
+    [Fact]
+    public void An_export_that_holds_the_four_helper_files_passes_the_helper_case()
+    {
+        var run = CheckExistingExport(new Rig(realHelperStep: true), without: null);
+        Assert.Matches(@"PASS\s+S1\.helper_files\s+helper\s+.*4 files", run.Output);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void An_export_that_lacks_a_helper_file_fails_the_stage_and_the_case_names_the_file(int which)
+    {
+        var run = CheckExistingExport(new Rig(realHelperStep: true), without: HelperFiles[which]);
+        Assert.Equal(1, run.ExitCode);
+        Assert.Matches(@"FAIL\s+S1\.helper_files", run.Output);
+        Assert.Contains(HelperFiles[which], run.Output);
     }
 }

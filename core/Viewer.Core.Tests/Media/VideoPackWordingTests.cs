@@ -68,4 +68,43 @@ public sealed class VideoPackWordingTests
         Assert.DoesNotContain(' ', size);          // no ordinary space
         Assert.Contains(PackSize.Joiner, size);     // the pair is joined by characters that forbid a break
     }
+
+    [Fact]
+    public void The_joiner_is_a_word_joiner_a_no_break_space_and_a_word_joiner()
+    {
+        Assert.Equal("\u2060\u00A0\u2060", PackSize.Joiner);
+        Assert.Equal("52\u2060\u00A0\u2060MB", PackSize.Text(52_000_000));
+    }
+
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(52_000_000L)]
+    [InlineData(1_073_741_824L)]
+    public void No_character_of_the_size_text_allows_a_line_break(long bytes)
+    {
+        string size = PackSize.Text(bytes);
+        // the only characters between the digits and the unit are the two that forbid a break; a hyphen, a dash or any breaking space would allow one
+        string between = size[..^2].TrimStart("0123456789".ToCharArray());
+        Assert.Equal(PackSize.Joiner, between);
+        Assert.All(size, c => Assert.False(c != '\u00A0' && char.IsWhiteSpace(c) || c is '-' or '\u2010' or '\u2011' or '\u2012' or '\u2013' or '\u2014' or '\u200B', $"U+{(int)c:X4}"));
+    }
+
+    [Fact]
+    public void The_installed_row_puts_the_pack_size_in_its_second_place_and_the_host_gives_it_the_joined_size()
+    {
+        string template = Strings["prefs.sound.videopack.installed"];
+        Assert.Equal("Installed: version {0}, {1}", template);
+        string shown = string.Format(template, "3.0.24", PackSize.Text(15_122_525));
+        Assert.Equal("Installed: version 3.0.24, 16\u2060\u00A0\u2060MB", shown);
+        string host = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "PreferencePages.Sound.cs"));
+        Assert.Contains("_strings.Get(\"prefs.sound.videopack.installed\", info.Version ?? \"\", PackSize.Text(info.Bytes))", host);   // the row shows the joined size, never a plain "N MB"
+    }
+
+    [Fact]
+    public void The_offer_text_is_given_the_joined_size()
+    {
+        Assert.Equal(PackSize.Text(52_000_000), Viewer.Shell.Sound.MediaPackSettings.SizeText(52_000_000));
+        string host = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "Main.MediaPacks.cs"));
+        Assert.Contains("strings.Get($\"media.pack.ask.text.{id}\", MediaPackSettings.SizeText(bytes), site)", host);
+    }
 }
