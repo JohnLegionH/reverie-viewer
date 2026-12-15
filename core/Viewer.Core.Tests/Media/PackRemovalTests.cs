@@ -36,7 +36,7 @@ public sealed class PackRemovalTests
         return folder;
     }
 
-    // ---- F-1970: a pack that cannot be removed stays whole
+    // ---- a pack that cannot be removed stays whole
 
     [WindowsOnlyFact]
     public void A_pack_with_a_file_in_use_is_not_removed_and_stays_whole_and_usable()
@@ -141,7 +141,7 @@ public sealed class PackRemovalTests
         Assert.Equal(VideoPackRowState.NotInstalled, VideoPackRow.For(manifest, store, false, VideoPackRemoveStatus.Failed).State);
     }
 
-    // ---- F-1972: the size is worked out once
+    // ---- the size is worked out once
 
     [Fact]
     public void The_size_is_read_from_the_disk_once_and_again_only_for_a_pack_that_was_removed_and_installed_again()
@@ -161,7 +161,7 @@ public sealed class PackRemovalTests
         Assert.NotEqual(first, VideoPackRow.For(manifest, store, false).Bytes);
     }
 
-    // ---- F-1971: the helper's shutdown does not wait
+    // ---- the helper's shutdown does not wait
 
     [Fact]
     public void Shutting_the_helper_down_ends_it_and_does_not_wait_for_it_on_the_calling_thread()

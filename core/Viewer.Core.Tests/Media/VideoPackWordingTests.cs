@@ -50,7 +50,7 @@ public sealed class VideoPackWordingTests
     public void A_removal_that_waits_and_one_that_could_not_take_the_pack_away_say_so_plainly()
     {
         Assert.Equal("Removing...", Strings["prefs.sound.videopack.removing"]);
-        Assert.Equal("Couldn't remove the video pack: a file is in use. Try again.", Strings["prefs.sound.videopack.removefailed"]);
+        Assert.Equal("Not removed: a file is in use.", Strings["prefs.sound.videopack.removefailed"]);
     }
 
     [Fact]
