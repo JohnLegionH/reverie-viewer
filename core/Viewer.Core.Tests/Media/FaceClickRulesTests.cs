@@ -158,6 +158,52 @@ public sealed class FaceClickRulesTests
         Assert.Single(rig.Decide(Clip));   // sent to the helper again
     }
 
+    private static readonly Uri FurtherSite = new("http://cdn.example.org/clip.mp4");
+
+    /// <summary>A face whose own site is allowed and whose video led (a redirect or a playlist entry) to another site, which was refused.</summary>
+    private static Rig RigWithRefusedFurtherSite()
+    {
+        var rig = new Rig();
+        new MediaSiteSettings(k => rig.Settings.GetValueOrDefault(k), (k, v) => rig.Settings[k] = v).Set(MediaKind.Video, "media.example.org", Viewer.Core.Music.SiteAnswer.Play);
+        Assert.Single(rig.Decide(Clip));
+        rig.Playback.NeedSite(Clip.Key, FurtherSite);       // the helper stopped it: the video leads to cdn.example.org
+        Assert.Empty(rig.Decide(Clip));
+        Assert.Single(rig.Asker.Asked);                      // the further site is asked about
+        rig.Asker.Asked[0].Answer(false);
+        Assert.Empty(rig.Decide(Clip));
+        return rig;
+    }
+
+    [Fact]
+    public void A_face_whose_video_leads_to_a_further_site_that_was_refused_is_stalled_and_says_it_has_media_never_click_to_stop()
+    {
+        var rig = new Rig();
+        new MediaSiteSettings(k => rig.Settings.GetValueOrDefault(k), (k, v) => rig.Settings[k] = v).Set(MediaKind.Video, "media.example.org", Viewer.Core.Music.SiteAnswer.Play);
+        Assert.Single(rig.Decide(Clip));
+        rig.Playback.NeedSite(Clip.Key, FurtherSite);
+        Assert.Empty(rig.Decide(Clip));
+        Assert.False(rig.Playback.Stalled(Clip.Key, Clip.Address));   // the question about the further site is open: waiting is not stalled
+        rig.Asker.Asked[0].Answer(false);
+        Assert.Empty(rig.Decide(Clip));
+        Assert.True(rig.Playback.Stalled(Clip.Key, Clip.Address));
+        Assert.Equal(FaceHint.Play, FaceStarts.HintFor(planned: true, stalled: rig.Playback.Stalled(Clip.Key, Clip.Address)));
+        Assert.False(rig.Playback.Stalled(Clip.Key, "http://media.example.org/other.mp4"));   // another video on the face does not inherit the stop
+        Assert.False(rig.Playback.Stalled("face:2:0", Clip.Address));
+    }
+
+    [Fact]
+    public void A_click_on_a_face_stalled_by_a_further_site_asks_about_that_site_again_and_the_answer_plays_it()
+    {
+        var rig = RigWithRefusedFurtherSite();
+        rig.Playback.Retry(Clip.Key, Clip.Address);
+        Assert.False(rig.Playback.Stalled(Clip.Key, Clip.Address));
+        Assert.Empty(rig.Decide(Clip));
+        Assert.Equal(2, rig.Asker.Asked.Count);               // cdn.example.org is asked about again
+        rig.Asker.Asked[1].Answer(true);
+        Assert.Equal([Clip.Key], rig.Decide(Clip).Keys);
+        Assert.False(rig.Playback.Stalled(Clip.Key, Clip.Address));
+    }
+
     [Fact]
     public void A_playing_face_is_not_stalled_and_another_sites_refusal_does_not_stall_it()
     {

@@ -70,10 +70,20 @@ public sealed class VideoPlayback(MediaConsent consent)
         _ended.Add(asked);
     }
 
-    /// <summary>Whether a wanted face is waiting for nothing and playing nothing because its site was refused or its address was stopped by the gate.</summary>
+    /// <summary>
+    /// Whether a wanted face is waiting for nothing and playing nothing because its site was refused, a further site its video led to was refused,
+    /// or its address was stopped by the gate.
+    /// </summary>
     public bool Stalled(string key, string address) =>
         _ended.Contains(key + "\n" + address)
-        || Uri.TryCreate(address, UriKind.Absolute, out var uri) && consent.AnswerFor(MediaKind.Video, RadioUrl.Site(uri)) == SiteAnswer.DontPlay;
+        || Uri.TryCreate(address, UriKind.Absolute, out var uri) && consent.AnswerFor(MediaKind.Video, RadioUrl.Site(uri)) == SiteAnswer.DontPlay
+        || RefusedFurtherSites(key, address).Any();
+
+    /// <summary>The sites this address led to (a redirect, a playlist entry) that the person refused.</summary>
+    private IEnumerable<string> RefusedFurtherSites(string key, string address) =>
+        _further.TryGetValue(key, out var known) && known.Address == address
+            ? known.Sites.Select(RadioUrl.Site).Where(site => consent.AnswerFor(MediaKind.Video, site) == SiteAnswer.DontPlay)
+            : [];
 
     /// <summary>A click on a stalled face: its site is asked about again and the stop the gate made is lifted.</summary>
     public void Retry(string key, string address)
@@ -84,8 +94,10 @@ public sealed class VideoPlayback(MediaConsent consent)
         _told.Remove(told);
         if (_notVideoBy.Remove(told, out var site))
             _notVideoSites.Remove(site);
+        var sites = RefusedFurtherSites(key, address).ToList();   // read before the answers change
         if (Uri.TryCreate(address, UriKind.Absolute, out var uri))
-            consent.AskAgain(MediaKind.Video, [RadioUrl.Site(uri)]);
+            sites.Add(RadioUrl.Site(uri));
+        consent.AskAgain(MediaKind.Video, sites);
     }
 
     // the not-a-video message (and the error-answer message) is told once for a site, however many faces on it were refused: the site, by the surface and address that told it
