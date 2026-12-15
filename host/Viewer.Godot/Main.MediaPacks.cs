@@ -18,7 +18,7 @@ namespace Viewer.Godot;
 /// frame costs one test of a field. A click on a face with video, while the video pack is not there, raises the question for it; when the
 /// pack has arrived the video goes on to the question about the video's site for that same face. A development build may be given a
 /// list to try it with: NV_MEDIA_PACK_MANIFEST names a manifest file (its addresses may then be plain http on this computer), and
-/// NV_MEDIA_PACK_OFFER names a pack to ask about once the agent is logged in. A refusal given to such a list is kept apart.
+/// NV_MEDIA_PACK_OFFER names a pack to ask about once the agent is logged in.
 /// </summary>
 public partial class Main
 {
@@ -55,7 +55,6 @@ public partial class Main
     {
         _packsLooked = true;
         string? platform = PackPlatform.Current() ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
-        IPackAnswers? answers = null;
         bool loopbackHttp = false;
         string? json = null;
 #if NV_AUTOMATION
@@ -70,8 +69,6 @@ public partial class Main
                 Log.Info("media.pack.manifest-unread", CoreLog.F("reason", e.GetType().Name));
                 return;
             }
-            var settings = UserSettings(null);
-            answers = new MediaPackSettings(key => settings.GetText(key + "_test"), (key, text) => settings.SetText(key + "_test", text));
             loopbackHttp = true;
             _packOfferAtLogin = System.Environment.GetEnvironmentVariable("NV_MEDIA_PACK_OFFER");
         }
@@ -91,7 +88,7 @@ public partial class Main
         }
         _packManifest = manifest;
         _packStore = new PackStore(folder, allowLoopbackHttp: loopbackHttp);
-        _packs = new PackOffers(manifest, _packStore, answers ?? _packSessionAnswers, new PackAsker(this));
+        _packs = new PackOffers(manifest, _packStore, _packSessionAnswers, new PackAsker(this));
     }
 
     /// <summary>What a click on a face with video does while the video pack is not there (see <see cref="VideoPackPrompt"/>).</summary>
@@ -244,6 +241,11 @@ public partial class Main
     {
         if (!_packsLooked)
             LookForPacks();
+        if (action is "yes" or "no" && _packAsk is { Visible: true })
+        {
+            _packAsk.Hide();   // the person pressing Download or Not now
+            AnswerPack(action == "yes");
+        }
         string? want = action switch { "want" => WantPack(id).ToString(), "ask_again" => WantPack(id, again: true).ToString(), _ => null };
         bool? removed = action == "remove" ? _packs?.Remove(id) ?? false : null;
         if (action == "remove" && _packWaitingWord?.Offer.Id == id)
@@ -252,7 +254,7 @@ public partial class Main
         return new
         {
             listed = _packs is not null, want, removed, installed_version = installed?.Version, folder = installed?.Folder,
-            question_shown = _packAsk is { Visible: true }, word_shown = _packDone is { Visible: true } ? _packDone.DialogText : null,
+            question_shown = _packAsk is { Visible: true }, question_text = _packAsk is { Visible: true } ? _packAsk.DialogText : null, word_shown = _packDone is { Visible: true } ? _packDone.DialogText : null,
         };
     }
 #endif
