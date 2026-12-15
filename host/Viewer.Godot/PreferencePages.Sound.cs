@@ -150,6 +150,7 @@ public sealed partial class PrefPageView
         caption.AccessibilityName = label;
         var status = new Label { Name = "videopack_status", AutowrapMode = TextServer.AutowrapMode.Off, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         var button = new Button { Name = "videopack_button", Visible = false };
+        button.AccessibilityName = _strings.Get("prefs.sound.videopack.download") + " " + label;   // a name while the row is hidden too
         button.Pressed += VideoPackButtonPressed;
         row.AddChild(caption);
         row.AddChild(status);
