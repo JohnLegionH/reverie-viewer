@@ -245,6 +245,7 @@ public partial class Main
             helper_pid = media?.Helper.ProcessId ?? 0,
             waiting_ask = _mediaWaitingAsk is not null,
             ask_shown = _mediaAsk is { Visible: true },
+            allow_at = _mediaAsk is { } askBox ? BoxButtonAt(askBox, askBox.GetOkButton()) : null,
             ask_text = _mediaAsk is { Visible: true } ? _mediaAsk.DialogText : null,
             refusal_shown = _mediaRefusal is { Visible: true },
             refusal_text = _mediaRefusal is { Visible: true } ? _mediaRefusal.DialogText : null,

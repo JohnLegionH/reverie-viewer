@@ -141,6 +141,7 @@ public partial class Main
             {
                 _packResumeFace = null;   // there is no helper to play with: nothing more can be done for the click
                 Log.Info("media.pack.resume-failed");
+                _mediaNotes.Enqueue(("media.note.noplayer", 0));   // a click must not end in silence
             }
         }
         if (_musicAsk is { Visible: true } || PackBoxUp || _mediaAsk is { Visible: true } || _mediaRefusal is { Visible: true })
@@ -277,6 +278,15 @@ public partial class Main
         };
     }
 
+    /// <summary>Where a box's button is in the viewer's own coordinates, so a test can press it with an input event; null while the box is not up.</summary>
+    private static float[]? BoxButtonAt(Window box, Button button)
+    {
+        if (!box.Visible)
+            return null;
+        var at = button.GetGlobalRect().GetCenter();
+        return [box.Position.X + at.X, box.Position.Y + at.Y];
+    }
+
     /// <summary>The media_pack command (development builds only): how a pack stands, a want for it as the viewer would raise one, and removal.</summary>
     public object MediaPackCall(string action, string id)
     {
@@ -299,6 +309,7 @@ public partial class Main
         return new
         {
             listed = _packs is not null, want, removed, installed_version = installed?.Version, folder = installed?.Folder,
+            yes_at = _packAsk is { } yesBox ? BoxButtonAt(yesBox, yesBox.GetOkButton()) : null, no_at = _packAsk is { } noBox ? BoxButtonAt(noBox, noBox.GetCancelButton()) : null,
             question_shown = _packAsk is { Visible: true }, question_text = _packAsk is { Visible: true } ? _packAsk.DialogText : null, word_shown = _packDone is { Visible: true } ? _packDone.DialogText : null,
         };
     }

@@ -221,6 +221,10 @@ if ($devExit -ne 0 -or -not (Test-Path -LiteralPath $devDll) -or (Get-Item -Lite
 } else {
     Add-Case "export_dev" "PASS" "development export ok (build\dev\)" $secs
 }
+# the media helper, by the same step as the shipping export: a development export started plainly plays video
+$devHelperOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $helperScript -Repo $repo -DataFolder (Join-Path $devBuild "data_Viewer.Godot_windows_x86_64") -Rid win-x64 -Os windows -WorkFolder (Join-Path $results "helper-build-dev")
+if ($LASTEXITCODE -ne 0) { Add-Case "helper_files_dev" "FAIL" ("the development export lacks a media helper file: " + (($devHelperOutput | Out-String).Trim())) 0 }
+else { Add-Case "helper_files_dev" "PASS" (($devHelperOutput | Out-String).Trim()) 0 }
 $devCharProblem = Sync-CharacterFolder $devBuild $true
 Add-Case "character_folder_dev" ($(if (-not $devCharProblem) { "PASS" } else { "FAIL" })) ($(if (-not $devCharProblem) { "build\dev\character\ equals the source, with NOTICE.txt" } else { $devCharProblem })) 0
 } else {

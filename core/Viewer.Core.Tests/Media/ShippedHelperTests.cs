@@ -150,6 +150,33 @@ public sealed class ShippedHelperTests
     }
 
     [Fact]
+    public void A_development_build_started_with_no_test_helper_plays_with_the_packaged_one()
+    {
+        // started plainly, a development build has no NV_MEDIA_TEST_HELPER: a click on a face with video must find the helper where a shipping build finds it
+        string surfaces = Source("host", "Viewer.Godot", "Main.MediaSurfaces.cs");
+        var development = Regex.Match(surfaces, @"void LookForMediaHelper\(\).*?#if NV_AUTOMATION(?<body>[^#]*)#else", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.Matches(new Regex(@"NV_MEDIA_TEST_HELPER.*else if \(VideoPackFolder\(\) is not null\s*&& ShippedMediaHelper\.Find\(.*MediaHelperClient\.ForProgram\(", RegexOptions.Singleline), development);
+    }
+
+    [Fact]
+    public void The_development_export_is_given_the_helper_by_the_step_the_shipping_export_uses()
+    {
+        string s1 = Source("tools", "s1.ps1");
+        int export = s1.IndexOf("--export-debug windows-dev", StringComparison.Ordinal);
+        Assert.True(export >= 0);
+        Assert.Matches(new Regex(@"& powershell -NoProfile -ExecutionPolicy Bypass -File \$helperScript -Repo \$repo -DataFolder \(Join-Path \$devBuild ""data_Viewer\.Godot_windows_x86_64""\)"), s1[export..]);
+        Assert.Contains("Add-Case \"helper_files_dev\" \"FAIL\"", s1[export..]);
+    }
+
+    [Fact]
+    public void A_click_that_finds_no_helper_to_play_with_says_so()
+    {
+        string packs = Source("host", "Viewer.Godot", "Main.MediaPacks.cs");
+        Assert.Matches(new Regex(@"Log\.Info\(""media\.pack\.resume-failed""\);\s*_mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);"), packs);
+        Assert.Matches("\"media.note.noplayer\": \"[^\"]{10,}", Source("host", "Viewer.Shell", "Strings", "en.json"));
+    }
+
+    [Fact]
     public void The_helpers_test_only_ways_exist_in_a_debug_build_alone()
     {
         string program = Source("host", "Viewer.MediaHelper", "Program.cs");

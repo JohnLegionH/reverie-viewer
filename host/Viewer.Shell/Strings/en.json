@@ -1898,6 +1898,7 @@
   "media.note.title": "Media",
   "media.note.full": "Media is already playing on as many faces as can play at once. Click one of them to stop it, then click this one.",
   "media.note.novideo": "Video is not available on this system yet.",
+  "media.note.noplayer": "This video can't play: the part of the viewer that plays video is missing. Installing the viewer again should put it back.",
   "media.note.packbusy": "The video pack is still downloading. The video starts when it is ready.",
   "media.note.off": "Media is switched off. Switch it on with the media control in the top bar, then click the face again.",
   "media.pack.title.video": "Video download",
