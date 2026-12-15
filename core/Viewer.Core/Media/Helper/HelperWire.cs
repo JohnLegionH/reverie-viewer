@@ -28,6 +28,8 @@ public static class HelperWire
         "open" => string.Create(CultureInfo.InvariantCulture, $"open {c.Id} {c.Width} {c.Height} {c.Map}"),
         "close" => string.Create(CultureInfo.InvariantCulture, $"close {c.Id}"),
         "pack" => $"pack {c.Map}",
+        // the person's switch for addresses on their own network: "local 1" allows them, "local 0" (the helper's start-up state) refuses them
+        "local" => $"local {c.Map}",
         // a plain http address to play on a surface, repeating or not (the address is the rest of the line)
         // (playjudged: the same, for an address that named no video file: the helper plays it only if the site's answer says video)
         "playurl" => string.Create(CultureInfo.InvariantCulture, $"{(c.Judge ? "playjudged" : "playurl")} {c.Id} {(c.Loop ? 1 : 0)} {c.Map}"),
@@ -48,6 +50,7 @@ public static class HelperWire
             return new("playurl", urlSurface, Map: address, Loop: repeat == "1");
         if (line.Split(' ', 4) is ["playjudged", var judgedShown, var judgedRepeat and ("0" or "1"), { Length: > 0 } judgedAddress] && Number(judgedShown, out int judgedSurface))
             return new("playurl", judgedSurface, Map: judgedAddress, Loop: judgedRepeat == "1", Judge: true);
+        if (parts is ["local", ("0" or "1") and var allowLocal]) return new("local", Map: allowLocal);
         if (parts is ["allow", var granted, { Length: > 0 } site] && Number(granted, out int allowed)) return new("allow", allowed, Map: site);
         if (parts is ["close", var gone] && Number(gone, out int closed)) return new("close", closed);
         if (parts is ["open", var id, var width, var height, var map] && Number(id, out int n) && Side(width, out int w) && Side(height, out int h) && map.Length > 0)
@@ -72,7 +75,7 @@ public static class HelperWire
         if (parts is ["needsite", var stopped, { Length: > 0 } address] && int.TryParse(stopped, NumberStyles.None, CultureInfo.InvariantCulture, out int needing)) return new("needsite", needing, Detail: address);
         // the gate refused to go on with an address (a certificate that failed the checks, or a move from https down to http): the kind, then the address
         if (parts is ["refused", var refusedId, { Length: > 0 } what] && int.TryParse(refusedId, NumberStyles.None, CultureInfo.InvariantCulture, out int refusing)
-            && what.Split(' ', 2) is [("certificate" or "downgrade" or "notvideo" or "erroranswer"), { Length: > 0 }])
+            && what.Split(' ', 2) is [("certificate" or "downgrade" or "notvideo" or "erroranswer" or "localaddress"), { Length: > 0 }])
             return new("refused", refusing, Detail: what);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)

@@ -115,6 +115,7 @@ public sealed class VideoDecodingTests : IDisposable
     public void TheHelperDecodesTheClipAndHandsItsPicturesToTheSurface()
     {
         var frame = Surface();
+        _client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.NotNull(Reply(r => r.Kind == "pack"));
         // pictures the viewer's side sees while it plays, to show that they change
@@ -158,6 +159,7 @@ public sealed class VideoDecodingTests : IDisposable
     public void AnAddressWithNothingBehindItIsAnErrorAndTheHelperGoesOn()
     {
         Surface();
+        _client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.NotNull(Reply(r => r.Kind == "pack"));
         var gone = new HelperUrlTests.ClipServer(ClipFile);
@@ -177,10 +179,12 @@ public sealed class VideoDecodingTests : IDisposable
     public void NamingThePackAgainWhileAVideoIsPlayingStopsThatVideoAndTheHelperPlaysTheNextOne()
     {
         Surface();
+        _client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.NotNull(Reply(r => r.Kind == "pack"));
         Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: false));
         Assert.NotNull(Reply(r => r.Kind == "playing"));
+        _client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
         Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));   // the engine is replaced under a playing file
         Assert.NotNull(Reply(r => r.Kind == "pack" && _said.Count(l => l == "pack loaded") == 2));
         Assert.True(_client.Running);

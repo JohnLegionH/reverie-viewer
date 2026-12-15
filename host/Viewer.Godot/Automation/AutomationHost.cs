@@ -469,10 +469,10 @@ public partial class AutomationHost : Node
             case "media_pack":   // {action: state|want|ask_again|remove|yes|no|close_word|prefs_row, id}: how an optional pack stands, a want for it as the viewer would raise one, and its removal (development builds only)
             {
                 string packAction = Str(call.Body, "action") ?? "state", packId = Str(call.Body, "id") ?? "video";
-                // video: the parcel and face video's state and the answers a person gives (id: state|allow|dont|close_refusal|on|off|mute|unmute|autoplay|noautoplay)
+                // video: the parcel and face video's state and the answers a person gives (id: state|allow|dont|close_refusal|on|off|mute|unmute|autoplay|noautoplay|local|nolocal)
                 if (packAction == "video")
-                    return packId is "state" or "allow" or "dont" or "close_refusal" or "on" or "off" or "mute" or "unmute" or "autoplay" or "noautoplay"
-                        ? AutomationReply.Ok(m.MediaVideoCall(packId)) : AutomationReply.Error(400, "id must be state, allow, dont, close_refusal, on, off, mute, unmute, autoplay or noautoplay");
+                    return packId is "state" or "allow" or "dont" or "close_refusal" or "on" or "off" or "mute" or "unmute" or "autoplay" or "noautoplay" or "local" or "nolocal"
+                        ? AutomationReply.Ok(m.MediaVideoCall(packId)) : AutomationReply.Error(400, "id must be state, allow, dont, close_refusal, on, off, mute, unmute, autoplay, noautoplay, local or nolocal");
                 return packAction is "state" or "want" or "ask_again" or "remove" or "yes" or "no" or "close_word" or "prefs_row"
                     ? AutomationReply.Ok(m.MediaPackCall(packAction, packId)) : AutomationReply.Error(400, "action must be state, want, ask_again, remove, yes, no, close_word or video");
             }

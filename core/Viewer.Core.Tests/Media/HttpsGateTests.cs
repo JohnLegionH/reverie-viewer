@@ -142,7 +142,7 @@ public sealed class HttpsGateTests
         public Rig Start(Func<string, bool> allowed, bool trustRoot = true)
         {
             Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); },
-                testRoots: trustRoot ? TestCertificates.Trusting(Root) : null);
+                testRoots: trustRoot ? TestCertificates.Trusting(Root) : null, allowLocal: () => true);
             Client = Through(Gate);
             return this;
         }

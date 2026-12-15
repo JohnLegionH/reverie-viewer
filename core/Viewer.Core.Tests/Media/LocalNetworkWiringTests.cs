@@ -1,0 +1,96 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Text.Json;
+using Viewer.Core.Media.Helper;
+using Viewer.Core.Media.Video;
+using Viewer.Shell;
+using Viewer.Shell.Sound;
+using Xunit;
+
+namespace Viewer.Core.Tests.Media;
+
+/// <summary>The "Allow media from my own network" switch between the Preferences row and the gate: its setting, the helper's "local" line, the refusal's word, and the words a person reads.</summary>
+public sealed class LocalNetworkWiringTests
+{
+    private sealed class FakeLink : IHelperLink
+    {
+        public readonly List<string> Sent = [];
+        public void Send(string line) => Sent.Add(line);
+        public bool TryReceive(out string line) { line = ""; return false; }
+        public bool HasExited => false;
+        public void Dispose() { }
+    }
+
+    private static readonly string EnglishFile = Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "Strings", "en.json");
+
+    [Fact]
+    public void The_setting_is_off_by_default_has_a_live_row_on_the_Sound_page_and_a_label()
+    {
+        Assert.False(AudioLevels.MediaLocalNetwork.Default);
+        Assert.Contains(AudioLevels.MediaLocalNetwork.Key, AudioLevels.Keys);
+        var def = PreferenceCatalog.Find(AudioLevels.MediaLocalNetwork.Key);
+        Assert.NotNull(def);
+        Assert.Equal(PrefPage.Sound, def!.Page);
+        Assert.Equal("Allow media from my own network", StringTable.English().Get(def.LabelKey));
+    }
+
+    [Fact]
+    public void The_tooltip_and_the_refusal_message_are_written_and_the_message_names_the_address_and_the_switch()
+    {
+        var strings = StringTable.English();
+        string tip = strings.Get("prefs.sound.local_network.tip");
+        Assert.DoesNotContain("prefs.sound", tip);   // a missing key reads back as the key itself
+        Assert.StartsWith("Off:", tip);
+        string message = strings.Get("media.refused.localaddress", "10.0.0.5");
+        Assert.Contains("10.0.0.5", message);
+        Assert.Contains("Allow media from my own network", message);
+        Assert.Contains("nothing was requested", message);
+        using var json = JsonDocument.Parse(File.ReadAllText(EnglishFile));
+        Assert.True(json.RootElement.TryGetProperty("media.refused.localaddress", out _));
+    }
+
+    [Fact]
+    public void The_local_line_crosses_the_wire_and_only_zero_or_one_is_read()
+    {
+        Assert.Equal("local 1", HelperWire.Format(new HelperCommand("local", Map: "1")));
+        Assert.Equal("local 0", HelperWire.Format(new HelperCommand("local", Map: "0")));
+        Assert.Equal(new HelperCommand("local", Map: "1"), HelperWire.Parse("local 1"));
+        Assert.Equal(new HelperCommand("local", Map: "0"), HelperWire.Parse("local 0"));
+        foreach (var line in new[] { "local", "local 2", "local yes", "local 1 1", "local  1" })
+            Assert.Null(HelperWire.Parse(line));
+    }
+
+    [Fact]
+    public void A_local_address_refusal_is_read_from_the_helper()
+    {
+        var reply = HelperWire.ParseReply("refused 4 localaddress http://10.0.0.5/clip.mp4");
+        Assert.Equal(new HelperReply("refused", 4, Detail: "localaddress http://10.0.0.5/clip.mp4"), reply);
+    }
+
+    [Fact]
+    public void The_helper_is_told_the_switch_when_it_starts_and_at_every_change()
+    {
+        var links = new List<FakeLink>();
+        using var client = new MediaHelperClient(() => { links.Add(new FakeLink()); return links[^1]; }, () => TimeSpan.Zero);
+        client.AllowLocal = true;                       // no helper yet: kept, nothing to send
+        Assert.NotNull(client.Open("a", 4, 4));
+        Assert.Contains("local 1", links[0].Sent);      // sent as the helper starts
+        client.AllowLocal = false;
+        Assert.Equal("local 0", links[0].Sent[^1]);
+        client.AllowLocal = false;                      // no change: nothing more
+        int sent = links[0].Sent.Count;
+        client.AllowLocal = true;
+        Assert.Equal(sent + 1, links[0].Sent.Count);
+        Assert.Equal("local 1", links[0].Sent[^1]);
+    }
+
+    [Fact]
+    public void A_helper_started_with_the_switch_off_is_sent_no_local_line()
+    {
+        var links = new List<FakeLink>();
+        using var client = new MediaHelperClient(() => { links.Add(new FakeLink()); return links[^1]; }, () => TimeSpan.Zero);
+        Assert.NotNull(client.Open("a", 4, 4));
+        Assert.DoesNotContain(links[0].Sent, s => s.StartsWith("local", StringComparison.Ordinal));   // the helper starts with it off
+    }
+}

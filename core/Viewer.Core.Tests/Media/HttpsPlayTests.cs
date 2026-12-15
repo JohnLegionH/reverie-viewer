@@ -56,6 +56,7 @@ public sealed class HttpsPlayTests
                 File.WriteAllText(_rootFile, root.ExportCertificatePem());
             }
             Link = _rootFile is null ? HelperProcessLink.Start(Program) : HelperProcessLink.Start(Program, "--test-trust-root", _rootFile);
+            Link.Send("local 1");   // these tests serve from loopback: the person's switch for their own network is on
             Link.Send(HelperWire.Format(new HelperCommand("open", 1, 64, 64, Frame.Name)));
             Next(l => l == "opened 1");
             Link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));

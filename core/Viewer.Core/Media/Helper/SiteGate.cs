@@ -11,8 +11,8 @@ using System.Text;
 
 namespace Viewer.Core.Media.Helper;
 
-/// <summary>Why the gate refused to go on with an address (not asked about: the person's answer for the site cannot change it). <see cref="ErrorAnswer"/>: the site answered a judged address with an error status (4xx or 5xx) or a redirect that names nowhere to go.</summary>
-public enum GateRefusal { Certificate, Downgrade, NotVideo, ErrorAnswer }
+/// <summary>Why the gate refused to go on with an address (not asked about: the person's answer for the site cannot change it). <see cref="ErrorAnswer"/>: the site answered a judged address with an error status (4xx or 5xx) or a redirect that names nowhere to go. <see cref="LocalAddress"/>: the address leads to the person's own network (see <see cref="LocalAddresses"/>) and the person has not allowed that.</summary>
+public enum GateRefusal { Certificate, Downgrade, NotVideo, ErrorAnswer, LocalAddress }
 
 /// <summary>
 /// A plain http proxy on the loopback address that a video engine fetches through, so that the engine can only reach sites the person has allowed.
@@ -23,7 +23,7 @@ public enum GateRefusal { Certificate, Downgrade, NotVideo, ErrorAnswer }
 /// site, with the platform's own certificate checks (the operating system's trust, expiry and the host name) and no way around them: a certificate that
 /// fails them ends the request before any byte of it is sent, and is told through <c>refused</c>. An https answer that redirects to plain http on the same
 /// site is refused the same way (a downgrade); a redirect to another site is asked about like any other. A site is a host name: the port is not part of it,
-/// and a name that resolves to a local address is reached once the person has allowed the name. Every upstream request asks for the
+/// and a name that resolves to a local address (see <see cref="LocalAddresses"/>) is refused with no connection unless the person switched on "Allow media from my own network" (<c>allowLocal</c>); with that on it is reached once the person has allowed the name. A name is looked up once for a request, every address it gave is checked, and the connection goes to those addresses. Every upstream request asks for the
 /// connection to be closed after the answer, so the engine's request is the only one on a connection.
 /// </summary>
 public sealed class SiteGate : IDisposable
@@ -46,6 +46,9 @@ public sealed class SiteGate : IDisposable
     private readonly Action<Uri, GateRefusal>? _refused;
     private readonly X509Certificate2Collection? _testRoots;
     private readonly bool _judgeType;
+    private readonly Func<bool> _allowLocal;
+    private readonly Func<IPAddress, bool> _isLocal;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolver;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _httpsHosts = new();
     private int _connections;
 
@@ -55,11 +58,16 @@ public sealed class SiteGate : IDisposable
     /// <param name="blocked">Told the address of every request or redirect that was stopped because of its site; called from several threads.</param>
     /// <param name="refused">Told the address of every https request whose certificate failed the checks, and of every redirect from https down to plain http on the same site; called from several threads.</param>
     /// <param name="testRoots">Extra roots to trust, for a test that serves a certificate of its own; null (always, outside tests) leaves the operating system's own trust alone. The roots count for this gate only; nothing is installed.</param>
+    /// <param name="allowLocal">Whether an address on the person's own network (loopback, private, link-local and the like: see <see cref="LocalAddresses"/>) may be reached; null or false (the default) refuses it before any connection is made. Read for every request, so a change takes effect at once.</param>
+    /// <param name="resolver">How a host name is turned into addresses (default: the system's lookup); a test puts its own here. A name is looked up once for a request, and the gate connects only to an address it has checked.</param>
+    /// <param name="isLocal">Which addresses count as local (default: <see cref="LocalAddresses.IsLocal"/>); a test that has only loopback addresses to serve from puts its own here.</param>
     /// <param name="judgeType">True for an address that did not name a video file: an answer is not passed on, not one byte of it, and is told through <c>refused</c> as <see cref="GateRefusal.NotVideo"/>, unless it is a redirect that names where it goes or a success (any 2xx, or 101) whose Content-Type says video (see <see cref="IsVideoType"/>); so a 4xx or 5xx answer, a redirect with no Location and a success of another type are all refused. False (the default) passes answers on as before.</param>
     public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
-        Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null, bool judgeType = false)
+        Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null, bool judgeType = false,
+        Func<bool>? allowLocal = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null)
     {
         (_allowed, _blocked, _refused, _testRoots, _judgeType) = (allowed, blocked, refused, testRoots, judgeType);
+        (_allowLocal, _resolver, _isLocal) = (allowLocal ?? (() => false), resolver ?? ((name, token) => Dns.GetHostAddressesAsync(name, token)), isLocal ?? LocalAddresses.IsLocal);
         (_timeout, _maxConnections) = (upstreamTimeout ?? DefaultUpstreamTimeout, maxConnections);
         _listener.Start();
         _ = Task.Run(Accept);
@@ -88,6 +96,10 @@ public sealed class SiteGate : IDisposable
         try { return new UriBuilder(asked) { Scheme = Uri.UriSchemeHttps, Host = host, Port = asked.IsDefaultPort ? -1 : asked.Port }.Uri; }
         catch (UriFormatException) { return new Uri("about:blank"); }   // never allowed
     }
+
+    /// <summary>The address an http or https address is written as, when its host is numbers (any IPv4 form the URI parser reads, or an IPv6 one in brackets); null for a name.</summary>
+    private static IPAddress? Literal(Uri address) =>
+        address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 && IPAddress.TryParse(address.IdnHost, out var ip) ? ip : null;
 
     /// <summary>The address to give the engine as its http proxy.</summary>
     public Uri Proxy => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
@@ -139,6 +151,16 @@ public sealed class SiteGate : IDisposable
             // an address marked as https is fetched over TLS; everywhere below, target is the address as the site sees it
             var target = Real(asked);
             bool secure = target.Scheme == Uri.UriSchemeHttps;
+            // read once: the answer holds for this whole request (the person may switch it between two requests)
+            bool local = _allowLocal();
+            var literal = Literal(target);
+            // an address written as numbers that leads to the person's own network is refused outright: not asked about, nothing looked up or connected
+            if (!local && literal is not null && _isLocal(literal))
+            {
+                _refused?.Invoke(target, GateRefusal.LocalAddress);
+                await Reply(down, 403);
+                return;
+            }
             if (!_allowed(target.Host.ToLowerInvariant()))
             {
                 _blocked(target);
@@ -167,7 +189,17 @@ public sealed class SiteGate : IDisposable
             var certificateErrors = System.Net.Security.SslPolicyErrors.None;
             try
             {
-                await upstream.ConnectAsync(target.Host, target.Port, limit.Token);
+                // the name is looked up once, every address it gave is checked, and the connection goes to those very addresses: a name that answers
+                // differently the next time it is asked changes nothing for this request
+                IPAddress[] addresses = literal is not null ? new[] { literal } : await _resolver(target.IdnHost, limit.Token);
+                if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
+                if (!local && addresses.Any(_isLocal))
+                {
+                    _refused?.Invoke(target, GateRefusal.LocalAddress);
+                    await Reply(down, 403);
+                    return;
+                }
+                await upstream.ConnectAsync(addresses, target.Port, limit.Token);
                 origin = upstream.GetStream();
                 if (secure)
                 {
@@ -198,9 +230,9 @@ public sealed class SiteGate : IDisposable
                 await Reply(down, 502);   // the site did not connect or answer in time
                 return;
             }
-            catch (Exception e) when (e is SocketException or NotSupportedException)
+            catch (Exception e) when (e is SocketException or NotSupportedException or ArgumentException)
             {
-                await Reply(down, 502);   // a name that does not resolve, a connection refused, or no TLS on this platform
+                await Reply(down, 502);   // a name that does not resolve (or is not a name), a connection refused, or no TLS on this platform
                 return;
             }
             limit.CancelAfter(Timeout.InfiniteTimeSpan);   // the head is in: the body may take as long as it takes
@@ -211,6 +243,13 @@ public sealed class SiteGate : IDisposable
             if (secure && leads.FirstOrDefault(to => to.Scheme == Uri.UriSchemeHttp && string.Equals(to.Host, target.Host, StringComparison.OrdinalIgnoreCase)) is { } downgrade)
             {
                 _refused?.Invoke(downgrade, GateRefusal.Downgrade);
+                await Reply(down, 403);
+                return;
+            }
+            // a redirect to an address written as numbers on the person's own network is not passed on and not asked about (a name is judged when it is looked up, on the request that follows)
+            if (!local && leads.FirstOrDefault(to => Literal(to) is { } ip && _isLocal(ip)) is { } inside)
+            {
+                _refused?.Invoke(inside, GateRefusal.LocalAddress);
                 await Reply(down, 403);
                 return;
             }

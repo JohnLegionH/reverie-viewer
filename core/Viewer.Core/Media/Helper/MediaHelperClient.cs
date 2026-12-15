@@ -71,6 +71,23 @@ public sealed class MediaHelperClient : IDisposable
         }
     }
 
+    private bool _allowLocal;
+
+    /// <summary>
+    /// Whether the helper may fetch from an address on the person's own network (the Preferences switch "Allow media from my own network"; off until set).
+    /// Sent when the helper starts and at every change, so a helper that is running follows the switch at once.
+    /// </summary>
+    public bool AllowLocal
+    {
+        get => _allowLocal;
+        set
+        {
+            if (_allowLocal == value) return;
+            _allowLocal = value;
+            _link?.Send(HelperWire.Format(new HelperCommand("local", Map: value ? "1" : "0")));
+        }
+    }
+
     /// <summary>Every line the helper says, as <see cref="Poll"/> reads it (answers to <see cref="PlayUrl"/> and <see cref="UsePack"/> among them).</summary>
     public event Action<string>? Said;
 
@@ -144,6 +161,7 @@ public sealed class MediaHelperClient : IDisposable
             {
                 _link = _start();
                 if (_pack is not null) _link.Send(HelperWire.Format(new HelperCommand("pack", Map: _pack)));
+                if (_allowLocal) _link.Send(HelperWire.Format(new HelperCommand("local", Map: "1")));
             }
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
@@ -249,7 +267,7 @@ public sealed class MediaHelperClient : IDisposable
     private void RaiseRefused(string line)
     {
         if (HelperWire.ParseReply(line) is not { Kind: "refused" } reply || reply.Detail.Split(' ', 2) is not [var kind, var text] || !Uri.TryCreate(text, UriKind.Absolute, out var address)) return;
-        var why = kind switch { "certificate" => VideoAddressKind.Certificate, "notvideo" => VideoAddressKind.NotVideo, "erroranswer" => VideoAddressKind.ErrorAnswer, _ => VideoAddressKind.Downgrade };
+        var why = kind switch { "certificate" => VideoAddressKind.Certificate, "notvideo" => VideoAddressKind.NotVideo, "erroranswer" => VideoAddressKind.ErrorAnswer, "localaddress" => VideoAddressKind.LocalAddress, _ => VideoAddressKind.Downgrade };
         foreach (var (key, surface) in _surfaces)
         {
             if (surface.Id != reply.Id) continue;

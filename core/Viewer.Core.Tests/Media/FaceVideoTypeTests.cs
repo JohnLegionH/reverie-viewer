@@ -332,7 +332,7 @@ public sealed class FaceVideoTypeTests
 
         public Gated(Func<string, bool> allowed, bool judge, System.Security.Cryptography.X509Certificates.X509Certificate2Collection? roots = null)
         {
-            Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); }, testRoots: roots, judgeType: judge);
+            Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); }, testRoots: roots, judgeType: judge, allowLocal: () => true);
             Client = Through(Gate);
         }
 
@@ -564,6 +564,7 @@ public sealed class FaceVideoTypeTests
                 File.WriteAllText(_rootFile, root.ExportCertificatePem());
             }
             Link = _rootFile is null ? HelperProcessLink.Start(Program) : HelperProcessLink.Start(Program, "--test-trust-root", _rootFile);
+            Link.Send("local 1");   // served from loopback: the person's switch for their own network is on
             Link.Send(HelperWire.Format(new HelperCommand("open", 1, 64, 64, Frame.Name)));
             Next(l => l == "opened 1");
             Link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));
@@ -680,6 +681,7 @@ public sealed class FaceVideoTypeTests
         var rig = new Rig();
         var clock = Stopwatch.StartNew();
         using var client = new MediaHelperClient(() => HelperProcessLink.Start(Program), () => clock.Elapsed);
+        client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
         var said = new ConcurrentQueue<string>();
         client.Said += said.Enqueue;
         Assert.True(client.UsePack(VideoPackFactAttribute.Folder!));

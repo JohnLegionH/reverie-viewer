@@ -158,6 +158,21 @@ public sealed class FaceClickRulesTests
         Assert.Single(rig.Decide(Clip));   // sent to the helper again
     }
 
+    [Fact]
+    public void A_local_address_refusal_is_told_once_with_its_own_kind_and_stalls_the_face_until_a_click()
+    {
+        var rig = new Rig();
+        new MediaSiteSettings(k => rig.Settings.GetValueOrDefault(k), (k, v) => rig.Settings[k] = v).Set(MediaKind.Video, "media.example.org", Viewer.Core.Music.SiteAnswer.Play);
+        Assert.Single(rig.Decide(Clip));
+        rig.Playback.GateRefused(Clip.Key, VideoAddressKind.LocalAddress, Clip.Address);
+        rig.Playback.GateRefused(Clip.Key, VideoAddressKind.LocalAddress, Clip.Address);
+        Assert.Equal(VideoAddressKind.LocalAddress, Assert.Single(rig.Refusals).Why);
+        Assert.True(rig.Playback.Stalled(Clip.Key, Clip.Address));
+        Assert.Empty(rig.Decide(Clip));
+        rig.Playback.Retry(Clip.Key, Clip.Address);
+        Assert.False(rig.Playback.Stalled(Clip.Key, Clip.Address));
+    }
+
     private static readonly Uri FurtherSite = new("http://cdn.example.org/clip.mp4");
 
     /// <summary>A face whose own site is allowed and whose video led (a redirect or a playlist entry) to another site, which was refused.</summary>

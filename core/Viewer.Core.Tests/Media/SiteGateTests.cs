@@ -74,7 +74,7 @@ public sealed class SiteGateTests
     public async Task A_site_that_is_allowed_is_fetched_through_the_gate()
     {
         using var site = new Site(path => Ok("hello " + path));
-        using var gate = new SiteGate(s => s == "127.0.0.1", _ => Assert.Fail("nothing is blocked here"));
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => Assert.Fail("nothing is blocked here"), allowLocal: () => true);
         using var client = Through(gate);
         Assert.Equal("hello /a?x=1", await client.GetStringAsync(site.At("127.0.0.1", "/a?x=1")));
         Assert.Equal(1, site.Requests);
@@ -85,7 +85,7 @@ public sealed class SiteGateTests
     {
         using var other = new Site(_ => Ok("secret"));
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(other.At("localhost", "/x"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
@@ -99,7 +99,7 @@ public sealed class SiteGateTests
         using var second = new Site(_ => Ok("second"));
         using var first = new Site(path => Moved(second.At("localhost", "/target")));
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(first.At("127.0.0.1", "/clip.mp4"));
         Assert.Equal(1, first.Requests);
@@ -113,7 +113,7 @@ public sealed class SiteGateTests
     public async Task A_redirect_inside_the_same_site_is_followed()
     {
         using var real = new Site(path => path == "/start" ? "HTTP/1.1 302 Found\r\nLocation: /end\r\nConnection: close\r\nContent-Length: 0\r\n\r\n" : Ok("the end"));
-        using var gate = new SiteGate(s => s == "127.0.0.1", _ => Assert.Fail("a same-site redirect is not blocked"));
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => Assert.Fail("a same-site redirect is not blocked"), allowLocal: () => true);
         using var client = Through(gate);
         using var first = await client.GetAsync(real.At("127.0.0.1", "/start"));
         Assert.Equal(HttpStatusCode.Found, first.StatusCode);
@@ -126,7 +126,7 @@ public sealed class SiteGateTests
     {
         using var first = new Site(_ => "HTTP/1.1 301 Moved\r\nLocation: https://cdn.example.org/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(first.At("127.0.0.1", "/a"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
@@ -141,7 +141,7 @@ public sealed class SiteGateTests
     {
         using var site = new Site(_ => interim + Ok("the end"));
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
         Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
@@ -155,7 +155,7 @@ public sealed class SiteGateTests
         // 103 Early Hints and then the real answer, a redirect to another site: the interim answer is passed over, the redirect is still checked
         using var site = new Site(_ => "HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\nHTTP/1.1 302 Found\r\nLocation: http://localhost:1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
@@ -170,7 +170,7 @@ public sealed class SiteGateTests
     {
         using var site = new Site(_ => interim + "HTTP/1.1 302 Found\r\nLocation: http://localhost:1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
         // refused (403) when the redirect is read, or a bad gateway when the odd head swallowed it (bare line feeds do not end a head): never passed on
@@ -182,7 +182,7 @@ public sealed class SiteGateTests
     public async Task An_endless_run_of_interim_answers_is_a_bad_gateway()
     {
         using var site = new Site(_ => string.Concat(Enumerable.Repeat("HTTP/1.1 102 Processing\r\n\r\n", 40)) + Ok("x"));
-        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { });
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
         Assert.Equal(HttpStatusCode.BadGateway, reply.StatusCode);
@@ -194,7 +194,7 @@ public sealed class SiteGateTests
         // 100 Continue and then a redirect to an address that is not http: the interim answer is passed over, the redirect is refused
         using var site = new Site(_ => "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 302 Found\r\nLocation: ftp://127.0.0.1/x\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(site.At("127.0.0.1", "/a"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
@@ -212,7 +212,7 @@ public sealed class SiteGateTests
         var held = new ConcurrentQueue<TcpClient>();
         _ = Task.Run(async () => { try { while (true) held.Enqueue(await silent.AcceptTcpClientAsync()); } catch (Exception e) when (e is ObjectDisposedException or SocketException) { } });
         var timeout = TimeSpan.FromSeconds(1);
-        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, upstreamTimeout: timeout);
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, upstreamTimeout: timeout, allowLocal: () => true);
         using var client = Through(gate);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // garbage collections all through the wait: the site must stay silent whatever the collector does
@@ -231,7 +231,7 @@ public sealed class SiteGateTests
     public async Task Connections_past_the_limit_are_closed_at_once_and_a_freed_place_is_used_again()
     {
         using var site = new Site(_ => Ok("x"));
-        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, maxConnections: 2);
+        using var gate = new SiteGate(s => s == "127.0.0.1", _ => { }, maxConnections: 2, allowLocal: () => true);
         var held = new List<TcpClient>();
         for (int i = 0; i < 2; i++)
         {
@@ -258,7 +258,7 @@ public sealed class SiteGateTests
     {
         using var site = new Site(_ => Ok("x"));
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(_ => true, blocked.Enqueue);
+        using var gate = new SiteGate(_ => true, blocked.Enqueue, allowLocal: () => true);
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(gate.Proxy.Host, gate.Proxy.Port);
         var stream = tcp.GetStream();
@@ -276,7 +276,7 @@ public sealed class SiteGateTests
     public async Task A_tunnel_request_is_refused_and_never_connects()
     {
         using var site = new Site(_ => Ok("x"));
-        using var gate = new SiteGate(_ => true, _ => { });
+        using var gate = new SiteGate(_ => true, _ => { }, allowLocal: () => true);
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(gate.Proxy.Host, gate.Proxy.Port);
         var stream = tcp.GetStream();
@@ -297,7 +297,7 @@ public sealed class SiteGateTests
     {
         using var first = new Site(_ => answer);
         var blocked = new ConcurrentQueue<Uri>();
-        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue);
+        using var gate = new SiteGate(s => s == "127.0.0.1", blocked.Enqueue, allowLocal: () => true);
         using var client = Through(gate);
         using var reply = await client.GetAsync(first.At("127.0.0.1", "/a"));
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);

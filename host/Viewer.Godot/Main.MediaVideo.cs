@@ -179,6 +179,7 @@ public partial class Main
             VideoAddressKind.Downgrade => "media.refused.downgrade",
             VideoAddressKind.NotVideo => "media.refused.notvideo",
             VideoAddressKind.ErrorAnswer => "media.refused.erroranswer",
+            VideoAddressKind.LocalAddress => "media.refused.localaddress",
             _ => "media.refused.other",
         }, SiteOf(address));
         PopupQuestion(dialog, MusicAskWidth);
@@ -228,6 +229,9 @@ public partial class Main
             case "off" or "on":
                 settings.Set(AudioLevels.MediaOn, what == "on");
                 break;
+            case "local" or "nolocal":
+                settings.Set(AudioLevels.MediaLocalNetwork, what == "local");
+                break;
             case "autoplay" or "noautoplay":
                 settings.Set(AudioLevels.MediaAutoPlay, what == "autoplay");
                 break;
@@ -254,6 +258,7 @@ public partial class Main
             control_visible = _shell?.TopBar.Media is { Visible: true },
             on = settings.Get(AudioLevels.MediaOn),
             auto_play = settings.Get(AudioLevels.MediaAutoPlay),
+            allow_local = settings.Get(AudioLevels.MediaLocalNetwork),
             planned_faces = media?.PlannedFaces.Count ?? 0,
             hint = _mediaHint?.Text ?? "",
             muted = settings.Get(AudioLevels.MuteMedia),

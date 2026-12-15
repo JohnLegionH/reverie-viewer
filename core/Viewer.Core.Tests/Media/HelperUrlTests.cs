@@ -302,6 +302,7 @@ public sealed class HelperUrlTests
             }
             soundBytes += span.Length;
         };
+        client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
         var frame = client.Open("parcel", 320, 240)!;
         Assert.True(client.UsePack(VideoPackFactAttribute.Folder!));
         Assert.True(client.PlayUrl("parcel", server.Address, loop: false));
@@ -382,6 +383,7 @@ public sealed class HelperUrlTests
             throw new TimeoutException(string.Join("|", lines));
         }
         using var frame = SharedFrame.Create(16, 16);
+        link.Send("local 1");   // served from loopback: the person's switch for their own network is on
         link.Send(HelperWire.Format(new HelperCommand("open", 1, 16, 16, frame.Name)));
         Next(l => l == "opened 1");
         link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));
@@ -413,6 +415,7 @@ public sealed class HelperUrlTests
             throw new TimeoutException(string.Join("|", lines));
         }
         var frame = SharedFrame.Create(64, 64);
+        link.Send("local 1");   // served from loopback: the person's switch for their own network is on
         link.Send(HelperWire.Format(new HelperCommand("open", 1, 64, 64, frame.Name)));
         Next(l => l == "opened 1");
         link.Send(HelperWire.Format(new HelperCommand("pack", Map: VideoPackFactAttribute.Folder!)));
@@ -443,6 +446,25 @@ public sealed class HelperUrlTests
         string ended = next(l => l.StartsWith("ended 1 ", StringComparison.Ordinal));
         Assert.True(HelperWire.ParseReply(ended)!.Frames > 0, "the redirected clip drew pictures");
         Assert.True(second.Requests >= 1, "after the answer the second site was fetched");
+    }
+
+    [VideoPackFact]
+    public void The_helper_refuses_an_address_on_the_persons_own_network_until_the_switch_is_on_and_the_clip_then_plays()
+    {
+        using var server = new ClipServer(ClipFile);
+        var lines = new List<string>();
+        var (link, next, frame) = StartHelper(lines);   // the other tests of this class start it with the switch on
+        using var _ = link;
+        using var __ = frame;
+        link.Send("local 0");
+        link.Send($"playurl 1 0 {server.At("127.0.0.1", "/test-clip.mp4")}");
+        string refused = next(l => l.StartsWith("refused 1 ", StringComparison.Ordinal) || l.StartsWith("ended ", StringComparison.Ordinal));
+        Assert.Equal($"refused 1 localaddress {server.At("127.0.0.1", "/test-clip.mp4")}", refused);
+        Assert.Equal(0, server.Requests);
+        link.Send("local 1");
+        link.Send($"playurl 1 0 {server.At("127.0.0.1", "/test-clip.mp4")}");
+        string ended = next(l => l.StartsWith("ended 1 ", StringComparison.Ordinal) || l.StartsWith("error ", StringComparison.Ordinal));
+        Assert.True(HelperWire.ParseReply(ended)!.Frames > 0, "with the switch on the clip drew pictures");
     }
 
     [VideoPackFact]

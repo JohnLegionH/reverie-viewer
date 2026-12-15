@@ -113,6 +113,9 @@ public sealed partial class PrefPageView
         AddLabeledSetting(more, PreferenceCatalog.Find(UiSoundSettings.HealthThreshold.Key)!);
         // a switch of this section: a fifth option beside the others would add a row and push the closed Interface sounds header out of the page
         AddSetting(more, PreferenceCatalog.Find(AudioLevels.MediaAutoPlay.Key)!);
+        AddSetting(more, PreferenceCatalog.Find(AudioLevels.MediaLocalNetwork.Key)!);
+        if (_controls.GetValueOrDefault(AudioLevels.MediaLocalNetwork.Key) is { } localNetwork)
+            localNetwork.TooltipText = _strings.Get("prefs.sound.local_network.tip");
         AddVideoPackRow(more);
 
         // Interface sounds: one line a sound, closed until opened, its header saying how many play

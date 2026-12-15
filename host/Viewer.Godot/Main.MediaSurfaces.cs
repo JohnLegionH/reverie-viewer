@@ -170,6 +170,8 @@ public partial class Main
     {
         var helper = media.Helper;
         EnsureVideo(media);
+        // the person's switch for addresses on their own network: the helper reads it for every request, so it follows a change at once
+        helper.AllowLocal = UserSettings(null).Get(AudioLevels.MediaLocalNetwork);
         var parcel = session?.ParcelMedia ?? Viewer.Core.Media.ParcelMediaInfo.None;
         var objects = session is null ? [] : session.ObjectsWithMedia();
         IReadOnlyList<string> wanted;
