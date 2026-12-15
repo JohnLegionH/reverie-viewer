@@ -254,6 +254,29 @@ public partial class Main
     }
 
 #if NV_AUTOMATION
+    /// <summary>Preferences opened on the Sound page with More open: what the video pack row says and where its button is (development builds only).</summary>
+    private object PrefsVideoPackRow()
+    {
+        if (_preferences is not { } prefs || _shell is null)
+            return new { open = false };
+        _shell.Shell.Floaters.Open(PreferencesFeature.FloaterId);
+        prefs.ShowCategory("sound");
+        var view = prefs.PageView(PrefPage.Sound);
+        if (view?.FindChild("section_more_toggle", true, false) is Button toggle && !toggle.ButtonPressed)
+            toggle.ButtonPressed = true;
+        var row = view?.FindChild("row_videopack", true, false) as Control;
+        var status = view?.FindChild("videopack_status", true, false) as Label;
+        var button = view?.FindChild("videopack_button", true, false) as Button;
+        if (view is not null && row is { Visible: true } && row.IsVisibleInTree())
+            view.EnsureControlVisible(row);
+        var at = button is { Visible: true } ? button.GetGlobalRect().GetCenter() : (Vector2?)null;
+        return new
+        {
+            open = true, row_shown = row?.IsVisibleInTree() ?? false, status = status?.Text, button = button is { Visible: true } ? button.Text : null,
+            x = at?.X, y = at?.Y,
+        };
+    }
+
     /// <summary>The media_pack command (development builds only): how a pack stands, a want for it as the viewer would raise one, and removal.</summary>
     public object MediaPackCall(string action, string id)
     {
@@ -266,6 +289,8 @@ public partial class Main
         }
         if (action == "close_word")
             _packDone?.Hide();
+        if (action == "prefs_row")
+            return PrefsVideoPackRow();
         string? want = action switch { "want" => WantPack(id).ToString(), "ask_again" => WantPack(id, again: true).ToString(), _ => null };
         bool? removed = action == "remove" ? _packs?.Remove(id) ?? false : null;
         if (action == "remove" && _packWaitingWord?.Offer.Id == id)
