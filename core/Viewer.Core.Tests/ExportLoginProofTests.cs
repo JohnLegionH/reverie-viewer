@@ -54,8 +54,10 @@ public class ExportLoginProofTests
             Assert.True(File.Exists(ship), name + " is missing from the shipping export");
             Assert.Equal(Sha(Path.Combine(Development, name)), Sha(ship));
         }
-        // and the shipping export carries nothing the development one lacks
-        var shippingOnly = Directory.EnumerateFiles(Shipping, "*.dll").Select(Path.GetFileName).Except(Directory.EnumerateFiles(Development, "*.dll").Select(Path.GetFileName));
+        // and the shipping export carries nothing the development one lacks, except the media helper's own program, which the shipping build
+        // carries as a release package does (the development export uses a helper of its own, named by an environment variable)
+        var shippingOnly = Directory.EnumerateFiles(Shipping, "*.dll").Select(Path.GetFileName).Except(Directory.EnumerateFiles(Development, "*.dll").Select(Path.GetFileName))
+            .Where(n => n != Viewer.Core.Media.Helper.ShippedMediaHelper.Name + ".dll");
         Assert.Empty(shippingOnly);
     }
 
