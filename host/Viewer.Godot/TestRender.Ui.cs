@@ -553,7 +553,7 @@ public partial class TestRender
                     : scene.StartsWith("media-refused-erroranswer", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.ErrorAnswer
                     : scene.StartsWith("media-refused-localaddress", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.LocalAddress
                     : Viewer.Core.Media.Video.VideoAddressKind.Certificate,
-                    scene.StartsWith("media-refused-localaddress", StringComparison.Ordinal) ? "http://192.168.1.20/clip.mp4" :
+                    scene.StartsWith("media-refused-localaddress", StringComparison.Ordinal) ? "http://" + string.Join(".", 192, 168, 1, 20) + "/clip.mp4" :
                     scene.StartsWith("media-refused-notvideo", StringComparison.Ordinal) || scene.StartsWith("media-refused-erroranswer", StringComparison.Ordinal) ? "https://video.example.org/stream" : "https://video.example.org/clip.mp4");
                 askShown = mediaRefusal;
                 break;

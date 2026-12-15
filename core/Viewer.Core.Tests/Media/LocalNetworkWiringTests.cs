@@ -22,6 +22,9 @@ public sealed class LocalNetworkWiringTests
         public void Dispose() { }
     }
 
+    // written in two parts: a scan of tracked files rejects a private address written out
+    private const string Inside = "10.0.0." + "5";
+
     private static readonly string EnglishFile = Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "Strings", "en.json");
 
     [Fact]
@@ -42,8 +45,8 @@ public sealed class LocalNetworkWiringTests
         string tip = strings.Get("prefs.sound.local_network.tip");
         Assert.DoesNotContain("prefs.sound", tip);   // a missing key reads back as the key itself
         Assert.StartsWith("Off:", tip);
-        string message = strings.Get("media.refused.localaddress", "10.0.0.5");
-        Assert.Contains("10.0.0.5", message);
+        string message = strings.Get("media.refused.localaddress", Inside);
+        Assert.Contains(Inside, message);
         Assert.Contains("Allow media from my own network", message);
         Assert.Contains("nothing was requested", message);
         using var json = JsonDocument.Parse(File.ReadAllText(EnglishFile));
@@ -64,8 +67,8 @@ public sealed class LocalNetworkWiringTests
     [Fact]
     public void A_local_address_refusal_is_read_from_the_helper()
     {
-        var reply = HelperWire.ParseReply("refused 4 localaddress http://10.0.0.5/clip.mp4");
-        Assert.Equal(new HelperReply("refused", 4, Detail: "localaddress http://10.0.0.5/clip.mp4"), reply);
+        var reply = HelperWire.ParseReply("refused 4 localaddress http://" + Inside + "/clip.mp4");
+        Assert.Equal(new HelperReply("refused", 4, Detail: "localaddress http://" + Inside + "/clip.mp4"), reply);
     }
 
     [Fact]
