@@ -77,7 +77,7 @@ public partial class TestRender
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
-        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
         "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable",
@@ -543,6 +543,7 @@ public partial class TestRender
             case "media-refused-downgrade":   // and about an https address that sent the viewer on to plain http on the same site
             case "media-refused-notvideo":   // and about an address whose site did not say it is a video
             case "media-refused-erroranswer":   // and about an address whose site answered with an error
+            case "media-refused-localaddress":   // and about an address on the person's own network, with the switch off
                 rig.Viewport.GuiEmbedSubwindows = true;
                 var mediaRefusal = Main.BuildMediaRefusal(strings);
                 shell.AddChild(mediaRefusal);
@@ -550,7 +551,9 @@ public partial class TestRender
                     scene.StartsWith("media-refused-downgrade", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.Downgrade
                     : scene.StartsWith("media-refused-notvideo", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.NotVideo
                     : scene.StartsWith("media-refused-erroranswer", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.ErrorAnswer
+                    : scene.StartsWith("media-refused-localaddress", StringComparison.Ordinal) ? Viewer.Core.Media.Video.VideoAddressKind.LocalAddress
                     : Viewer.Core.Media.Video.VideoAddressKind.Certificate,
+                    scene.StartsWith("media-refused-localaddress", StringComparison.Ordinal) ? "http://192.168.1.20/clip.mp4" :
                     scene.StartsWith("media-refused-notvideo", StringComparison.Ordinal) || scene.StartsWith("media-refused-erroranswer", StringComparison.Ordinal) ? "https://video.example.org/stream" : "https://video.example.org/clip.mp4");
                 askShown = mediaRefusal;
                 break;

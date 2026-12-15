@@ -143,3 +143,13 @@ the libraries' own files state (the versions of VLC 3.0.24's recipes, read from 
   GnuTLS, nettle and GMP; neither it nor `COPYING` says what terms the plugin as a whole is distributed under.
 
 The plugin is therefore not in the pack. Whether the pack may carry it, and under which terms, is a decision for the project's owner.
+
+## Addresses on your own network
+
+A video address that leads to your own network is refused unless **Preferences > Sound > More > Allow media from my own network** is ticked (off by default). That covers
+loopback (127.0.0.0/8, ::1), private ranges (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10), carrier-grade shared space (100.64/10), the unspecified
+address, multicast and the reserved ranges, and an IPv6 address that carries one of these (IPv4-mapped, 64:ff9b::/96, 2002::/16). The gate looks a host name up once for each
+request, checks every address the answer holds, and connects only to those addresses, so a name that answers differently the next time, or answers with a public and a local
+address together, gets nothing. An address written as numbers is refused before the site question; a redirect to one is not passed on; a name that resolves to one is refused
+when its request is made. Nothing is requested from the address, and the person gets a plain message. With the setting on, such an address is treated like any other: the site
+question comes first, and the video plays once the site is allowed. The setting reaches the running helper at once (the `local 1` and `local 0` lines of the helper's input).
