@@ -53,19 +53,28 @@ public sealed class LocalNetworkHelperSwitchTests : IDisposable
         _site.Stop();
     }
 
+    private const string Token = "9b2d4f6a8c0e1357924680ace13579bdf02468ace13579bdf02468ace13579bd";
+
     private static void Tell(string line) => LocalNetworkSwitch.Told(HelperWire.Parse(line)!);
 
-    private SiteGate NewGate() => LocalNetworkSwitch.NewGate(_ => true, _ => { }, (_, why) => _refused.Enqueue(why), testRoots: null, judgeType: false);
+    private SiteGate NewGate()
+    {
+        Tell("token " + Token);
+        return MakeGate();
+    }
+
+    private SiteGate MakeGate() => LocalNetworkSwitch.NewGate(_ => true, _ => { }, (_, why) => _refused.Enqueue(why), testRoots: null, judgeType: false);
 
     /// <summary>One GET for the loopback site through the gate, as the engine sends it; the status of the answer.</summary>
-    private int Fetch(SiteGate gate)
+    private int Fetch(SiteGate gate, bool withToken = true)
     {
+        string credentials = withToken ? "Proxy-Authorization: Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes("reverie:" + Token)) + "\r\n" : "";
         using var engine = new TcpClient();
         engine.Connect(IPAddress.Loopback, gate.Proxy.Port);
         engine.ReceiveTimeout = 15000;
         var stream = engine.GetStream();
         int port = ((IPEndPoint)_site.LocalEndpoint).Port;
-        stream.Write(Encoding.ASCII.GetBytes($"GET http://127.0.0.1:{port}/clip.mp4 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
+        stream.Write(Encoding.ASCII.GetBytes($"GET http://127.0.0.1:{port}/clip.mp4 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{credentials}\r\n"));
         using var reader = new System.IO.StreamReader(stream, Encoding.ASCII);
         string? status = reader.ReadLine();
         Assert.NotNull(status);
@@ -79,6 +88,16 @@ public sealed class LocalNetworkHelperSwitchTests : IDisposable
         Assert.Equal(403, Fetch(gate));
         Assert.Equal([GateRefusal.LocalAddress], _refused);
         Assert.Equal(0, Volatile.Read(ref _connections));
+    }
+
+    [Fact]
+    public void A_gate_of_the_helper_refuses_a_request_without_the_token_it_was_handed()
+    {
+        Tell("local 1");
+        using var gate = NewGate();
+        Assert.Equal(407, Fetch(gate, withToken: false));
+        Assert.Equal(0, Volatile.Read(ref _connections));
+        Assert.Equal(200, Fetch(gate));
     }
 
     [Fact]

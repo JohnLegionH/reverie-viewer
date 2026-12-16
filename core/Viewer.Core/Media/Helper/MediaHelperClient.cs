@@ -160,6 +160,8 @@ public sealed class MediaHelperClient : IDisposable
             if (_link is null)
             {
                 _link = _start();
+                // first of all, over its input: the token the helper's loopback gate asks for, new for every helper (a command line can be read by other programs)
+                _link.Send(HelperWire.Format(new HelperCommand("token", Map: Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)))));
                 if (_pack is not null) _link.Send(HelperWire.Format(new HelperCommand("pack", Map: _pack)));
                 if (_allowLocal) _link.Send(HelperWire.Format(new HelperCommand("local", Map: "1")));
             }

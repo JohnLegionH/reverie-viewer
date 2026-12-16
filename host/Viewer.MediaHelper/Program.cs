@@ -120,6 +120,10 @@ while (!quit && Console.ReadLine() is { } line)
                 // the person's switch for addresses on their own network; every gate reads it for each request, and switching it off stops a video that plays from such an address
                 LocalNetworkSwitch.Told(command);
                 break;
+            case "token":
+                // the token the viewer made for this session: every gate made from now on refuses a request that does not carry it
+                LocalNetworkSwitch.Told(command);
+                break;
             case "allow":
                 if (surfaces.TryGetValue(command.Id, out var granted))
                     lock (granted.Allowed) granted.Allowed.Add(command.Map.ToLowerInvariant());

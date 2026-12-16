@@ -28,6 +28,8 @@ public static class HelperWire
         "open" => string.Create(CultureInfo.InvariantCulture, $"open {c.Id} {c.Width} {c.Height} {c.Map}"),
         "close" => string.Create(CultureInfo.InvariantCulture, $"close {c.Id}"),
         "pack" => $"pack {c.Map}",
+        // the session's token for the helper's loopback gate, 64 lower-case hex digits; it goes over the helper's input, never its command line
+        "token" => $"token {c.Map}",
         // the person's switch for addresses on their own network: "local 1" allows them, "local 0" (the helper's start-up state) refuses them
         "local" => $"local {c.Map}",
         // a plain http address to play on a surface, repeating or not (the address is the rest of the line)
@@ -50,6 +52,7 @@ public static class HelperWire
             return new("playurl", urlSurface, Map: address, Loop: repeat == "1");
         if (line.Split(' ', 4) is ["playjudged", var judgedShown, var judgedRepeat and ("0" or "1"), { Length: > 0 } judgedAddress] && Number(judgedShown, out int judgedSurface))
             return new("playurl", judgedSurface, Map: judgedAddress, Loop: judgedRepeat == "1", Judge: true);
+        if (parts is ["token", { Length: 64 } token] && token.AsSpan().IndexOfAnyExcept("0123456789abcdef") < 0) return new("token", Map: token);
         if (parts is ["local", ("0" or "1") and var allowLocal]) return new("local", Map: allowLocal);
         if (parts is ["allow", var granted, { Length: > 0 } site] && Number(granted, out int allowed)) return new("allow", allowed, Map: site);
         if (parts is ["close", var gone] && Number(gone, out int closed)) return new("close", closed);

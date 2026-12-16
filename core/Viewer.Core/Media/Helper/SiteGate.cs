@@ -47,6 +47,8 @@ public sealed class SiteGate : IDisposable
     private readonly X509Certificate2Collection? _testRoots;
     private readonly bool _judgeType;
     private readonly Func<bool> _allowLocal;
+    private const string TokenUser = "reverie";
+    private readonly string? _token;
     private readonly Func<IPAddress, bool> _isLocal;
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolver;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _httpsHosts = new();
@@ -66,13 +68,15 @@ public sealed class SiteGate : IDisposable
     /// <param name="allowLocal">Whether an address on the person's own network (loopback, private, link-local and the like: see <see cref="LocalAddresses"/>) may be reached; null or false (the default) refuses it before any connection is made. Read for every request, so a change takes effect at once.</param>
     /// <param name="resolver">How a host name is turned into addresses (default: the system's lookup); a test puts its own here. A name is looked up once for a request, and the gate connects only to an address it has checked.</param>
     /// <param name="isLocal">Which addresses count as local (default: <see cref="LocalAddresses.IsLocal"/>); a test that has only loopback addresses to serve from puts its own here.</param>
+    /// <param name="token">The session's token: a request that does not carry it as Basic proxy credentials (see <see cref="EngineProxy"/>) is answered 407 and nothing else is done with it, so another program on the computer cannot fetch through this gate. Null asks for none (tests of the gate's other rules).</param>
     /// <param name="judgeType">True for an address that did not name a video file: an answer is not passed on, not one byte of it, and is told through <c>refused</c> as <see cref="GateRefusal.NotVideo"/>, unless it is a redirect that names where it goes or a success (any 2xx, or 101) whose Content-Type says video (see <see cref="IsVideoType"/>); so a 4xx or 5xx answer, a redirect with no Location and a success of another type are all refused. False (the default) passes answers on as before.</param>
     public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
         Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null, bool judgeType = false,
-        Func<bool>? allowLocal = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null)
+        Func<bool>? allowLocal = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null, string? token = null)
     {
         (_allowed, _blocked, _refused, _testRoots, _judgeType) = (allowed, blocked, refused, testRoots, judgeType);
         (_allowLocal, _resolver, _isLocal) = (allowLocal ?? (() => false), resolver ?? ((name, token) => Dns.GetHostAddressesAsync(name, token)), isLocal ?? LocalAddresses.IsLocal);
+        _token = token;
         (_timeout, _maxConnections) = (upstreamTimeout ?? DefaultUpstreamTimeout, maxConnections);
         _listener.Start();
         _ = Task.Run(Accept);
@@ -109,6 +113,26 @@ public sealed class SiteGate : IDisposable
     /// <summary>The address to give the engine as its http proxy.</summary>
     public Uri Proxy => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
 
+    /// <summary>The address to give the engine as its http proxy, with the gate's token as the password the engine answers the gate's challenge with (the plain address when the gate has no token).</summary>
+    public string EngineProxy => _token is null ? $"http://127.0.0.1:{Proxy.Port}" : $"http://{TokenUser}:{_token}@127.0.0.1:{Proxy.Port}";
+
+    /// <summary>Whether a request's head carries the gate's token: exactly one Proxy-Authorization header, Basic, with this gate's user and token.</summary>
+    private bool Admitted(string[] lines)
+    {
+        if (_token is null) return true;
+        string? given = null;
+        foreach (var line in lines.Skip(1))
+        {
+            int colon = line.IndexOf(':');
+            if (colon <= 0 || !line[..colon].Trim().Equals("proxy-authorization", StringComparison.OrdinalIgnoreCase)) continue;
+            if (given is not null) return false;
+            given = line[(colon + 1)..].Trim();
+        }
+        if (given is null || !given.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase)) return false;
+        var expected = Encoding.ASCII.GetBytes(Convert.ToBase64String(Encoding.ASCII.GetBytes(TokenUser + ":" + _token)));
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.Latin1.GetBytes(given[6..].Trim()), expected);
+    }
+
     private async Task Accept()
     {
         try
@@ -143,6 +167,12 @@ public sealed class SiteGate : IDisposable
             var head = await ReadHead(down, null, wait.Token);
             if (head is null) return;
             var lines = Encoding.Latin1.GetString(head.Value.Head).Split("\r\n");
+            // before anything else: a request from a program that does not know the token learns nothing, and nothing is reported, looked up or fetched for it
+            if (!Admitted(lines))
+            {
+                await down.WriteAsync("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"media\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), _stop.Token);
+                return;
+            }
             var request = lines[0].Split(' ');
             if (request.Length == 3 && request[0] == "CONNECT" && Uri.TryCreate("https://" + request[1], UriKind.Absolute, out var tunnel) && tunnel.Host.Length > 0)
             {

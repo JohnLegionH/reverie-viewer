@@ -115,7 +115,7 @@ internal sealed class VlcEngine : IDisposable
             // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
             _sites = LocalNetworkSwitch.NewGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null),
                 refused: (address, why) => { lock (_gate) _refusal ??= (address, why); }, testRoots: TestRoots, judgeType: judgeType);
-            api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
+            api.MediaAddOption(_media, ":http-proxy=" + _sites.EngineProxy);
             api.MediaAddOption(_media, ":no-http-forward-cookies");
             api.MediaAddOption(_media, ":network-caching=500");
             api.MediaAddOption(_media, ":no-playlist-autostart");
