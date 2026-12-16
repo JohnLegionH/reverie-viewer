@@ -65,6 +65,24 @@ public sealed class LocalNetworkWiringTests
         Assert.Equal(words, json.RootElement.GetProperty(key).GetString());
     }
 
+    [Theory]
+    [InlineData("media-refused-localaddress")]
+    [InlineData("media-refused-localstopped")]
+    [InlineData("music-refused-localaddress")]
+    [InlineData("music-refused-localstopped")]
+    [InlineData("media-note-noplayer")]
+    public void Each_message_box_has_a_render_case_at_100_150_and_200_percent(string scene)
+    {
+        string runner = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "tools", "render.ps1"));
+        string scenes = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "TestRender.Ui.cs"));
+        foreach (string size in new[] { "", "-150", "-200" })
+        {
+            Assert.Contains("\"" + scene + size + "\"", runner);
+            Assert.Contains("\"" + scene + size + "\"", scenes);
+        }
+        Assert.Contains("case \"" + scene + "\":", scenes);
+    }
+
     [Fact]
     public void The_local_line_crosses_the_wire_and_only_zero_or_one_is_read()
     {

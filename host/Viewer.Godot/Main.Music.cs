@@ -195,9 +195,14 @@ public partial class Main
             _musicRefusalBox.Name = "music_refusal";
             AddChild(_musicRefusalBox);
         }
-        _musicRefusalBox.Title = strings.Get("music.ask.title");
-        _musicRefusalBox.DialogText = strings.Get(refusal.Stopped ? "music.refused.localstopped" : "music.refused.localaddress", refusal.Host);
-        PopupQuestion(_musicRefusalBox, MusicAskWidth);
+        ShowMusicRefusalBox(_musicRefusalBox, strings, refusal.Host, refusal.Stopped);
+    }
+
+    internal static void ShowMusicRefusalBox(ConfirmationDialog box, Viewer.Shell.StringTable strings, string host, bool stopped)
+    {
+        box.Title = strings.Get("music.ask.title");
+        box.DialogText = strings.Get(stopped ? "music.refused.localstopped" : "music.refused.localaddress", host);
+        PopupQuestion(box, MusicAskWidth);
     }
 
     /// <summary>The width the question's words wrap to, in interface units.</summary>
