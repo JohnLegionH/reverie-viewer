@@ -205,7 +205,17 @@ public sealed class SiteGate : IDisposable
                     await Reply(down, 403);
                     return;
                 }
-                if (addresses.Any(_isLocal)) FromOwnNetwork(target, upstream, client);
+                if (addresses.Any(_isLocal))
+                {
+                    // read again: the lookup can take a while, and the person may have switched this off while it ran
+                    if (!_allowLocal())
+                    {
+                        _refused?.Invoke(target, GateRefusal.LocalAddress);
+                        await Reply(down, 403);
+                        return;
+                    }
+                    FromOwnNetwork(target, upstream, client);
+                }
                 await upstream.ConnectAsync(addresses, target.Port, limit.Token);
                 origin = upstream.GetStream();
                 if (secure)

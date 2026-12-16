@@ -95,12 +95,15 @@ public sealed class ParcelMusicController
             if (_allowLocal == value)
                 return;
             _allowLocal = value;
-            // switched on: an address that was refused may be tried now. Switched off needs nothing here: the player stops what plays.
+            // switched on: an address that was refused may be tried now. Switched off: the player stops what plays, and a question that is
+            // open for an address on the person's own network is taken away.
             if (value && _localRefused)
             {
                 _localRefused = false;
                 Evaluate();
             }
+            else if (!value && !_playing && !_localRefused && _url is not null && LocalAddresses.NamesOwnNetwork(_url))
+                Evaluate();
         }
     }
 
@@ -179,6 +182,7 @@ public sealed class ParcelMusicController
     {
         if (_url is null || !_prefs.On)
         {
+            _localRefused = false;
             _consent.Release(MediaKind.Sound);
             Stop();
             return;

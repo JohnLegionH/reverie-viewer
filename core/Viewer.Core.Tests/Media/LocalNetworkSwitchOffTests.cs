@@ -236,6 +236,85 @@ public sealed class LocalNetworkSwitchOffTests
         Assert.Empty(rig.Refused);
     }
 
+    [Fact]
+    public async Task A_switch_turned_off_while_the_gate_is_looking_a_name_up_stops_that_request_before_it_connects()
+    {
+        using var site = new Site(endless: false);
+        var asked = new TaskCompletionSource();
+        var answer = new TaskCompletionSource<IPAddress[]>();
+        bool allow = true;
+        using var gate = new SiteGate(_ => true, _ => { }, allowLocal: () => Volatile.Read(ref allow),
+            resolver: (_, _) => { asked.TrySetResult(); return answer.Task; });
+        using var client = new HttpClient(new HttpClientHandler { Proxy = new WebProxy(gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+        var request = client.GetAsync($"http://media.example.org:{site.Port}/clip.mp4");
+        await asked.Task;
+        Volatile.Write(ref allow, false);
+        answer.SetResult([IPAddress.Loopback]);
+        using var reply = await request;
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);
+    }
+
+    [Fact]
+    public void Switching_off_while_the_music_question_for_own_network_numbers_is_open_takes_the_question_away()
+    {
+        var asker = new OpenAsker();
+        var music = new ParcelMusicController(new Idle(), new Unanswered(), asker) { AllowLocal = true };
+        var told = new List<MusicRefusal>();
+        music.Refused += told.Add;
+        music.ParcelAddress("http://127.0.0.1:8000/stream");
+        Assert.True(asker.Open);
+        music.AllowLocal = false;
+        Assert.False(asker.Open);
+        Assert.Equal([new MusicRefusal("127.0.0.1", Stopped: false)], told);
+    }
+
+    [Fact]
+    public void Music_turned_off_and_on_again_in_Preferences_tells_the_refusal_again()
+    {
+        var prefs = new Unanswered();
+        var music = new ParcelMusicController(new Idle(), prefs, new OpenAsker());
+        var told = new List<MusicRefusal>();
+        music.Refused += told.Add;
+        music.ParcelAddress("http://127.0.0.1:8000/stream");
+        Assert.Single(told);
+        prefs.On = false;
+        music.SwitchChanged();
+        prefs.On = true;
+        music.SwitchChanged();
+        Assert.Equal(2, told.Count);
+    }
+
+    private sealed class OpenAsker : IMusicAsker
+    {
+        public bool Open;
+        public void Ask(string site, Uri url, Action<bool> answered) => Open = true;
+        public void Cancel() => Open = false;
+    }
+
+    private sealed class Unanswered : IMusicPrefs
+    {
+        public bool On { get; set; } = true;
+        public SiteAnswer AnswerFor(string site) => SiteAnswer.Ask;
+        public void SetAnswer(string site, SiteAnswer value) { }
+    }
+
+    private sealed class Idle : IMusicPlayback
+    {
+        public void Play(Uri url) { }
+        public void Stop() { }
+    }
+
+    // a stream or clip may have been requested from there and never have played: the words must be true then too
+    [Theory]
+    [InlineData("media.refused.localstopped", "video")]
+    [InlineData("music.refused.localstopped", "music")]
+    public void The_words_for_a_stop_do_not_claim_that_anything_was_playing(string key, string what)
+    {
+        string words = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "Strings", "en.json"));
+        var line = Regex.Match(words, "\"" + Regex.Escape(key) + "\": \"((?:[^\"\\\\]|\\\\.)*)\"").Groups[1].Value.Replace("\\\"", "\"");
+        Assert.Equal($"The {what} at {{0}} was stopped. Its address leads to your own network (this computer, your home or office network, or another local address), and \"Allow media from my own network\" in Preferences > Sound has been switched off.", line);
+    }
+
     // ---- video: what the person is told
 
     private sealed class Sites : IMediaSiteStore
