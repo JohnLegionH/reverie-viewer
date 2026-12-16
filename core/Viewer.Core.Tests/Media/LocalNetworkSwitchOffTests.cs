@@ -312,7 +312,7 @@ public sealed class LocalNetworkSwitchOffTests
     {
         string words = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "Strings", "en.json"));
         var line = Regex.Match(words, "\"" + Regex.Escape(key) + "\": \"((?:[^\"\\\\]|\\\\.)*)\"").Groups[1].Value.Replace("\\\"", "\"");
-        Assert.Equal($"The {what} at {{0}} was stopped. Its address leads to your own network (this computer, your home or office network, or another local address), and \"Allow media from my own network\" in Preferences > Sound has been switched off.", line);
+        Assert.Equal($"The {what} at {{0}} was stopped because \"Allow media from my own network\" was switched off.", line);
     }
 
     // ---- video: what the person is told
