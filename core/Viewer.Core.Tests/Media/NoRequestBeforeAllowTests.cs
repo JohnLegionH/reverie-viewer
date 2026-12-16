@@ -109,7 +109,7 @@ public sealed class NoRequestBeforeAllowTests
         {
             var settings = new ConcurrentDictionary<string, string>();
             Sites = new MediaSiteSettings(k => settings.GetValueOrDefault(k), (k, v) => settings[k] = v);
-            Controller = new ParcelMusicController(new Playback(Radio, Sites), new Prefs(Sites), Asker);
+            Controller = new ParcelMusicController(new Playback(Radio, Sites), new Prefs(Sites), Asker) { AllowLocal = true };
         }
 
         /// <summary>Drives the controller as the viewer does every frame, until the condition holds or the cap passes.</summary>

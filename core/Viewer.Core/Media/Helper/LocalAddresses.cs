@@ -33,6 +33,19 @@ public static class LocalAddresses
         return false;
     }
 
+    /// <summary>
+    /// Whether an address says by itself, with nothing looked up, that it leads to the person's own network: its host is numbers that
+    /// <see cref="IsLocal"/> calls local, or it is localhost or a name under it (RFC 6761 section 6.3). False for every other name: where those lead is
+    /// known only once they are looked up.
+    /// </summary>
+    public static bool NamesOwnNetwork(Uri address, Func<IPAddress, bool>? isLocal = null)
+    {
+        if (address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6)
+            return IPAddress.TryParse(address.IdnHost, out var ip) && (isLocal ?? IsLocal)(ip);
+        string name = address.IdnHost.TrimEnd('.');
+        return name.Equals("localhost", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsLocalV4(byte a, byte b, byte c) =>
         a == 0 || a == 10 || a == 127 || a >= 224
         || a == 100 && b is >= 64 and <= 127

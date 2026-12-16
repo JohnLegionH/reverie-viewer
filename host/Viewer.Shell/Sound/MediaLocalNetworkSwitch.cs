@@ -11,6 +11,12 @@ public static class MediaLocalNetworkSwitch
     public static void Apply(MediaHelperClient helper, SettingsService settings) =>
         helper.AllowLocal = settings.Get(AudioLevels.MediaLocalNetwork);
 
+    public static void Apply(Viewer.Core.Music.ParcelMusicController music, SettingsService settings) =>
+        music.AllowLocal = settings.Get(AudioLevels.MediaLocalNetwork);
+
+    public static void Apply(Viewer.Core.Media.Video.VideoPlayback video, SettingsService settings) =>
+        video.AllowLocal = settings.Get(AudioLevels.MediaLocalNetwork);
+
     public static void Apply(Viewer.Core.Music.RadioPlayer player, SettingsService settings) =>
         player.AllowLocal = settings.Get(AudioLevels.MediaLocalNetwork);
 }

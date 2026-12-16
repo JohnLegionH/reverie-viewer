@@ -207,9 +207,11 @@ public sealed class RadioPlayer : IDisposable
         bool triedSemicolon = false;
         for (int depth = 0; ; )
         {
+            var net = new RadioNet(_resolver, _isLocal, (host, local) => Admit(generation, host, local));
+            net.Check(target);   // an address that says it is on the person's own network is refused, not asked about
             if (!May(target))
                 throw new SiteNotAllowedException(RadioUrl.Site(target));   // before anything is looked up or connected to
-            using var response = await RadioHttp.GetAsync(target, May, new RadioNet(_resolver, _isLocal, (host, local) => Admit(generation, host, local)), ct);
+            using var response = await RadioHttp.GetAsync(target, May, net, ct);
             using var closer = ct.Register(response.Dispose);   // a stop closes the connection, which ends a read that is waiting
             if (response.Status >= 500)
                 throw new IOException($"the server answered {response.Status}");   // busy or down: worth trying again

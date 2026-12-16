@@ -81,6 +81,7 @@ public partial class Main
         MediaLocalNetworkSwitch.Apply(_radio!, settings);
         if (_musicWaitingAsk is { } waiting)
             AskMusic(waiting.Site, waiting.Answered);
+        MediaLocalNetworkSwitch.Apply(_parcelMusic, settings);   // before the address: a question depends on it
         _parcelMusic.ParcelAddress(session?.ParcelMusicUrl);
         if (_musicRefusal is not null)
             ShowMusicRefusal();

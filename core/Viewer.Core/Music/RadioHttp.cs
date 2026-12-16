@@ -55,7 +55,15 @@ internal sealed class LocalAddressRefusedException(string host, bool stopped = f
 /// <summary>How a stream request reaches the network: how a name is looked up, which addresses count as the person's own network, and what is told
 /// before a connection is made (<paramref name="Admit"/>: the host, and whether any of its addresses is local; it throws
 /// <see cref="LocalAddressRefusedException"/> when the connection may not be made).</summary>
-internal sealed record RadioNet(Func<string, CancellationToken, Task<IPAddress[]>> Resolve, Func<IPAddress, bool> IsLocal, Action<string, bool> Admit);
+internal sealed record RadioNet(Func<string, CancellationToken, Task<IPAddress[]>> Resolve, Func<IPAddress, bool> IsLocal, Action<string, bool> Admit)
+{
+    /// <summary>Refuses an address that says by itself that it is on the person's own network, when that is not allowed. Nothing is looked up.</summary>
+    public void Check(Uri address)
+    {
+        if (LocalAddresses.NamesOwnNetwork(address, IsLocal))
+            Admit(address.Host, true);
+    }
+}
 
 /// <summary>
 /// A minimal HTTP/1.0 client for radio streams. The system HTTP client refuses the answer old Shoutcast servers give to a bare address ("ICY 200 OK"
@@ -83,6 +91,7 @@ internal static class RadioHttp
                     throw new IOException("too many redirects");
                 if (!Uri.TryCreate(uri, location, out var next) || !RadioUrl.TryParse(next.ToString(), out uri))
                     throw new IOException("the redirect does not lead to an http or https address");
+                net.Check(uri);
                 if (!may(uri))
                     throw new SiteNotAllowedException(RadioUrl.Site(uri));
                 continue;

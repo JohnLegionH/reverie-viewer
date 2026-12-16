@@ -212,6 +212,7 @@ public partial class Main
         {
             side = VideoSurfaceSide;
             video.On = UserSettings(null).Get(AudioLevels.MediaOn);
+            MediaLocalNetworkSwitch.Apply(video, UserSettings(null));
             var wants = VideoWants.For(parcel, objects, wanted);
             media.HasMedia = wants.Count > 0;
             // nothing is opened for a video before its site is allowed: only what is allowed gets a surface (and so a helper)

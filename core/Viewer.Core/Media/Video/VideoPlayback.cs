@@ -24,6 +24,9 @@ public sealed class VideoPlayback(MediaConsent consent)
     // surfaces whose wanted address says nothing about being a video: the helper plays them only if the site's answer says video
     private readonly HashSet<string> _judged = new(StringComparer.Ordinal);
 
+    /// <summary>The person's switch "Allow media from my own network". While it is off, an address that says by itself that it is on the person's own network is refused without a question.</summary>
+    public bool AllowLocal { get; set; }
+
     /// <summary>The person's switch. Off allows nothing and takes an open question away.</summary>
     public bool On { get; set; } = true;
 
@@ -53,6 +56,11 @@ public sealed class VideoPlayback(MediaConsent consent)
             _ended.Add(key + "\n" + _lastAddress.GetValueOrDefault(key, ""));
             return;
         }
+        if (!AllowLocal && Helper.LocalAddresses.NamesOwnNetwork(address))
+        {
+            GateRefused(key, VideoAddressKind.LocalAddress, address.AbsoluteUri);
+            return;
+        }
         string asked = _lastAddress.GetValueOrDefault(key, "");
         if (!_further.TryGetValue(key, out var known) || known.Address != asked) _further[key] = known = (asked, []);
         if (!known.Sites.Any(u => RadioUrl.Site(u) == RadioUrl.Site(address))) known.Sites.Add(address);
@@ -76,6 +84,7 @@ public sealed class VideoPlayback(MediaConsent consent)
     /// </summary>
     public bool Stalled(string key, string address) =>
         _ended.Contains(key + "\n" + address)
+        || !AllowLocal && Uri.TryCreate(address, UriKind.Absolute, out var named) && named.Host.Length > 0 && Helper.LocalAddresses.NamesOwnNetwork(named)
         || Uri.TryCreate(address, UriKind.Absolute, out var uri) && consent.AnswerFor(MediaKind.Video, RadioUrl.Site(uri)) == SiteAnswer.DontPlay
         || RefusedFurtherSites(key, address).Any();
 
@@ -189,6 +198,13 @@ public sealed class VideoPlayback(MediaConsent consent)
             }
             if (!On)
                 continue;
+            if (!AllowLocal && Helper.LocalAddresses.NamesOwnNetwork(uri))
+            {
+                here.Add(told);
+                if (_told.Add(told))
+                    Refused?.Invoke(want.Key, VideoAddressKind.LocalAddress, want.Address);
+                continue;
+            }
             _lastAddress[want.Key] = want.Address;
             _judged.Remove(want.Key);   // set again below only for what is allowed
             if (_ended.Contains(told))

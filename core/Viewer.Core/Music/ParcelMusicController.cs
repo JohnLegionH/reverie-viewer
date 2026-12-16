@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 using Viewer.Core.Media;
+using Viewer.Core.Media.Helper;
 
 namespace Viewer.Core.Music;
 
@@ -86,6 +87,25 @@ public sealed class ParcelMusicController
         public void Cancel(MediaKind kind) => asker.Cancel();
     }
 
+    public bool AllowLocal
+    {
+        get => _allowLocal;
+        set
+        {
+            if (_allowLocal == value)
+                return;
+            _allowLocal = value;
+            // switched on: an address that was refused may be tried now. Switched off needs nothing here: the player stops what plays.
+            if (value && _localRefused)
+            {
+                _localRefused = false;
+                Evaluate();
+            }
+        }
+    }
+
+    private bool _allowLocal;
+
     /// <summary>The parcel has a music address (the top bar shows its control).</summary>
     public bool HasMusic => _url is not null;
 
@@ -165,6 +185,13 @@ public sealed class ParcelMusicController
         }
         if (_localRefused)
             return;
+        // an address that says by itself that it is on the person's own network cannot play, whatever the answer for its site: no question
+        if (!_allowLocal && LocalAddresses.NamesOwnNetwork(_url))
+        {
+            _consent.Release(MediaKind.Sound);
+            RefuseLocal(new MusicRefusal(_url.Host, Stopped: false));
+            return;
+        }
         // what plays stops before a question is put: an answer can come back before Want returns, and it must not be undone here
         if (_furtherSites.Prepend(RadioUrl.Site(_url)).Any(site => _consent.AnswerFor(MediaKind.Sound, site) != SiteAnswer.Play))
             Stop();
