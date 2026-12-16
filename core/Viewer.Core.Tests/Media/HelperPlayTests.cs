@@ -73,8 +73,9 @@ public sealed class HelperPlayTests
         Assert.Empty(link.Sent);   // no helper yet: nothing starts for a pack alone
         Assert.False(client.Running);
         client.Open("a", 4, 4);
-        Assert.Equal($"pack {Folder}", link.Sent[0]);
-        Assert.StartsWith("open 1 4 4 ", link.Sent[1]);
+        Assert.Matches("^token [0-9a-f]{64}$", link.Sent[0]);   // the gate's token goes before everything else
+        Assert.Equal($"pack {Folder}", link.Sent[1]);
+        Assert.StartsWith("open 1 4 4 ", link.Sent[2]);
         Assert.True(client.UsePack(Path.Combine(Folder, "two")));   // a running helper is told at once
         Assert.Equal($"pack {Path.Combine(Folder, "two")}", link.Sent[^1]);
         client.Dispose();
