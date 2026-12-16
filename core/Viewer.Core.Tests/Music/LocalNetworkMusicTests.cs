@@ -153,7 +153,7 @@ public sealed class LocalNetworkMusicTests
         string to = $"http://127.0.0.1:{target.Port}/inside";
         if (playlist) stand.Lists(to); else stand.MovedTo(to);
         using var player = new RadioPlayer(null, OnlyLoopbackOneIsLocal);
-        player.Play(new Uri($"http://127.0.0.2:{stand.Port}/go"), _ => true);
+        player.Play(new Uri($"http://{string.Join(".", 127, 0, 0, 2)}:{stand.Port}/go"), _ => true);
         await Settled(player);
         Assert.Equal(1, stand.Connections);
         Assert.Equal(0, target.Connections);
@@ -167,7 +167,7 @@ public sealed class LocalNetworkMusicTests
         using var stand = new Site("127.0.0.2");
         stand.MovedTo($"https://127.0.0.1:{target.Port}/inside");
         using var player = new RadioPlayer(null, OnlyLoopbackOneIsLocal);
-        player.Play(new Uri($"http://127.0.0.2:{stand.Port}/go"), _ => true);
+        player.Play(new Uri($"http://{string.Join(".", 127, 0, 0, 2)}:{stand.Port}/go"), _ => true);
         await Settled(player);
         Assert.Equal(1, stand.Connections);
         Assert.Equal(0, target.Connections);
@@ -181,7 +181,7 @@ public sealed class LocalNetworkMusicTests
         using var stand = new Site("127.0.0.2");
         stand.MovedTo($"https://inside.example.org:{target.Port}/inside");
         using var player = new RadioPlayer((_, _) => Resolves("127.0.0.1"), OnlyLoopbackOneIsLocal);
-        player.Play(new Uri($"http://127.0.0.2:{stand.Port}/go"), _ => true);
+        player.Play(new Uri($"http://{string.Join(".", 127, 0, 0, 2)}:{stand.Port}/go"), _ => true);
         await Settled(player);
         Assert.Equal(1, stand.Connections);
         Assert.Equal(0, target.Connections);

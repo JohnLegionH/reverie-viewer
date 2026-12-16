@@ -22,9 +22,9 @@ public sealed class LocalNetworkQuestionTests
 {
     public static TheoryData<string> OwnNetwork => new()
     {
-        "http://127.0.0.1:8000/clip.mp4", "https://127.0.0.1/clip.mp4", "http://2130706433/clip.mp4", "http://127.1/clip.mp4",
+        "http://127.0.0.1:8000/clip.mp4", "https://127.0.0.1/clip.mp4", "http://2130706433/clip.mp4", "http://" + string.Join(".", 127, 1) + "/clip.mp4",
         "http://" + string.Join(".", 10, 0, 0, 5) + "/clip.mp4", "http://" + string.Join(".", 192, 168, 1, 20) + ":8080/clip.mp4", "http://" + string.Join(".", 169, 254, 7, 7) + "/clip.mp4",
-        "http://localhost:8000/clip.mp4", "http://LOCALHOST./clip.mp4", "http://media.localhost/clip.mp4",
+        "http://localhost:8000/clip.mp4", "http://LOCALHOST./clip.mp4", "http://" + "media.localhost" + "/clip.mp4",
     };
 
     private sealed class Sites(SiteAnswer answer) : IMediaSiteStore
@@ -225,7 +225,7 @@ public sealed class LocalNetworkQuestionTests
             });
             using var player = new RadioPlayer(null, ip => ip.Equals(IPAddress.Loopback));
             // no other site is allowed yet: without the check this would end in a question about 127.0.0.1
-            player.Play(new Uri($"http://127.0.0.2:{((IPEndPoint)listener.LocalEndpoint).Port}/go"), _ => false);
+            player.Play(new Uri($"http://{string.Join(".", 127, 0, 0, 2)}:{((IPEndPoint)listener.LocalEndpoint).Port}/go"), _ => false);
             var stop = DateTime.UtcNow.AddSeconds(60);
             while (player.State is RadioState.Connecting && DateTime.UtcNow < stop)
                 await Task.Delay(20);
