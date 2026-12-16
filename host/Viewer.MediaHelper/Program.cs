@@ -106,7 +106,7 @@ while (!quit && Console.ReadLine() is { } line)
                             reason => Console.WriteLine($"error {id} {reason}"),
                             site => { lock (shown.Allowed) return shown.Allowed.Contains(site); },
                             address => Console.WriteLine($"needsite {id} {address}"),
-                            (address, why) => Console.WriteLine($"refused {id} {why switch { GateRefusal.Certificate => "certificate", GateRefusal.NotVideo => "notvideo", GateRefusal.ErrorAnswer => "erroranswer", GateRefusal.LocalAddress => "localaddress", _ => "downgrade" }} {address.AbsoluteUri}"),
+                            (address, why) => Console.WriteLine($"refused {id} {why switch { GateRefusal.Certificate => "certificate", GateRefusal.NotVideo => "notvideo", GateRefusal.ErrorAnswer => "erroranswer", GateRefusal.LocalAddress => "localaddress", GateRefusal.LocalStopped => "localstopped", _ => "downgrade" }} {address.AbsoluteUri}"),
                             command.Judge);
                         Console.WriteLine($"playing {id}");
                     }
@@ -117,7 +117,7 @@ while (!quit && Console.ReadLine() is { } line)
                 }
                 break;
             case "local":
-                // the person's switch for addresses on their own network; each request of every gate reads it, so a video that is playing is not cut
+                // the person's switch for addresses on their own network; every gate reads it for each request, and switching it off stops a video that plays from such an address
                 LocalNetworkSwitch.Told(command);
                 break;
             case "allow":

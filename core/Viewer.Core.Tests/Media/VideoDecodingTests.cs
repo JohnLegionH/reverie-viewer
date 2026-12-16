@@ -176,6 +176,43 @@ public sealed class VideoDecodingTests : IDisposable
     }
 
     [VideoPackFact]
+    public void AVideoPlayingFromTheOwnNetworkStopsWhenTheSwitchIsTurnedOff()
+    {
+        var frame = Surface();
+        var told = new List<Viewer.Core.Media.Video.VideoAddressKind>();
+        _client.Refused += (_, why, _) => told.Add(why);
+        _client.AllowLocal = true;   // served from loopback: the person's switch for their own network is on
+        Assert.True(_client.UsePack(VideoPackFactAttribute.Folder!));
+        Assert.NotNull(Reply(r => r.Kind == "pack"));
+        Assert.True(_client.PlayUrl("clip", ClipAddress(), loop: true));
+        var picture = new byte[320 * 240 * 4];
+        var clock = Stopwatch.StartNew();
+        while (frame.FrameNumber < 5 && clock.Elapsed < Cap)
+        {
+            frame.TryRead(picture);
+            _client.Poll();
+            Thread.Sleep(20);
+        }
+        Assert.True(frame.FrameNumber >= 5, "the clip did not start playing");
+        Assert.Empty(told);
+        _client.AllowLocal = false;
+        clock.Restart();
+        while (told.Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            _client.Poll();
+            Thread.Sleep(20);
+        }
+        Assert.Equal([Viewer.Core.Media.Video.VideoAddressKind.LocalStopped], told);
+        // and no further picture comes; proving that something does not happen: a real wait
+        Thread.Sleep(500);
+        frame.TryRead(picture);
+        long stoppedAt = frame.FrameNumber;
+        Thread.Sleep(2000);
+        frame.TryRead(picture);
+        Assert.Equal(stoppedAt, frame.FrameNumber);
+    }
+
+    [VideoPackFact]
     public void NamingThePackAgainWhileAVideoIsPlayingStopsThatVideoAndTheHelperPlaysTheNextOne()
     {
         Surface();

@@ -9,7 +9,7 @@ namespace Viewer.MediaHelper;
 
 /// <summary>
 /// The helper's copy of the viewer's "Allow media from my own network" switch: set by the "local" command, off until one arrives, and
-/// read by every gate made here for every request, so a video that is playing is not cut.
+/// read by every gate made here for every request, and while a gate plays from such an address, so switching it off stops that video.
 /// </summary>
 public static class LocalNetworkSwitch
 {

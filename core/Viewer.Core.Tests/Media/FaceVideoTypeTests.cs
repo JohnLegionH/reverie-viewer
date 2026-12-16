@@ -109,7 +109,7 @@ public sealed class FaceVideoTypeTests
         public Rig()
         {
             Store = new MediaSiteSettings(k => Settings.GetValueOrDefault(k), (k, v) => Settings[k] = v);
-            Playback = new VideoPlayback(new MediaConsent(Store, Asker));
+            Playback = new VideoPlayback(new MediaConsent(Store, Asker)) { AllowLocal = true };   // served from loopback: the person's switch for their own network is on
             Playback.Refused += (key, why, address) => Refusals.Add((key, why, address));
         }
 

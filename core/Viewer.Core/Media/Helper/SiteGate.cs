@@ -11,8 +11,8 @@ using System.Text;
 
 namespace Viewer.Core.Media.Helper;
 
-/// <summary>Why the gate refused to go on with an address (not asked about: the person's answer for the site cannot change it). <see cref="ErrorAnswer"/>: the site answered a judged address with an error status (4xx or 5xx) or a redirect that names nowhere to go. <see cref="LocalAddress"/>: the address leads to the person's own network (see <see cref="LocalAddresses"/>) and the person has not allowed that.</summary>
-public enum GateRefusal { Certificate, Downgrade, NotVideo, ErrorAnswer, LocalAddress }
+/// <summary>Why the gate refused to go on with an address (not asked about: the person's answer for the site cannot change it). <see cref="ErrorAnswer"/>: the site answered a judged address with an error status (4xx or 5xx) or a redirect that names nowhere to go. <see cref="LocalAddress"/>: the address leads to the person's own network (see <see cref="LocalAddresses"/>) and the person has not allowed that. <see cref="LocalStopped"/>: the gate had fetched from such an address while it was allowed, and the person has switched that off since.</summary>
+public enum GateRefusal { Certificate, Downgrade, NotVideo, ErrorAnswer, LocalAddress, LocalStopped }
 
 /// <summary>
 /// A plain http proxy on the loopback address that a video engine fetches through, so that the engine can only reach sites the person has allowed.
@@ -51,6 +51,11 @@ public sealed class SiteGate : IDisposable
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolver;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _httpsHosts = new();
     private int _connections;
+    private static readonly TimeSpan SwitchLook = TimeSpan.FromMilliseconds(100);
+    // the connections to the person's own network that are open (the site's side, and the engine's), and the address last fetched from there
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<TcpClient, TcpClient> _localConnections = new();
+    private Uri? _servedLocal;
+    private int _watching;
 
     /// <param name="allowed">Whether a site (a host name in lower case) may be fetched; called from several threads.</param>
     /// <param name="upstreamTimeout">How long a client may take to send its request, and a site to connect and to answer with its head (default 30 s); the body that follows has no limit, a stream may last for hours.</param>
@@ -182,6 +187,7 @@ public sealed class SiteGate : IDisposable
             }
             up.Append("Connection: close\r\n\r\n");
             using var upstream = new TcpClient();
+            using var forget = new Forget(_localConnections, upstream);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             limit.CancelAfter(_timeout);
             (byte[] Head, byte[] Extra)? answer;
@@ -199,6 +205,7 @@ public sealed class SiteGate : IDisposable
                     await Reply(down, 403);
                     return;
                 }
+                if (addresses.Any(_isLocal)) FromOwnNetwork(target, upstream, client);
                 await upstream.ConnectAsync(addresses, target.Port, limit.Token);
                 origin = upstream.GetStream();
                 if (secure)
@@ -275,6 +282,43 @@ public sealed class SiteGate : IDisposable
             await origin.CopyToAsync(down, _stop.Token);
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException or SocketException or InvalidOperationException) { }
+    }
+
+    /// <summary>A connection to the person's own network is about to be made (it is allowed now): it is kept, so that switching that off can cut it.</summary>
+    private void FromOwnNetwork(Uri target, TcpClient upstream, TcpClient engine)
+    {
+        _localConnections[upstream] = engine;
+        Volatile.Write(ref _servedLocal, target);
+        if (Interlocked.Exchange(ref _watching, 1) == 0) _ = Task.Run(WatchSwitch);
+    }
+
+    /// <summary>
+    /// Runs from the first fetch from the person's own network: when that is switched off, what was fetched from there is reported as stopped (also
+    /// with no connection open, since the engine plays on from what it has buffered) and every open connection there is cut. The report comes first, so
+    /// whoever plays the video knows why the connection went.
+    /// </summary>
+    private async Task WatchSwitch()
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(SwitchLook, _stop.Token);
+                if (_allowLocal() || Interlocked.Exchange(ref _servedLocal, null) is not { } served) continue;
+                _refused?.Invoke(served, GateRefusal.LocalStopped);
+                foreach (var (site, engine) in _localConnections)
+                {
+                    site.Dispose();
+                    engine.Dispose();
+                }
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    private sealed class Forget(System.Collections.Concurrent.ConcurrentDictionary<TcpClient, TcpClient> from, TcpClient site) : IDisposable
+    {
+        public void Dispose() => from.TryRemove(site, out _);
     }
 
     /// <summary>Reads up to the end of a head; returns the head, and whatever came after it in the same reads.</summary>

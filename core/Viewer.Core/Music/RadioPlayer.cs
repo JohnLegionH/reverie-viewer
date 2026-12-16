@@ -35,6 +35,8 @@ public sealed class RadioPlayer : IDisposable
     private readonly Func<IPAddress, bool> _isLocal;
     private bool _allowLocal;
     private MusicRefusal? _refusal;
+    // the host on the person's own network that the stream now playing was fetched from; null when it came from nowhere local
+    private string? _fromLocal;
 
     public RadioPlayer() : this(null, null) { }
 
@@ -46,11 +48,28 @@ public sealed class RadioPlayer : IDisposable
         _isLocal = isLocal ?? LocalAddresses.IsLocal;
     }
 
-    /// <summary>Whether a stream may come from an address on the person's own network (the Preferences switch "Allow media from my own network"; off until set).</summary>
+    /// <summary>Whether a stream may come from an address on the person's own network (the Preferences switch "Allow media from my own network"; off until set).
+    /// Turning it off stops a stream that comes from such an address, at once: its connection is closed and what was decoded is dropped.</summary>
     public bool AllowLocal
     {
         get { lock (_gate) return _allowLocal; }
-        set { lock (_gate) _allowLocal = value; }
+        set
+        {
+            lock (_gate)
+            {
+                _allowLocal = value;
+                if (value || _fromLocal is not { } host)
+                    return;
+                _cts?.Cancel();
+                _cts = null;
+                _generation++;
+                _fromLocal = null;
+                _state = RadioState.Failed;
+                _refusal = new MusicRefusal(host, Stopped: true);
+                _error = "the stream comes from the person's own network: " + host;
+            }
+            Output.Clear();
+        }
     }
 
     /// <summary>Why the player is in the failed state, when that is because the stream's address leads to the person's own network; null otherwise.</summary>
@@ -65,6 +84,8 @@ public sealed class RadioPlayer : IDisposable
                 throw new OperationCanceledException();
             if (local && !_allowLocal)
                 throw new LocalAddressRefusedException(host);
+            if (local)
+                _fromLocal = host;
         }
     }
     private CancellationTokenSource? _cts;
@@ -115,6 +136,7 @@ public sealed class RadioPlayer : IDisposable
             _error = null;
             _siteNeeded = null;
             _refusal = null;
+            _fromLocal = null;
         }
         Output.Clear();
         _ = Task.Factory.StartNew(() => Run(url, mayOpen, cts.Token, generation), cts.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -134,6 +156,7 @@ public sealed class RadioPlayer : IDisposable
             _error = null;
             _siteNeeded = null;
             _refusal = null;
+            _fromLocal = null;
         }
         Output.Clear();
     }

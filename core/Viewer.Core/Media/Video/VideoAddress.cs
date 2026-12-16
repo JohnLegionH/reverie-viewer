@@ -9,8 +9,9 @@ namespace Viewer.Core.Media.Video;
 /// Why a media address is not played, or <see cref="Ok"/>. <see cref="Certificate"/>, <see cref="Downgrade"/> and <see cref="LocalAddress"/> are never given by
 /// <see cref="VideoAddress.Check"/>: the gate that fetches an https address says them after the fact (the site's certificate failed the platform's checks;
 /// an https answer pointed down to plain http on the same site; the address leads to the person's own network and "Allow media from my own network" is off).
+/// <see cref="LocalStopped"/> is for a video that was playing from the person's own network when that switch was turned off.
 /// </summary>
-public enum VideoAddressKind { Ok, Empty, NotHttp, Certificate, Downgrade, NotVideo, ErrorAnswer, LocalAddress }
+public enum VideoAddressKind { Ok, Empty, NotHttp, Certificate, Downgrade, NotVideo, ErrorAnswer, LocalAddress, LocalStopped }
 
 /// <summary>What a face's address says about itself before anything is requested: it names a video file, it names something that is not a video, or it says nothing (the site's answer decides).</summary>
 public enum VideoGuess { Video, Unknown, NotVideo }

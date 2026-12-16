@@ -180,6 +180,7 @@ public partial class Main
             VideoAddressKind.NotVideo => "media.refused.notvideo",
             VideoAddressKind.ErrorAnswer => "media.refused.erroranswer",
             VideoAddressKind.LocalAddress => "media.refused.localaddress",
+            VideoAddressKind.LocalStopped => "media.refused.localstopped",
             _ => "media.refused.other",
         }, SiteOf(address));
         PopupQuestion(dialog, MusicAskWidth);

@@ -267,7 +267,7 @@ public sealed class MediaHelperClient : IDisposable
     private void RaiseRefused(string line)
     {
         if (HelperWire.ParseReply(line) is not { Kind: "refused" } reply || reply.Detail.Split(' ', 2) is not [var kind, var text] || !Uri.TryCreate(text, UriKind.Absolute, out var address)) return;
-        var why = kind switch { "certificate" => VideoAddressKind.Certificate, "notvideo" => VideoAddressKind.NotVideo, "erroranswer" => VideoAddressKind.ErrorAnswer, "localaddress" => VideoAddressKind.LocalAddress, _ => VideoAddressKind.Downgrade };
+        var why = kind switch { "certificate" => VideoAddressKind.Certificate, "notvideo" => VideoAddressKind.NotVideo, "erroranswer" => VideoAddressKind.ErrorAnswer, "localaddress" => VideoAddressKind.LocalAddress, "localstopped" => VideoAddressKind.LocalStopped, _ => VideoAddressKind.Downgrade };
         foreach (var (key, surface) in _surfaces)
         {
             if (surface.Id != reply.Id) continue;

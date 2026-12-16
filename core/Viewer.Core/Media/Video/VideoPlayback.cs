@@ -23,6 +23,8 @@ public sealed class VideoPlayback(MediaConsent consent)
     private readonly HashSet<string> _gateTold = new(StringComparer.Ordinal);
     // surfaces whose wanted address says nothing about being a video: the helper plays them only if the site's answer says video
     private readonly HashSet<string> _judged = new(StringComparer.Ordinal);
+    // surface and address of what the last decision allowed to an address that says it is on the person's own network: it may be playing
+    private readonly HashSet<string> _playingLocal = new(StringComparer.Ordinal);
 
     /// <summary>The person's switch "Allow media from my own network". While it is off, an address that says by itself that it is on the person's own network is refused without a question.</summary>
     public bool AllowLocal { get; set; }
@@ -145,6 +147,7 @@ public sealed class VideoPlayback(MediaConsent consent)
         _ended.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         _gateTold.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         _judged.IntersectWith(wanted.Where(w => w.Judge).Select(w => w.Key));
+        if (_playingLocal.Count > 0) _playingLocal.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         // a face that is asked for again (its surface or address was gone and is back) may tell its site's message again
         var wantedNow = wanted.Select(w => w.Key + "\n" + w.Address).ToHashSet(StringComparer.Ordinal);
         foreach (var gone in _notVideoBy.Keys.Where(k => !wantedNow.Contains(k)).ToList())
@@ -175,6 +178,7 @@ public sealed class VideoPlayback(MediaConsent consent)
             _notVideoSites.Clear();
             _notVideoBy.Clear();
             _judged.Clear();
+            _playingLocal.Clear();
             if (_further.Count > 0 || _lastAddress.Count > 0 || _ended.Count > 0)
                 ForgetRedirects();
             return Nothing;
@@ -202,7 +206,7 @@ public sealed class VideoPlayback(MediaConsent consent)
             {
                 here.Add(told);
                 if (_told.Add(told))
-                    Refused?.Invoke(want.Key, VideoAddressKind.LocalAddress, want.Address);
+                    Refused?.Invoke(want.Key, _playingLocal.Remove(told) ? VideoAddressKind.LocalStopped : VideoAddressKind.LocalAddress, want.Address);
                 continue;
             }
             _lastAddress[want.Key] = want.Address;
@@ -218,6 +222,7 @@ public sealed class VideoPlayback(MediaConsent consent)
                     if (more.Any(u => consent.AnswerFor(MediaKind.Video, RadioUrl.Site(u)) == SiteAnswer.DontPlay)) break;
                     if (more.FirstOrDefault(u => consent.AnswerFor(MediaKind.Video, RadioUrl.Site(u)) == SiteAnswer.Ask) is { } unanswered) { toAsk ??= unanswered; openAsk ??= RadioUrl.Site(unanswered) == openSite ? unanswered : null; break; }
                     allowed[want.Key] = (uri, want.Loop);
+                    if (AllowLocal && Helper.LocalAddresses.NamesOwnNetwork(uri)) _playingLocal.Add(told);
                     if (want.Judge) _judged.Add(want.Key);
                     break;
                 case SiteAnswer.Ask:
