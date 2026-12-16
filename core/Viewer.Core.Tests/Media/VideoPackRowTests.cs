@@ -108,7 +108,7 @@ public sealed class VideoPackRowTests
     {
         var here = Listed("win-x64", "win-x64");
         var other = Listed("win-x64", "linux-x64");
-        var empty = EmbeddedPackManifest.Load("win-x64");
+        var empty = PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64");
         // nothing listed beats everything, a pack on disk and a download included
         Assert.Equal(VideoPackRowState.Hidden, VideoPackRow.For(empty, StoreWithPack("row-order-a", 1, 10), downloading: true).State);
         // a pack on disk beats a download that runs (a reinstall leaves the old pack in place until the new one is ready)

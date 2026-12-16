@@ -135,7 +135,7 @@ public sealed class PackRemovalTests
         Assert.True(failed.RemoveFailed);
         Assert.False(VideoPackRow.For(manifest, store, false).RemoveFailed);
         // nothing listed: no row, whatever a removal did
-        Assert.Equal(VideoPackRowState.Hidden, VideoPackRow.For(EmbeddedPackManifest.Load("win-x64"), store, false, VideoPackRemoveStatus.Removing).State);
+        Assert.Equal(VideoPackRowState.Hidden, VideoPackRow.For(PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64"), store, false, VideoPackRemoveStatus.Removing).State);
         // a failure with no pack there any more shows the ordinary row
         Assert.True(store.Remove("video"));
         Assert.Equal(VideoPackRowState.NotInstalled, VideoPackRow.For(manifest, store, false, VideoPackRemoveStatus.Failed).State);
