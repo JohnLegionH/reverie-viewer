@@ -118,7 +118,7 @@ while (!quit && Console.ReadLine() is { } line)
                 break;
             case "local":
                 // the person's switch for addresses on their own network; each request of every gate reads it, so a video that is playing is not cut
-                VlcEngine.AllowLocal = command.Map == "1";
+                LocalNetworkSwitch.Told(command);
                 break;
             case "allow":
                 if (surfaces.TryGetValue(command.Id, out var granted))

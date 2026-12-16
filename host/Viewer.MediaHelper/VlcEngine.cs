@@ -33,11 +33,6 @@ internal sealed class VlcEngine : IDisposable
     /// <summary>Roots the gates of this process trust besides the operating system's own: set only by a test build of the helper (see Program.cs), never otherwise.</summary>
     internal static X509Certificate2Collection? TestRoots { get; set; }
 
-    private static volatile bool _allowLocal;
-
-    /// <summary>Whether a video may be fetched from an address on the person's own network (the viewer's "Allow media from my own network" switch, sent as the helper's "local" command). Off until the viewer says otherwise; read by every gate for every request.</summary>
-    internal static bool AllowLocal { get => _allowLocal; set => _allowLocal = value; }
-
     private readonly IntPtr _library, _instance;
     private readonly Api _api;
 
@@ -118,8 +113,8 @@ internal sealed class VlcEngine : IDisposable
             // a playlist entry in another scheme finds nothing to open it: the pack holds no playlist reader and no access module but
             // http, which tools/media-pack/video-plugins.tsv lists. libvlc takes no option that
             // limits a media to one access module (an access name it does not know is ignored), so the pack's list is the restriction.
-            _sites = new SiteGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null),
-                refused: (address, why) => { lock (_gate) _refusal ??= (address, why); }, testRoots: TestRoots, judgeType: judgeType, allowLocal: () => AllowLocal);
+            _sites = LocalNetworkSwitch.NewGate(allowedSite ?? (_ => false), address => Interlocked.CompareExchange(ref _blockedAddress, address.AbsoluteUri, null),
+                refused: (address, why) => { lock (_gate) _refusal ??= (address, why); }, testRoots: TestRoots, judgeType: judgeType);
             api.MediaAddOption(_media, ":http-proxy=" + _sites.Proxy.AbsoluteUri.TrimEnd('/'));
             api.MediaAddOption(_media, ":no-http-forward-cookies");
             api.MediaAddOption(_media, ":network-caching=500");
