@@ -159,7 +159,7 @@ public sealed class GateTokenTests : IDisposable
     {
         var links = new List<FakeLink>();
         using var client = new MediaHelperClient(() => { links.Add(new FakeLink()); return links[^1]; }, () => TimeSpan.Zero);
-        client.UsePack(Path.GetTempPath());
+        client.UsePack(TestPaths.RepoRoot);
         client.AllowLocal = true;
         Assert.NotNull(client.Open("one", 4, 4));
         client.Close("one");
