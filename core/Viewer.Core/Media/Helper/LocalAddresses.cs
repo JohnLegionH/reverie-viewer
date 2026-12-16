@@ -11,8 +11,8 @@ namespace Viewer.Core.Media.Helper;
 /// unique local), link-local, carrier-grade shared space (100.64.0.0/10), the unspecified address, the benchmarking and protocol-assignment
 /// blocks, multicast, and the reserved and broadcast space at the top of IPv4. An IPv6 address that carries an IPv4 one (IPv4-mapped, NAT64
 /// 64:ff9b::/96, 6to4 2002::/16) is judged by the IPv4 address inside it. The documentation blocks (192.0.2.0/24, 2001:db8::/32) are not the
-/// person's network and are not listed. A video address that leads to one of these is refused unless the person has switched on
-/// "Allow media from my own network".
+/// person's network and are not listed. This is the one classifier: a video or music address that leads to one of these is refused unless the
+/// person has switched on "Allow media from my own network", and the strict mode of <c>OutboundPolicy</c> refuses the same addresses.
 /// </summary>
 public static class LocalAddresses
 {

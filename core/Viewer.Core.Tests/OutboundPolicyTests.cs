@@ -55,7 +55,7 @@ public class OutboundPolicyTests
     [InlineData("::ffff:127.0.0.1")]
     public void Strict_denies_internal_destinations(string address)
     {
-        Assert.True(OutboundPolicy.IsInternal(Ip(address)), $"{address} should classify as internal");
+        Assert.True(Viewer.Core.Media.Helper.LocalAddresses.IsLocal(Ip(address)), $"{address} should classify as internal");
         Assert.False(Strict().IsAllowed(Ip(address)));
     }
 
@@ -69,8 +69,28 @@ public class OutboundPolicyTests
     [InlineData("2606:4700:4700::1111")]
     public void Strict_allows_public_destinations(string address)
     {
-        Assert.False(OutboundPolicy.IsInternal(Ip(address)));
+        Assert.False(Viewer.Core.Media.Helper.LocalAddresses.IsLocal(Ip(address)));
         Assert.True(Strict().IsAllowed(Ip(address)));
+    }
+
+    // strict mode and media share one classifier, so what media refuses strict mode refuses too
+    [Theory]
+    [InlineData("64:ff9b::7f00:1")]      // NAT64 carrying loopback
+    [InlineData("64:ff9b::a00:1")]       // NAT64 carrying a private address
+    [InlineData("2002:7f00:1::1")]       // 6to4 carrying loopback
+    [InlineData("2002:c0a8:101::1")]     // 6to4 carrying a private address
+    [InlineData("198.18.0.1")]           // benchmarking block, 198.18.0.0/15
+    [InlineData("198.19.255.255")]
+    [InlineData("::7f00:1")]             // the old IPv4-compatible form
+    public void Strict_denies_what_the_media_classifier_calls_local(string address)
+    {
+        Assert.False(Strict().IsAllowed(Ip(address)), $"{address} should be refused in strict mode");
+    }
+
+    [Fact]
+    public void There_is_one_classifier_of_own_network_addresses()
+    {
+        Assert.Null(typeof(OutboundPolicy).GetMethod("IsInternal", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance));
     }
 
     [Fact]
@@ -78,7 +98,7 @@ public class OutboundPolicyTests
     {
         // A grid on the same LAN as the viewer: without this it cannot log in at all.
         var policy = Strict("192.168.0.10");
-        Assert.True(OutboundPolicy.IsInternal(Ip("192.168.0.10")));
+        Assert.True(Viewer.Core.Media.Helper.LocalAddresses.IsLocal(Ip("192.168.0.10")));
         Assert.True(policy.IsAllowed(Ip("192.168.0.10")));
         Assert.False(policy.IsAllowed(Ip("192.168.0.11")));   // the exemption is that host, not the subnet
         Assert.False(policy.IsAllowed(Ip("127.0.0.1")));

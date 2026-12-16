@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using Viewer.Core.Media.Helper;
 
 namespace Viewer.Core.Net;
 
@@ -135,38 +136,6 @@ public sealed class OutboundPolicy
     private static IPAddress Unwrap(IPAddress ip) =>
         ip.AddressFamily == AddressFamily.InterNetworkV6 && ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
 
-    /// <summary>
-    /// Addresses a gateway has no business dialling on a grid's say-so: loopback, RFC1918 private, link-local,
-    /// CGNAT (100.64/10), multicast, unspecified/broadcast, and the IPv6 equivalents including unique-local fc00::/7.
-    /// </summary>
-    public static bool IsInternal(IPAddress address)
-    {
-        var ip = Unwrap(address);
-
-        if (IPAddress.IsLoopback(ip)) return true;
-        if (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)) return true;
-
-        if (ip.AddressFamily == AddressFamily.InterNetwork)
-        {
-            var b = ip.GetAddressBytes();
-            if (b[0] == 0) return true;                                     // 0.0.0.0/8 "this network"
-            if (b[0] == 10) return true;                                    // 10/8
-            if (b[0] == 127) return true;                                   // 127/8 (also IsLoopback)
-            if (b[0] == 169 && b[1] == 254) return true;                    // 169.254/16 link-local
-            if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;       // 172.16/12
-            if (b[0] == 192 && b[1] == 168) return true;                    // 192.168/16
-            if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;      // 100.64/10 CGNAT
-            if (b[0] == 192 && b[1] == 0 && b[2] == 0) return true;         // 192.0.0/24 IETF protocol assignments
-            if (b[0] >= 224) return true;                                   // 224/4 multicast + 240/4 reserved + broadcast
-            return false;
-        }
-
-        if (ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv6SiteLocal) return true;
-        var v6 = ip.GetAddressBytes();
-        if ((v6[0] & 0xFE) == 0xFC) return true;                            // fc00::/7 unique local
-        return false;
-    }
-
     /// <summary>True when this destination may be dialled. Off mode allows everything, as before.</summary>
     public bool IsAllowed(IPAddress address, string? host = null)
     {
@@ -174,7 +143,7 @@ public sealed class OutboundPolicy
         if (host is not null && IsExemptHost(host)) return true;
         foreach (var net in _exemptNets)
             if (InNetwork(address, net)) return true;
-        return !IsInternal(address);
+        return !LocalAddresses.IsLocal(address);   // the one classifier of own-network addresses, shared with media
     }
 
     /// <summary>
