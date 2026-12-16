@@ -82,6 +82,7 @@ public sealed class NoRequestBeforeAllowTests
         public void Play(Uri url) => radio.Play(url, sites.SoundSnapshot());
         public void Stop() => radio.Stop();
         public string? SiteNeeded => radio.SiteNeeded;
+        public MusicRefusal? Refusal => radio.Refusal;
     }
 
     private sealed class Prefs(MediaSiteSettings sites) : IMusicPrefs
@@ -99,7 +100,7 @@ public sealed class NoRequestBeforeAllowTests
 
     private sealed class Rig : IDisposable
     {
-        public readonly RadioPlayer Radio = new();
+        public readonly RadioPlayer Radio = new() { AllowLocal = true };   // served from loopback
         public readonly Asker Asker = new();
         public readonly MediaSiteSettings Sites;
         public readonly ParcelMusicController Controller;

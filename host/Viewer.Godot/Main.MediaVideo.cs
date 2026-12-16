@@ -111,7 +111,7 @@ public partial class Main
     /// <summary>One box at a time: the question first, then the word about an address that is not played. Another feature's box holds these back.</summary>
     private void ShowMediaBoxes()
     {
-        if (_strings is not { } strings || _musicAsk is { Visible: true } || PackBoxUp || _mediaAsk is { Visible: true } || _mediaRefusal is { Visible: true })
+        if (_strings is not { } strings || _musicAsk is { Visible: true } || _musicRefusalBox is { Visible: true } || PackBoxUp || _mediaAsk is { Visible: true } || _mediaRefusal is { Visible: true })
             return;
         if (_mediaWaitingAsk is { } ask)
         {

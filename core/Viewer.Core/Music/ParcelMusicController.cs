@@ -17,6 +17,9 @@ public interface IMusicPlayback
 
     /// <summary>A site the stream led to (a redirect or a playlist entry) that it did not open for want of an answer; null otherwise.</summary>
     string? SiteNeeded => null;
+
+    /// <summary>Why the stream was not opened, or was stopped, when its address leads to the person's own network and that is not allowed; null otherwise.</summary>
+    MusicRefusal? Refusal => null;
 }
 
 /// <summary>What is kept between visits: whether music is on, and the answer for each site.</summary>
@@ -56,6 +59,11 @@ public sealed class ParcelMusicController
     private readonly List<string> _furtherSites = [];
     private Uri? _url, _playingUrl;
     private bool _playing;
+    // the address was refused, or stopped, for leading to the person's own network: it is not tried again until something changes
+    private bool _localRefused;
+
+    /// <summary>The music was not played, or was stopped, because its address leads to the person's own network.</summary>
+    public event Action<MusicRefusal>? Refused;
 
     public ParcelMusicController(IMusicPlayback playback, IMusicPrefs prefs, IMusicAsker asker)
     {
@@ -93,11 +101,14 @@ public sealed class ParcelMusicController
         Uri? next = RadioUrl.TryParse(address, out var uri) ? uri : null;
         if (next == _url)
         {
-            if (_playing && _playback.SiteNeeded is { } site)
+            if (_playing && _playback.Refusal is { } refusal)
+                RefuseLocal(refusal);
+            else if (_playing && _playback.SiteNeeded is { } site)
                 NeedsSite(site.ToLowerInvariant());
             return;
         }
         _url = next;
+        _localRefused = false;
         _furtherSites.Clear();
         Evaluate();
     }
@@ -117,12 +128,20 @@ public sealed class ParcelMusicController
             return;
         }
         _prefs.On = true;
+        _localRefused = false;
         _consent.AskAgain(MediaKind.Sound, _furtherSites.Prepend(RadioUrl.Site(_url)));
         Evaluate();
     }
 
     /// <summary>The person turned music on or off somewhere else (the Sound page): the stream follows.</summary>
     public void SwitchChanged() => Evaluate();
+
+    private void RefuseLocal(MusicRefusal refusal)
+    {
+        Stop();
+        _localRefused = true;
+        Refused?.Invoke(refusal);
+    }
 
     private void NeedsSite(string site)
     {
@@ -144,6 +163,8 @@ public sealed class ParcelMusicController
             Stop();
             return;
         }
+        if (_localRefused)
+            return;
         // what plays stops before a question is put: an answer can come back before Want returns, and it must not be undone here
         if (_furtherSites.Prepend(RadioUrl.Site(_url)).Any(site => _consent.AnswerFor(MediaKind.Sound, site) != SiteAnswer.Play))
             Stop();

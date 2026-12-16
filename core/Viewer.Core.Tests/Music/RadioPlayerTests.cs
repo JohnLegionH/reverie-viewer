@@ -65,7 +65,7 @@ public sealed class RadioPlayerTests
     public async Task EachFormatIsDecodedToItsTone(string path, AudioFormat format)
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url(path));
         AssertTone(await Listen(player));
         Assert.Equal(format, player.Format);
@@ -76,7 +76,7 @@ public sealed class RadioPlayerTests
     public async Task ABareServerAddressPlays()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url());   // http://host:port with no path, answered "ICY 200 OK"
         AssertTone(await Listen(player));
         Assert.Equal(AudioFormat.Mp3, player.Format);
@@ -86,7 +86,7 @@ public sealed class RadioPlayerTests
     public async Task ARedirectIsFollowed()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url("/go"));
         AssertTone(await Listen(player));
         Assert.EndsWith("/mp3", player.Resolved!.AbsolutePath);
@@ -96,7 +96,7 @@ public sealed class RadioPlayerTests
     public async Task APlsPlaylistIsResolvedToItsStream()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url("/list.pls"));
         AssertTone(await Listen(player));
         Assert.EndsWith("/mp3", player.Resolved!.AbsolutePath);
@@ -106,7 +106,7 @@ public sealed class RadioPlayerTests
     public async Task AnM3uPlaylistIsResolvedToItsStream()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url("/list.m3u"));
         AssertTone(await Listen(player));
         Assert.EndsWith("/aac", player.Resolved!.AbsolutePath);
@@ -117,7 +117,7 @@ public sealed class RadioPlayerTests
     public async Task ASwitchOfAddressMovesToTheNewStreamAtOnce()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url("/mp3"));
         AssertTone(await Listen(player));
         player.Play(server.Url("/aac"));
@@ -131,7 +131,7 @@ public sealed class RadioPlayerTests
     public async Task StopEndsTheConnectionAndTheState()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url("/mp3"));
         await Listen(player);
         player.Stop();
@@ -143,7 +143,7 @@ public sealed class RadioPlayerTests
     public async Task AnAddressThatIsNotAStreamFails()
     {
         using var server = new TestRadioServer();
-        using var player = new RadioPlayer();
+        using var player = new RadioPlayer { AllowLocal = true };   // served from loopback
         player.Play(server.Url("/nothing"));
         await Until(() => player.State == RadioState.Failed);
         Assert.False(string.IsNullOrEmpty(player.Error));

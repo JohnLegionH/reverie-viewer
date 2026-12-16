@@ -1,12 +1,17 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+using System.Net;
 using System.Text;
+using Viewer.Core.Media.Helper;
 
 namespace Viewer.Core.Music;
 
 /// <summary>Where a <see cref="RadioPlayer"/> is.</summary>
 public enum RadioState { Idle, Connecting, Playing, Failed, NeedsAnswer }
+
+/// <summary>Music that was not opened, or was stopped, because its address leads to the person's own network: the host of that address, and whether it was already playing.</summary>
+public sealed record MusicRefusal(string Host, bool Stopped);
 
 /// <summary>
 /// Plays one internet radio stream at a time into a <see cref="PcmQueue"/>. <see cref="Play"/> takes an http or https address: a station's own
@@ -25,6 +30,43 @@ public sealed class RadioPlayer : IDisposable
     private const int GoodSeconds = 5;
 
     private readonly object _gate = new();
+
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolver;
+    private readonly Func<IPAddress, bool> _isLocal;
+    private bool _allowLocal;
+    private MusicRefusal? _refusal;
+
+    public RadioPlayer() : this(null, null) { }
+
+    /// <param name="resolver">How a host name is turned into addresses (default: the system's lookup); a test puts its own here.</param>
+    /// <param name="isLocal">Which addresses count as the person's own network (default: <see cref="LocalAddresses.IsLocal"/>); a test that has only loopback addresses to serve from puts its own here.</param>
+    internal RadioPlayer(Func<string, CancellationToken, Task<IPAddress[]>>? resolver, Func<IPAddress, bool>? isLocal = null)
+    {
+        _resolver = resolver ?? ((name, token) => Dns.GetHostAddressesAsync(name, token));
+        _isLocal = isLocal ?? LocalAddresses.IsLocal;
+    }
+
+    /// <summary>Whether a stream may come from an address on the person's own network (the Preferences switch "Allow media from my own network"; off until set).</summary>
+    public bool AllowLocal
+    {
+        get { lock (_gate) return _allowLocal; }
+        set { lock (_gate) _allowLocal = value; }
+    }
+
+    /// <summary>Why the player is in the failed state, when that is because the stream's address leads to the person's own network; null otherwise.</summary>
+    public MusicRefusal? Refusal { get { lock (_gate) return _refusal; } }
+
+    /// <summary>Called before every connection: refuses one to the person's own network while that is not allowed.</summary>
+    private void Admit(int generation, string host, bool local)
+    {
+        lock (_gate)
+        {
+            if (generation != _generation)
+                throw new OperationCanceledException();
+            if (local && !_allowLocal)
+                throw new LocalAddressRefusedException(host);
+        }
+    }
     private CancellationTokenSource? _cts;
     private int _generation;
     private RadioState _state;
@@ -72,6 +114,7 @@ public sealed class RadioPlayer : IDisposable
             _format = AudioFormat.Unknown;
             _error = null;
             _siteNeeded = null;
+            _refusal = null;
         }
         Output.Clear();
         _ = Task.Factory.StartNew(() => Run(url, mayOpen, cts.Token, generation), cts.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -90,6 +133,7 @@ public sealed class RadioPlayer : IDisposable
             _format = AudioFormat.Unknown;
             _error = null;
             _siteNeeded = null;
+            _refusal = null;
         }
         Output.Clear();
     }
@@ -116,6 +160,12 @@ public sealed class RadioPlayer : IDisposable
                 why = "the stream ended";
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (LocalAddressRefusedException e)
+            {
+                // no retry: nothing but the person's switch can change the answer
+                Set(generation, () => { _state = RadioState.Failed; _error = e.Message; _refusal = e.Refusal; });
+                return;
+            }
             catch (SiteNotAllowedException e)
             {
                 Set(generation, () => { _state = RadioState.NeedsAnswer; _siteNeeded = e.Site; });
@@ -159,7 +209,7 @@ public sealed class RadioPlayer : IDisposable
         {
             if (!May(target))
                 throw new SiteNotAllowedException(RadioUrl.Site(target));   // before anything is looked up or connected to
-            using var response = await RadioHttp.GetAsync(target, May, ct);
+            using var response = await RadioHttp.GetAsync(target, May, new RadioNet(_resolver, _isLocal, (host, local) => Admit(generation, host, local)), ct);
             using var closer = ct.Register(response.Dispose);   // a stop closes the connection, which ends a read that is waiting
             if (response.Status >= 500)
                 throw new IOException($"the server answered {response.Status}");   // busy or down: worth trying again

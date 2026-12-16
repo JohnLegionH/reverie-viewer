@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
+using Viewer.Core.Media.Helper;
 
 namespace Viewer.Core.Music;
 
@@ -44,10 +46,23 @@ internal sealed class SiteNotAllowedException(string site) : Exception("the stre
     public string Site { get; } = site;
 }
 
+/// <summary>The address leads to the person's own network and that is not allowed; nothing was sent to it.</summary>
+internal sealed class LocalAddressRefusedException(string host, bool stopped = false) : Exception("the stream leads to the person's own network: " + host)
+{
+    public MusicRefusal Refusal { get; } = new(host, stopped);
+}
+
+/// <summary>How a stream request reaches the network: how a name is looked up, which addresses count as the person's own network, and what is told
+/// before a connection is made (<paramref name="Admit"/>: the host, and whether any of its addresses is local; it throws
+/// <see cref="LocalAddressRefusedException"/> when the connection may not be made).</summary>
+internal sealed record RadioNet(Func<string, CancellationToken, Task<IPAddress[]>> Resolve, Func<IPAddress, bool> IsLocal, Action<string, bool> Admit);
+
 /// <summary>
 /// A minimal HTTP/1.0 client for radio streams. The system HTTP client refuses the answer old Shoutcast servers give to a bare address ("ICY 200 OK"
 /// in place of an HTTP status line), so the request is made here: GET with the Icy-MetaData header, the status line read as HTTP or ICY, redirects
 /// followed (http and https only), the body handed back as the open connection. A request for HTTP/1.0 keeps a server from chunking its answer.
+/// For every request, a redirect's included, the name is looked up once, every address it gave is checked (<see cref="LocalAddresses"/>), and the
+/// connection goes to those very addresses.
 /// </summary>
 internal static class RadioHttp
 {
@@ -56,11 +71,11 @@ internal static class RadioHttp
     private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(15);
     private const int ReadTimeoutMs = 15000;
 
-    public static async Task<RadioResponse> GetAsync(Uri uri, Func<Uri, bool> may, CancellationToken ct)
+    public static async Task<RadioResponse> GetAsync(Uri uri, Func<Uri, bool> may, RadioNet net, CancellationToken ct)
     {
         for (int hop = 0; ; hop++)
         {
-            var response = await OpenAsync(uri, ct);
+            var response = await OpenAsync(uri, net, ct);
             if (response.Status is 301 or 302 or 303 or 307 or 308 && response.Header("location") is { Length: > 0 } location)
             {
                 response.Dispose();
@@ -76,7 +91,11 @@ internal static class RadioHttp
         }
     }
 
-    private static async Task<RadioResponse> OpenAsync(Uri uri, CancellationToken ct)
+    /// <summary>The address an http or https address is written as, when its host is numbers; null for a name.</summary>
+    internal static IPAddress? Literal(Uri address) =>
+        address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 && IPAddress.TryParse(address.IdnHost, out var ip) ? ip : null;
+
+    private static async Task<RadioResponse> OpenAsync(Uri uri, RadioNet net, CancellationToken ct)
     {
         var client = new TcpClient { NoDelay = true };
         Stream? network = null;
@@ -87,7 +106,11 @@ internal static class RadioHttp
         using var closer = guard.Token.Register(() => { try { network?.Dispose(); } catch { } try { client.Dispose(); } catch { } });
         try
         {
-            await client.ConnectAsync(uri.Host, uri.Port, guard.Token);
+            IPAddress[] addresses = Literal(uri) is { } literal ? [literal] : await net.Resolve(uri.IdnHost, guard.Token);
+            if (addresses.Length == 0)
+                throw new SocketException((int)SocketError.HostNotFound);
+            net.Admit(uri.Host, addresses.Any(net.IsLocal));
+            await client.ConnectAsync(addresses, uri.Port, guard.Token);
             client.ReceiveTimeout = ReadTimeoutMs;
             client.GetStream().ReadTimeout = ReadTimeoutMs;
             network = client.GetStream();
@@ -95,7 +118,7 @@ internal static class RadioHttp
             {
                 var tls = new SslStream(network);
                 network = tls;
-                await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = uri.Host }, guard.Token);
+                await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = uri.IdnHost }, guard.Token);
             }
             string host = uri.IsDefaultPort ? uri.Host : $"{uri.Host}:{uri.Port}";
             string target = uri.PathAndQuery.Length == 0 ? "/" : uri.PathAndQuery;
