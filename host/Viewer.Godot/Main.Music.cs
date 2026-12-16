@@ -205,6 +205,41 @@ public partial class Main
         PopupQuestion(box, MusicAskWidth);
     }
 
+#if NV_AUTOMATION
+    /// <summary>The media_pack command's music action (development builds only): how the parcel music stands, and the answers a person gives.</summary>
+    public object MusicCall(string what)
+    {
+        bool? done = null;
+        switch (what)
+        {
+            case "allow" or "dont":
+                done = _musicAnswer is not null;
+                if (_musicAnswer is not null)
+                {
+                    _musicAsk?.Hide();
+                    Answer(what == "allow");
+                }
+                break;
+            case "close_refusal":
+                done = _musicRefusalBox is { Visible: true };
+                _musicRefusalBox?.Hide();
+                break;
+        }
+        return new
+        {
+            done,
+            address = _parcelMusic?.Address?.AbsoluteUri,
+            playing = _parcelMusic?.IsPlaying ?? false,
+            radio_state = _radio?.State.ToString(),
+            frames = _radio?.Output.TotalFrames ?? 0,
+            ask_shown = _musicAsk is { Visible: true },
+            ask_text = _musicAsk is { Visible: true } ? _musicAsk.DialogText : null,
+            refusal_shown = _musicRefusalBox is { Visible: true },
+            refusal_text = _musicRefusalBox is { Visible: true } ? _musicRefusalBox.DialogText : null,
+        };
+    }
+#endif
+
     /// <summary>The width the question's words wrap to, in interface units.</summary>
     private const int MusicAskWidth = 460;
 

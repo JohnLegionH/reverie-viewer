@@ -83,6 +83,21 @@ public sealed class LocalNetworkWiringTests
         Assert.Contains("case \"" + scene + "\":", scenes);
     }
 
+    // the live check of parcel music reads the music's state and answers its boxes through the development automation
+    [Fact]
+    public void The_development_automation_reports_parcel_music_and_answers_its_boxes()
+    {
+        string godot = Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot");
+        string host = File.ReadAllText(Path.Combine(godot, "Automation", "AutomationHost.cs"));
+        Assert.Contains("if (packAction == \"music\")", host);
+        Assert.Contains("m.MusicCall(packId)", host);
+        string music = File.ReadAllText(Path.Combine(godot, "Main.Music.cs"));
+        int call = music.IndexOf("public object MusicCall(string what)", StringComparison.Ordinal);
+        Assert.True(call > 0);
+        int guard = music.LastIndexOf("#if NV_AUTOMATION", call, StringComparison.Ordinal);
+        Assert.True(guard > 0 && music.IndexOf("#endif", guard, StringComparison.Ordinal) > call);
+    }
+
     [Fact]
     public void The_local_line_crosses_the_wire_and_only_zero_or_one_is_read()
     {
