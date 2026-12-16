@@ -84,10 +84,10 @@ public sealed class LocalNetworkGateTests
         public SiteGate Gate;
         public HttpClient Client;
 
-        public Rig(bool allowLocal, Func<string, bool>? allowed = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null)
+        public Rig(bool allowLocal, Func<string, bool>? allowed = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null, TimeSpan? upstreamTimeout = null)
         {
             AllowLocal = allowLocal;
-            Gate = new SiteGate(allowed ?? (_ => true), Blocked.Enqueue, refused: (a, why) => Refused.Enqueue((a, why)), allowLocal: () => AllowLocal, resolver: resolver, isLocal: isLocal);
+            Gate = new SiteGate(allowed ?? (_ => true), Blocked.Enqueue, upstreamTimeout, refused: (a, why) => Refused.Enqueue((a, why)), allowLocal: () => AllowLocal, resolver: resolver, isLocal: isLocal);
             Client = Through(Gate);
         }
 
@@ -295,6 +295,46 @@ public sealed class LocalNetworkGateTests
         Assert.Equal(HttpStatusCode.Forbidden, follow.StatusCode);
         Assert.Equal(0, target.Connections);
         Assert.Equal("inside.example.org", Assert.Single(rig.Refused).Address.Host);
+    }
+
+    [Fact]
+    public async Task A_redirect_to_an_https_address_written_as_local_numbers_is_not_passed_on_and_its_server_sees_nothing()
+    {
+        using var target = new Site(IPAddress.Loopback, "secret");
+        using var stand = new Site(IPAddress.Parse("127.0.0.2"));
+        stand.Reply = (_, _) => Moved($"https://127.0.0.1:{target.Port}/inside");
+        using var rig = new Rig(allowLocal: false, isLocal: ip => ip.Equals(IPAddress.Loopback), resolver: (_, _) => Answer("127.0.0.2"));
+        using var reply = await rig.Client.GetAsync($"http://media.example.org:{stand.Port}/clip.mp4");
+        Assert.Equal(1, stand.Requests);
+        Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);   // the engine is not told where to go
+        Assert.Null(reply.Headers.Location);
+        Assert.Equal(0, target.Connections);
+        var (address, why) = Assert.Single(rig.Refused);
+        Assert.Equal(GateRefusal.LocalAddress, why);
+        Assert.Equal("https", address.Scheme);
+        Assert.Equal("127.0.0.1", address.Host);
+        Assert.Empty(rig.Blocked);
+    }
+
+    [Fact]
+    public async Task A_redirect_to_an_https_name_that_resolves_to_a_local_address_is_refused_when_it_is_followed_with_no_connection()
+    {
+        using var target = new Site(IPAddress.Loopback, "secret");
+        using var stand = new Site(IPAddress.Parse("127.0.0.2"));
+        stand.Reply = (_, _) => Moved($"https://inside.example.org:{target.Port}/inside");
+        using var rig = new Rig(allowLocal: false, isLocal: ip => ip.Equals(IPAddress.Loopback),
+            resolver: (name, _) => Answer(name == "inside.example.org" ? "127.0.0.1" : "127.0.0.2"),
+            upstreamTimeout: TimeSpan.FromSeconds(4));   // shorter than the client's limit: a gate that connected would answer 502, and the assertion says so
+        using var reply = await rig.Client.GetAsync($"http://media.example.org:{stand.Port}/clip.mp4");
+        Assert.Equal(HttpStatusCode.Found, reply.StatusCode);   // the engine is sent back through the gate, with the address marked as https
+        Assert.EndsWith(SiteGate.HttpsMark, reply.Headers.Location!.Host);
+        using var follow = await rig.Client.GetAsync(reply.Headers.Location!);
+        Assert.Equal(HttpStatusCode.Forbidden, follow.StatusCode);
+        Assert.Equal(0, target.Connections);
+        var (address, why) = Assert.Single(rig.Refused);
+        Assert.Equal(GateRefusal.LocalAddress, why);
+        Assert.Equal("https", address.Scheme);
+        Assert.Equal("inside.example.org", address.Host);
     }
 
     // ---- the switch is on: treated like any other address, the site question first
