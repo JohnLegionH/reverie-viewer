@@ -204,6 +204,7 @@ public sealed class VideoPlayback(MediaConsent consent)
                 continue;
             if (!AllowLocal && Helper.LocalAddresses.NamesOwnNetwork(uri))
             {
+                _ended.Add(told);   // as after a refusal by the gate: it stays stopped until a click asks for it again, also once the switch is on
                 here.Add(told);
                 if (_told.Add(told))
                     Refused?.Invoke(want.Key, _playingLocal.Remove(told) ? VideoAddressKind.LocalStopped : VideoAddressKind.LocalAddress, want.Address);

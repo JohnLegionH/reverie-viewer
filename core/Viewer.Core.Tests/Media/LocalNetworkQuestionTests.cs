@@ -111,6 +111,20 @@ public sealed class LocalNetworkQuestionTests
     }
 
     [Fact]
+    public void Switching_on_does_not_start_a_refused_face_by_itself_and_the_next_click_plays_it()
+    {
+        const string address = "http://127.0.0.1:8000/clip.mp4";
+        var (video, _, told) = Video(allowLocal: false, SiteAnswer.Play);
+        Assert.Empty(Want(video, address));
+        video.AllowLocal = true;
+        Assert.Empty(Want(video, address));
+        Assert.True(video.Stalled("face", address));   // so a click on it is a retry, not a stop
+        video.Retry("face", address);
+        Assert.Single(Want(video, address));
+        Assert.Equal([VideoAddressKind.LocalAddress], told);
+    }
+
+    [Fact]
     public void A_further_site_on_the_own_network_is_not_asked_about()
     {
         const string address = "http://media.example.org/clip.mp4";
