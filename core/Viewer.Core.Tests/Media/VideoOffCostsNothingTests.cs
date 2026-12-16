@@ -80,7 +80,7 @@ public sealed class VideoOffCostsNothingTests
         Assert.Matches(new Regex(@"if \(media\.Video is not null\)\s*UpdateMediaVideo\("), surfaces);
         Assert.Single(Regex.Matches(surfaces, @"UpdateMediaVideo\("));
         // the holder is made only when a pack folder is named; a build with no automation names one only from the pack store, which exists only
-        // when the viewer's built-in list names a pack (the built-in list names none: PackOfferFromClickTests)
+        // when the viewer's built-in list names a pack for this system (it names the video pack for Windows x64: EmbeddedPackManifestTests)
         Assert.Matches(new Regex(@"if \(media\.Video is not null \|\| VideoPackFolder\(\) is not \{ \} pack"), surfaces);
         Assert.Matches(new Regex(@"#else[^#]*return _packStore is \{ \} store && store\.State\(""video"", _packManifest\) == PackState\.Ready \? store\.Find\(""video""\)\?\.Folder : null;\s*#endif"), surfaces);
         // the sound player and its generator are made on the first sound, never before

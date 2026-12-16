@@ -35,7 +35,7 @@ public sealed class VideoPackGateTests
     [InlineData(null)]
     public void With_no_pack_entry_the_built_in_list_gives_no_hint_no_offer_and_no_message(string? platform)
     {
-        var manifest = EmbeddedPackManifest.Load(platform);
+        var manifest = PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", platform ?? "");
         foreach (bool ready in new[] { false, true })
             foreach (bool faceHasVideo in new[] { false, true })
                 Assert.Equal(VideoPackFaceResponse.Nothing, VideoPackPrompt.Respond(manifest, ready, faceHasVideo));
@@ -45,7 +45,7 @@ public sealed class VideoPackGateTests
     public void With_no_pack_entry_nothing_is_made_and_no_folder_is_asked_for()
     {
         int folderAsked = 0;
-        var offers = VideoPackPrompt.Open(EmbeddedPackManifest.Load("win-x64"), () => { folderAsked++; return TestTemp.NewFolder("gate-none"); },
+        var offers = VideoPackPrompt.Open(PackManifest.Parse("{\"packs\":[],\"withdrawn\":[]}", "win-x64"), () => { folderAsked++; return TestTemp.NewFolder("gate-none"); },
             allowLoopbackHttp: false, new SessionPackAnswers(), new CountingAsker(), out var store);
         Assert.Null(offers);
         Assert.Null(store);

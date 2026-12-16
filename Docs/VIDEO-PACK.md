@@ -2,14 +2,14 @@
 
 Playing video on a parcel or a prim needs a video engine. The viewer does not carry one: it is an optional download (a "pack",
 see the pack store in `core/Viewer.Core/Media/Packs/`), fetched only after the person agrees, with its size shown and its SHA-256
-checked. With no pack installed the viewer loads no engine, starts no helper program and shows no media menu entries. The list of packs the
+checked. With no pack installed the viewer loads no engine and starts no helper program; a face with video says so on hover and, on a click, offers the download. The list of packs the
 viewer can offer is built into it (`EmbeddedPackManifest`): https addresses only, and no development setting can replace it in a release
 build. A release whose list holds no pack makes no offer, no hover note and no message. With a video pack listed for the system, a click on a
 face with video offers the download, and once the pack is in, the face goes on to the question about its site.
 
 Every release package, and the shipping build made for local use, carries the media helper program (both add it through `tools/add-media-helper.ps1`) (four files, about 250 KB, in the runtime folder of the export, where it runs on the
 export's own .NET runtime and brings none). It is a release build and takes no command-line switch. It is not started, and no engine is
-loaded, until a video pack is installed; nothing in a shipping build reaches it yet.
+loaded, until a video pack is installed; once it is, a click on a face with video starts it.
 
 This page describes what the video pack holds and how it is made. The pack is built from VLC media player's Windows x64
 release (libvlc 3.0.x).
@@ -58,8 +58,7 @@ still state the LGPL.
 ## The manifest entry and where the hashes come from
 
 `tools/media-pack/video-pack-manifest.json` is the pack's entry in the format the pack store reads (`id` video, `platform` win-x64, size and
-SHA-256 of the zip that `build-video-pack.ps1 -Zip` printed). **Its `url` is a placeholder (example.org): nothing is published, and where the
-pack will be hosted is not decided.** Set the real address when the zip is published. The zip is reproducible: the script writes the entries in ordinal order with one fixed
+SHA-256 of the zip that `build-video-pack.ps1 -Zip` printed). Its `url` is the address of the published zip (the release `video-pack-3.0.24-4` on the viewer's GitHub repository; GitHub hands the download on to its own https download host, which the store follows over https only), and the entry is the one built into the viewer (`EmbeddedPackManifest`; a test keeps the two equal). The zip is reproducible: the script writes the entries in ordinal order with one fixed
 time stamp (midnight, 1 January 2000), so the same inputs give the same zip byte for byte, in any folder and at any time, and a rebuild has the
 hash the entry holds. (It holds for the same .NET compression code; a different Windows PowerShell or .NET runtime may deflate to other bytes,
 and then the entry is made again from the zip that is published.) A test builds a small pack twice and compares the zips, and another compares
@@ -71,11 +70,38 @@ mirror redirect, which does not matter for a signature) with VideoLAN's release 
 `A341 FD76 84DB C1FF D69B C25A 1D77 C0AE 835B 911E`, fetched from VideoLAN's own site. Both archives gave a good signature and the SHA-256 the list
 pins. The key itself is trusted by the address it came from; a second source for its fingerprint was not found.
 
+## What a release of the pack carries
+
+A release that offers the pack for download carries five files: the pack zip, VLC's own source archive (the file that `@source` in
+`tools/media-pack/video-plugins.tsv` pins), one bundle of the libraries' source archives, the source offer, and the test clip. Every source archive the
+offer names is in that same release. The bundle is made by `make-source-bundle.ps1` from the source archives kept under the names
+`<Name>-<Version>.archive`; it checks each one against its SHA-512 in `video-libraries.tsv` before it stores it, byte for byte, under its original file
+name (the last part of its source address, for example `ffmpeg-8.1.2.tar.xz`), in a zip with a fixed
+order, no compression and one fixed time stamp (so two builds give the same bytes). Its first entry, `SOURCES.txt`, lists each file's name and SHA-512
+(`sha512sum -c SOURCES.txt` checks the unpacked files):
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\media-pack\make-source-bundle.ps1 -PackVersion <version> -SourceFolder <folder of kept archives> -Out <new file>.zip
+```
+
+The source offer is a text file made from the two lists alone:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\media-pack\make-source-offer.ps1 -PackVersion <version> -Out <new file>.txt
+```
+
+It says that every source archive it names is in the same release, names VLC's source archive with its SHA-256 and the bundle, and gives for each library in
+`video-libraries.tsv` the version, license, original file name (the name in the bundle) and SHA-512; the original source address stays in the text as information. It cannot
+say anything the lists do not. The same lists always give the same bytes, and an existing output file is refused. Before a release is made, run
+`build-video-pack.ps1 -Verify` on the exact zip's folder, and check the Windows signature of every DLL in it (`Get-AuthenticodeSignature`): the files are
+VideoLAN's unmodified, so each must read as valid with VideoLAN as the signer.
+The release text lists each file with its size and SHA-256, and the manifest entry is made from the zip that is published (see the previous section).
+
 ## The helper and the test clip
 
 The media helper loads `libvlc` from the pack folder it is told (`pack <folder>`), plays an http or https address on a surface (`playurl <id> <loop> <address>`) through
 libvlc's memory callbacks, writes each picture into the surface's shared picture, and answers `ended <id> frames=N samples=N rms=N` (the sound is
-measured, not yet played). A face's media entry carries no type, so the viewer sorts a face's address before anything is requested: a video file ending
+handed to the viewer's own mixer, which plays it). A face's media entry carries no type, so the viewer sorts a face's address before anything is requested: a video file ending
 (`.mp4`, `.webm` and so on) is played as above; a page, picture or document ending (`.html`, `.jpg`, `.pdf` and so on) is not offered to the engine; any other
 address (no ending, a stream or watch address, a playlist) is asked about like a video and, once the person has allowed its site, sent as
 `playjudged <id> <loop> <address>`. For that command the helper's gate reads the status and `Content-Type` of the site's answer: a success (any 2xx, or 101) whose type is `video/*`,
@@ -115,7 +141,6 @@ address `NOTICE.txt` gives). The build script writes these lines from the librar
 
 - **Whether the Windows release was built from exactly the versions the recipes name.** The texts are those of the source archives of the recipe's
   versions; the shipped binaries carry no version strings that settle it.
-- **The pack is listed in a manifest file but not published**: the entry's address is a placeholder until a hosting place is chosen.
 - **A TLS plugin in the pack.** The TLS plugin and the https access plugin are left out on purpose: https is fetched by the helper itself (next section), so the pack needs neither; the section after it records what the TLS plugin would have held.
 
 ## https: fetched by the helper, not by the engine

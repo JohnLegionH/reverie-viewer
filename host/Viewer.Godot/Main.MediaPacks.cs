@@ -14,7 +14,7 @@ namespace Viewer.Godot;
 
 /// <summary>
 /// Optional media packs in the running viewer: the question before a download and the word on how it ended. The list of packs is the one
-/// built into the viewer (<see cref="EmbeddedPackManifest"/>); with no pack in it nothing here asks, downloads or makes a folder, and a
+/// built into the viewer (<see cref="EmbeddedPackManifest"/>); with no pack in it for this system nothing here asks, downloads or makes a folder, and a
 /// frame costs one test of a field. A click on a face with video, while the video pack is not there, raises the question for it; when the
 /// pack has arrived the video goes on to the question about the video's site for that same face. A development build may be given a
 /// list to try it with: NV_MEDIA_PACK_MANIFEST names a manifest file (its addresses may then be plain http on this computer), and
@@ -154,6 +154,7 @@ public partial class Main
             {
                 _packResumeFace = null;   // there is no helper to play with: nothing more can be done for the click
                 Log.Info("media.pack.resume-failed");
+                _mediaNotes.Enqueue(("media.note.noplayer", 0));   // a click must not end in silence
             }
         }
         if (_musicAsk is { Visible: true } || PackBoxUp || _mediaAsk is { Visible: true } || _mediaRefusal is { Visible: true })
@@ -297,6 +298,15 @@ public partial class Main
         };
     }
 
+    /// <summary>Where a box's button is in the viewer's own coordinates, so a test can press it with an input event; null while the box is not up.</summary>
+    private static float[]? BoxButtonAt(Window box, Button button)
+    {
+        if (!box.Visible)
+            return null;
+        var at = button.GetGlobalRect().GetCenter();
+        return [box.Position.X + at.X, box.Position.Y + at.Y];
+    }
+
     /// <summary>The media_pack command (development builds only): how a pack stands, a want for it as the viewer would raise one, and removal.</summary>
     public object MediaPackCall(string action, string id)
     {
@@ -319,6 +329,7 @@ public partial class Main
         return new
         {
             listed = _packs is not null, want, removed, installed_version = installed?.Version, folder = installed?.Folder,
+            yes_at = _packAsk is { } yesBox ? BoxButtonAt(yesBox, yesBox.GetOkButton()) : null, no_at = _packAsk is { } noBox ? BoxButtonAt(noBox, noBox.GetCancelButton()) : null,
             question_shown = _packAsk is { Visible: true }, question_text = _packAsk is { Visible: true } ? _packAsk.DialogText : null, word_shown = _packDone is { Visible: true } ? _packDone.DialogText : null,
         };
     }
