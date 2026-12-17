@@ -24,6 +24,13 @@ Some settings carry a note under them:
 - "Takes effect the next time you log in."
 - "Kept separately for each account. Log in to change it."
 
+### Checking for new versions
+
+The first time it starts, Reverie asks **Check for new versions when Reverie starts?** No is the default. **Preferences > General >
+Check for new versions when Reverie starts** shows and changes your choice. With it on, Reverie asks GitHub for the latest release
+when it starts, at most once a day, and shows one notice when there is a newer one, with a link that asks before your web browser
+opens it. Nothing is downloaded or installed. **Check for updates** in the Reverie menu works whatever you chose.
+
 ### Find a setting by name
 
 You do not need to know the page. Press **Ctrl+Shift+K**, type the setting's name, and choose it. Preferences opens on the right page, with that row marked. See [Finding your way around](finding-your-way-around.md).

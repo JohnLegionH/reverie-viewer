@@ -2,7 +2,8 @@
 # Privacy policy
 
 Reverie Viewer is a program on your computer. Its developers run no server for it: the viewer sends nothing to them, and they
-receive nothing from it. It talks only to the grid you log into, to the sites whose music or video you allow, and, when you ask, to GitHub.
+receive nothing from it. It talks only to the grid you log into, to the sites whose music or video you allow, and to GitHub when you
+ask it to or have said yes to checking for new versions.
 
 ## What goes to the grid you log into
 
@@ -36,8 +37,15 @@ Linden Lab's own privacy policy covers what it does with this.
 
 ## Anything else
 
-- **Check for updates**, only when you choose it from the menu, asks `api.github.com` for the project's latest release.
-  GitHub sees your IP address and the request.
+- **Check for updates**, when you choose it from the menu, asks `api.github.com` for the project's latest release. The request
+  names the viewer ("ReverieViewer") and carries no version, account, grid or device information. GitHub sees your IP address and
+  the request.
+- **Checking for new versions at start** is off unless you say yes. Reverie asks once, "Check for new versions when Reverie
+  starts?", with No as the default; nothing is requested before you answer or after a No. With Yes, a start makes the same request
+  as **Check for updates**, at most once a day (also right after you first answer Yes). Nothing is downloaded or installed, and a
+  request that fails says nothing. A newer release shows a notice with its version and a link that asks before your web browser
+  opens it. Reverie keeps your answer and the time of the last request in its settings file. **Preferences > General > Check for
+  new versions when Reverie starts** shows and changes your choice.
 - **Links** (a grid's help, terms, sign-up or password page, a link in chat or a notecard, this policy) open in your web
   browser only when you click them.
 - **Parcel music**, when a parcel names a music stream, you have music turned on and you answered Play for the stream's site:
@@ -48,7 +56,7 @@ Linden Lab's own privacy policy covers what it does with this.
   the request.
 - **The video pack**, only when you choose **Download**: it comes from `github.com` and GitHub's download host, which see your IP
   address and the request.
-- Nothing else. No analytics, no crash reports, no background checks. Saved passwords and two-factor hashes stay on this
+- Nothing else. No analytics and no crash reports, and no check for new versions unless you said yes to it. Saved passwords and two-factor hashes stay on this
   computer, protected for your user account.
 - **Add-ons you install yourself** can do more than Reverie itself does, including sending data elsewhere; this policy covers
   Reverie only, not add-ons.
