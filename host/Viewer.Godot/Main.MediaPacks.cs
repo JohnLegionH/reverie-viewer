@@ -24,7 +24,7 @@ public partial class Main
 {
     private PackOffers? _packs;
     private PackStore? _packStore;
-    // The removal of the video pack from Preferences: it never waits, it goes on in UpdateMediaPacks until the helper's files are free.
+    // The removal of the video pack from Preferences: it never waits, it goes on in PollPackRemoval until the helper's files are free.
     private readonly VideoPackRemover _packRemover = new();
     private long _packRemoverStamp;
     private ViewerSession? _packSession;
@@ -95,21 +95,25 @@ public partial class Main
         _packs = offers;
     }
 
+    /// <summary>Every frame, from the frame itself: a removal goes on also where there is no world sound player to drive the media.</summary>
+    private void PollPackRemoval()
+    {
+        if (_packRemover.Status != VideoPackRemoveStatus.Removing)
+            return;
+        double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(_packRemoverStamp).TotalSeconds;
+        _packRemoverStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_packRemover.Poll(seconds))
+        {
+            Log.Info("media.pack.removed", CoreLog.F("pack", "video"), CoreLog.F("removed", _packRemover.Status == VideoPackRemoveStatus.Idle));
+            _mediaHelperLooked = false;   // the pack is gone, or it stayed whole and the helper may start again for it
+        }
+    }
+
     /// <summary>Every frame.</summary>
     private void UpdateMediaPacks(ViewerSession? session)
     {
         if (!_packsLooked)
             LookForPacks();
-        if (_packRemover.Status == VideoPackRemoveStatus.Removing)
-        {
-            double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(_packRemoverStamp).TotalSeconds;
-            _packRemoverStamp = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_packRemover.Poll(seconds))
-            {
-                Log.Info("media.pack.removed", CoreLog.F("pack", "video"), CoreLog.F("removed", _packRemover.Status == VideoPackRemoveStatus.Idle));
-                _mediaHelperLooked = false;   // the pack is gone, or it stayed whole and the helper may start again for it
-            }
-        }
         if (_packs is not { } packs || _strings is not { } strings)
             return;
         if (!ReferenceEquals(_packSession, session))

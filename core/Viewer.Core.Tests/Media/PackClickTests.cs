@@ -69,7 +69,34 @@ public sealed class PackClickTests
     public void A_waiting_face_starts_or_is_told_there_is_no_player(bool helperLooked, bool player, PackResume expected) =>
         Assert.Equal(expected, PackClickMemory.Step(helperLooked, player));
 
+    [Fact]
+    public void While_the_pack_is_being_removed_a_face_offers_nothing()
+    {
+        const string sha = "b9f6ab47000000000000000000000000000000000000000000000000000a3a42";
+        var manifest = PackManifest.Parse("{\"packs\":[{\"id\":\"video\",\"version\":\"1.0\",\"platform\":\"win-x64\",\"url\":\"https://downloads.example.org/video.zip\",\"bytes\":1000,\"sha256\":\""
+            + sha + "\"}]}", "win-x64");
+        Assert.Equal(VideoPackClick.Offer, VideoPackPrompt.Respond(manifest, videoReady: false, faceHasVideo: true).Click);
+        Assert.Equal(VideoPackFaceResponse.Nothing, VideoPackPrompt.Respond(manifest, videoReady: false, faceHasVideo: true, removing: true));
+    }
+
     // ---- the Godot host is not compiled into the tests: what it must hand to core is read from its source
+
+    [Fact]
+    public void The_host_tells_core_when_a_pack_is_being_removed()
+    {
+        Assert.Matches(new Regex(@"VideoPackPrompt\.Respond\([^;]*_packRemover\.Status == VideoPackRemoveStatus\.Removing\)"), Host("Main.MediaClick.cs"));
+    }
+
+    [Fact]
+    public void The_removal_is_polled_by_the_frame_and_not_by_the_sound_player()
+    {
+        string main = Host("Main.cs");
+        int process = main.IndexOf("public override void _Process(double delta)", StringComparison.Ordinal);
+        Assert.Contains("PollPackRemoval();", main[process..(process + 1500)]);
+        string packs = Host("Main.MediaPacks.cs");
+        int update = packs.IndexOf("private void UpdateMediaPacks(", StringComparison.Ordinal);
+        Assert.DoesNotContain("_packRemover.Poll(", packs[update..]);
+    }
 
     [Fact]
     public void The_host_keeps_the_click_in_core_and_drops_it_on_an_answer_a_cancel_and_a_removal()

@@ -53,7 +53,8 @@ public partial class Main
     {
         if (!_packsLooked)
             LookForPacks();
-        return VideoPackPrompt.Respond(_packManifest, videoReady: _media is { Video: not null }, faceHasVideo);
+        return VideoPackPrompt.Respond(_packManifest, videoReady: _media is { Video: not null }, faceHasVideo,
+            removing: _packRemover.Status == VideoPackRemoveStatus.Removing);
     }
 
     /// <summary>The left button went down over the world: starts or stops the media of the face under it.</summary>

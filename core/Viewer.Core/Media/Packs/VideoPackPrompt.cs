@@ -43,11 +43,12 @@ public static class VideoPackPrompt
     /// <summary>
     /// The one place that decides what hovering over, and clicking, a face with video does while the pack is not there. With no pack entry in the
     /// list it is <see cref="VideoPackFaceResponse.Nothing"/>, however the host asks: no offer, no hint
-    /// and no message.
+    /// and no message. The same while the pack is being removed: it still looks installed then, and a click must not start the helper again,
+    /// which would keep the removal from finishing.
     /// </summary>
-    public static VideoPackFaceResponse Respond(PackManifest manifest, bool videoReady, bool faceHasVideo)
+    public static VideoPackFaceResponse Respond(PackManifest manifest, bool videoReady, bool faceHasVideo, bool removing = false)
     {
-        if (!faceHasVideo)
+        if (!faceHasVideo || removing)
             return VideoPackFaceResponse.Nothing;
         return For(manifest, videoReady) switch
         {

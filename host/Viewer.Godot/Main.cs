@@ -497,6 +497,7 @@ public partial class Main : Node
         UpdateInteract();
         UpdateNotifications();
         UpdateSounds();
+        PollPackRemoval();
         AddonsFrame();
         LoginDumpTick();
         FrameCost("ui", costAt); costAt = FrameStamp();
