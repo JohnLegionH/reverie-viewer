@@ -30,7 +30,7 @@ public sealed class OwnNetworkHandOffTests
 
     // every server here is on loopback: the classifier calls only this second address local, so a name that also resolves to it stands for a
     // host at home and one that does not for a public one
-    private static readonly IPAddress Home = IPAddress.Parse("10.0.0.1");
+    private static readonly IPAddress Home = IPAddress.Parse("192.0.2.1");
 
     private static Task<IPAddress[]> Resolve(string name, CancellationToken token) =>
         Task.FromResult(name == "home.example.org" ? new[] { IPAddress.Loopback, Home } : [IPAddress.Loopback]);
