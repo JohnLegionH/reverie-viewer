@@ -57,7 +57,7 @@ Shadows, anti-aliasing and other advanced graphics settings are not in Reverie y
 - **More** (closed at first) holds the balance-change amounts above which the money sound and the pain sound play.
 - **Interface sounds** (closed at first; its summary says how many of the sounds are on). Open it and each event has a row: for example Alert, Click, Region restart and Teleport. Each row has a **Play** button and a choice of **Grid's** or **Off**. **Set all to Grid's** changes every row back. Reverie plays each grid's own interface sounds: it fetches them from the grid you are connected to when you log in, by the same sound ids the official viewer uses, and keeps them for that grid only, so one grid's sounds never play on another. A sound the grid does not have is silent (the row says "not on this grid"). On the login screen, the sounds of the grid chosen there play if you have connected to it before; otherwise nothing plays.
 
-Media and voice are not in Reverie yet. Parcel music is: see **Parcel music** below.
+Voice is not in Reverie yet. Video on parcels and objects is, on Windows, after a one-time download: see the [cheat sheet](../FEATURES.md). For parcel music, see **Parcel music** below.
 
 #### Parcel music
 
@@ -66,6 +66,7 @@ A parcel can name a music stream (an internet radio address). When you stand on 
 - **The music control.** A music button appears in the top bar, left of the search icon, only while your parcel has music. One click turns the stream off, another turns it on; the button is dimmed while the music is off. Beside it are a **mute** button (the speaker icon, crossed out while muted) and a **volume** slider. They set the same **Music** level and mute as Preferences > Sound, so the two always agree.
 - **Off stays off.** Music you turn off stays off on every parcel and after you log in again, until you turn it on.
 - **The first time for a site.** When a parcel's stream would play from a site Reverie has not asked about, it asks once: **Play** or **Don't play**. The question names the site, which will see your internet address if you play it. Reverie remembers your answer for that site. If the stream leads on to another site (a redirect, or a playlist that names it), Reverie asks about that site too before it contacts it. If you chose **Don't play** and change your mind, click the music button; Reverie asks again.
+- **Your own network.** A stream whose address leads to your own network is not played unless you tick **Preferences > Sound > More > Allow media from my own network** (off by default).
 - **Changes.** If the parcel's owner changes the address, the music switches at once. An empty address, or leaving the parcel, stops the music.
 - **What it plays.** Addresses that start with http:// or https://: MP3, AAC and Ogg Vorbis streams, a station's own address (also a bare server address such as http://example.org:8040), addresses that redirect, and .pls and .m3u playlists that name a stream. Other kinds of stream (for example HLS, or video) do not play.
 

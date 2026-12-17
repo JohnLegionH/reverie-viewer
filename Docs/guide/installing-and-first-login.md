@@ -73,6 +73,8 @@ A grid tells the viewer its name and, if its owner set them, its currency and so
 4. Under **Start at**, choose **Last location**, **Home**, or **A region…** and type the region's name.
 5. Choose **Log in**.
 
+If your grid's address starts with `http://`, use a different password on each grid. The connection is not encrypted, so someone on the way could copy what is sent and use it to log in as you, here and on any other grid where you use the same password.
+
 The line under the button shows how the login is going. If it fails, it says why.
 
 ### Remembering your details

@@ -2,7 +2,7 @@
 # Privacy policy
 
 Reverie Viewer is a program on your computer. Its developers run no server for it: the viewer sends nothing to them, and they
-receive nothing from it. It talks only to the grid you log into, and, when you ask, to GitHub.
+receive nothing from it. It talks only to the grid you log into, to the sites whose music or video you allow, and, when you ask, to GitHub.
 
 ## What goes to the grid you log into
 
@@ -43,6 +43,11 @@ Linden Lab's own privacy policy covers what it does with this.
 - **Parcel music**, when a parcel names a music stream, you have music turned on and you answered Play for the stream's site:
   Reverie connects to the address the parcel names (any site its owner chooses) to play it. That site sees your IP address, the
   request and the name Reverie-Radio. Reverie asks once per site first, and the music button in the top bar turns it off.
+- **Video**, on a parcel or an object, only with the video pack installed and after you answered Play for the video's site: Reverie
+  connects to the address the parcel or object names, and to any further site you allow. Each such site sees your IP address and
+  the request.
+- **The video pack**, only when you choose **Download**: it comes from `github.com` and GitHub's download host, which see your IP
+  address and the request.
 - Nothing else. No analytics, no crash reports, no background checks. Saved passwords and two-factor hashes stay on this
   computer, protected for your user account.
 - **Add-ons you install yourself** can do more than Reverie itself does, including sending data elsewhere; this policy covers

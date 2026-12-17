@@ -171,7 +171,7 @@ The plugin is therefore not in the pack. Whether the pack may carry it, and unde
 
 ## Addresses on your own network
 
-The same switch and the same check cover parcel music. An address written as numbers, or localhost, is refused before the question about its site; any other name is looked up only after you have allowed its site, and refused then if it leads to your own network. Turning the switch off stops a video or parcel music that is playing from your own network.
+The same switch and the same check cover parcel music. An address written as numbers, or localhost, is refused before the question about its site; any other name is looked up only after you have allowed its site, and refused then if it leads to your own network. Turning the switch off stops a video or parcel music that is coming from your own network; one that started there and is now coming from a public address plays on.
 
 A video address that leads to your own network is refused unless **Preferences > Sound > More > Allow media from my own network** is ticked (off by default). That covers
 loopback (127.0.0.0/8, ::1), private ranges (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16, fe80::/10), carrier-grade shared space (100.64/10), the unspecified
