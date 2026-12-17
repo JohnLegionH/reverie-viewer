@@ -131,6 +131,15 @@ public class PreferencePageLayoutTests
     }
 
     [Fact]
+    public void The_general_updates_section_scrolls_instead_of_sizing_the_window()
+    {
+        // the General page keeps the size it had before the Updates section was added: the window must not reach over the dock
+        var updates = PreferencePageLayout.For(PrefPage.General).Single(s => s.Id == "updates");
+        Assert.True(updates.Scrolls);
+        Assert.Contains(Settings.CheckForUpdatesAtStart.Key, updates.Keys);
+    }
+
+    [Fact]
     public void Only_the_general_confirmations_section_scrolls_instead_of_sizing_the_window()
     {
         // the General page opens at the size it needed before the Confirmations section was added; the section is reached by scrolling the page
@@ -142,7 +151,7 @@ public class PreferencePageLayoutTests
             var sections = PreferencePageLayout.For(page);
             foreach (var section in sections)
                 if (section.Scrolls && page != PrefPage.General)
-                    Assert.Fail($"{page} section {section.Id} scrolls: only the General page's Confirmations section does");
+                    Assert.Fail($"{page} section {section.Id} scrolls: only sections of the General page do");
         }
     }
 
