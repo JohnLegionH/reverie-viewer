@@ -1728,7 +1728,7 @@
   "update.failed": "Couldn't check for updates.",
   "update.open": "Open the release page",
   "update.ask.title": "New versions",
-  "update.ask.body": "Check for new versions when Reverie starts?\n\nWith Yes, Reverie asks GitHub for the latest release at most once a day. GitHub sees your IP address. Nothing is downloaded or installed. You can change this in Preferences > General.",
+  "update.ask.body": "Check for new versions when Reverie starts?\n\nWith Yes, Reverie asks GitHub for the latest release at most once a day by your computer's clock. GitHub sees your IP address. Nothing is downloaded or installed. You can change this in Preferences > General.",
   "update.notice.title": "New version available",
   "update.notice.body": "Version {0} of Reverie Viewer is available.",
   "update.notice.security": "It is a security update.",

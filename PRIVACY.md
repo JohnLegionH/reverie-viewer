@@ -42,10 +42,10 @@ Linden Lab's own privacy policy covers what it does with this.
   the request.
 - **Checking for new versions at start** is off unless you say yes. Reverie asks once, "Check for new versions when Reverie
   starts?", with No as the default; nothing is requested before you answer or after a No. With Yes, a start makes the same request
-  as **Check for updates**, at most once a day (also right after you first answer Yes). Nothing is downloaded or installed, and a
-  request that fails says nothing. A newer release shows a notice with its version and a link that asks before your web browser
-  opens it. Reverie keeps your answer and the time of the last request in its settings file. **Preferences > General > Check for
-  new versions when Reverie starts** shows and changes your choice.
+  as **Check for updates**, at most once a day by your computer's clock (also right after you first answer Yes). Nothing is
+  downloaded or installed, and a request that fails says nothing. A newer release shows a notice with its version and a link that
+  asks before your web browser opens it. Reverie keeps your answer and the time of the last request in its settings file.
+  **Preferences > General > Check for new versions when Reverie starts** shows and changes your choice.
 - **Links** (a grid's help, terms, sign-up or password page, a link in chat or a notecard, this policy) open in your web
   browser only when you click them.
 - **Parcel music**, when a parcel names a music stream, you have music turned on and you answered Play for the stream's site:
