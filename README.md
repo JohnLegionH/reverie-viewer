@@ -106,13 +106,15 @@ OpenGL mode. On older hardware the viewer refuses to start and says why; on Wind
   for your user account, never as the plain password), the grid's name, colours and links, and its login messages.
   If the connection drops, the viewer reconnects.
 - The world: terrain, water, sky and environment settings, prims, sculpties and mesh objects, glow, projected lights,
-  and the regions around the one you are in.
+  particles, and the regions around the one you are in.
 - Avatars, your own and others', with their shape, clothing, attachments, mesh bodies and animations, on grids with or
   without server-side baking.
 - Walking, flying, sitting, mouselook, the camera controls, teleporting, home, the world map and the mini-map.
+- Travel to other grids by Hypergrid, and landmarks: make one from the location box and teleport from it.
 - Nearby chat, instant messages, group chat, the friends list, teleport offers and notifications.
-- Inventory: browsing, searching, renaming, moving and moving to the trash; making new folders, scripts, notecards,
-  gestures, clothing and body parts; outfits, and the appearance editors for shape, skin, hair, eyes and clothing.
+- Inventory: browsing, searching, renaming, moving and moving to the trash, the Worn tab and item properties; making new
+  folders, scripts, notecards, gestures, clothing and body parts; outfits, and the appearance editors for shape, skin,
+  hair, eyes and clothing.
 - Building: the Build window with its General, Object, Texture, Features and Content tabs, the move, rotate and stretch
   handles, linking and unlinking, PBR materials, a colour picker, undo and redo, and grid snapping. The Content tab
   shows what is inside an object; items can be dragged in and out, and scripts and notecards opened from it.
@@ -123,6 +125,7 @@ OpenGL mode. On older hardware the viewer refuses to start and says why; on Wind
 - Uploading images and static mesh models.
 - Touching, sitting on, buying and paying objects, and script dialogs.
 - World sounds, with interface sounds and a mono option.
+- Parcel music, and video on parcels and objects (Windows, after a one-time download); snapshots saved to disk.
 - Preferences, including the graphics backend, and windows that remember their places.
 - Keyboard shortcuts for the windows that exist (for example Ctrl+I for the inventory).
 
@@ -130,15 +133,16 @@ OpenGL mode. On older hardware the viewer refuses to start and says why; on Wind
 
 What you will notice is missing in this preview:
 
-- Inventory is not complete: no emptying the trash, no copy and paste, no item properties, no Worn tab and no filters.
+- Inventory is not complete: no emptying the trash, no cut, copy and paste, no type or date filters on the All items
+  list, and no for-sale settings in item properties.
 - No giving or paying people and no profiles.
-- No landmarks yet (making one, a places list, teleport history).
-- No saved chat logs and no particles. Snapshots save to disk only.
+- No places list or teleport history window (Back works).
+- No saved chat logs and no ribbon particles. Snapshots save to disk only.
 - No rigged mesh, sound or animation upload.
 - No land, parcel or estate tools, and no search.
 - No groups beyond group chat, notices and your active group and title.
 - No voice, and no media other than video and parcel music (video plays on Windows, after a one-time download).
-- No hypergrid travel.
+- No buying L$ or Marketplace, and no advanced graphics settings (shadows, anti-aliasing and the like).
 - RLV is only partly supported, and off until you turn it on.
 - The Linux builds have started and drawn their login screen with software graphics only; they have not been run on a
   real Linux desktop yet.
