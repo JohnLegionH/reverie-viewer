@@ -191,6 +191,39 @@ public sealed class OwnNetworkHandOffTests
         Assert.Empty(rig.Refused);
     }
 
+    /// <summary>Reads a stream until it ends or breaks; true when it did inside the time.</summary>
+    private static async Task<bool> Ends(Stream body, int seconds = 15)
+    {
+        var read = Task.Run(async () =>
+        {
+            try { while (await body.ReadAsync(new byte[512]) > 0) { } }
+            catch (Exception e) when (e is IOException or HttpRequestException or ObjectDisposedException) { }
+        });
+        return await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(seconds))) == read;
+    }
+
+    [Fact]
+    public async Task A_stream_still_open_to_the_own_network_is_cut_after_a_later_redirect_from_it()
+    {
+        using var site = new Site();
+        site.To = $"http://media.example.org:{site.Port}/clip.mp4";
+        using var rig = new Rig();
+        using var reply = await rig.Client.GetAsync($"http://home.example.org:{site.Port}/live", HttpCompletionOption.ResponseHeadersRead);
+        using var body = await reply.Content.ReadAsStreamAsync();
+        Assert.True(await body.ReadAsync(new byte[256]) > 0);
+        // the redirect is read to the end of its connection: by then the gate is done with it
+        using (var engine = new TcpClient())
+        {
+            await engine.ConnectAsync(IPAddress.Loopback, rig.Gate.Proxy.Port);
+            var stream = engine.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET http://home.example.org:{site.Port}/go HTTP/1.1\r\nHost: home.example.org\r\n\r\n"));
+            Assert.True(await Ends(stream));
+        }
+        rig.AllowLocal = false;
+        Assert.True(await Ends(body), "the home stream was not cut");
+        Assert.Equal(GateRefusal.LocalStopped, Assert.Single(rig.Refused));
+    }
+
     // ---- video: what the viewer decides
 
     private sealed class Sites : IMediaSiteStore
