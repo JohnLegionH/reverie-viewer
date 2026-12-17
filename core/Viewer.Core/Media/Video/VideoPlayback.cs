@@ -26,6 +26,9 @@ public sealed class VideoPlayback(MediaConsent consent)
     // surface and address of what the last decision allowed to an address that says it is on the person's own network: it may be playing
     private readonly HashSet<string> _playingLocal = new(StringComparer.Ordinal);
 
+    // surface and address of what the helper said has gone on to a public address: the switch no longer concerns it
+    private readonly HashSet<string> _elsewhere = new(StringComparer.Ordinal);
+
     /// <summary>The person's switch "Allow media from my own network". While it is off, an address that says by itself that it is on the person's own network is refused without a question.</summary>
     public bool AllowLocal { get; set; }
 
@@ -86,7 +89,7 @@ public sealed class VideoPlayback(MediaConsent consent)
     /// </summary>
     public bool Stalled(string key, string address) =>
         _ended.Contains(key + "\n" + address)
-        || !AllowLocal && Uri.TryCreate(address, UriKind.Absolute, out var named) && named.Host.Length > 0 && Helper.LocalAddresses.NamesOwnNetwork(named)
+        || !AllowLocal && !_elsewhere.Contains(key + "\n" + address) && Uri.TryCreate(address, UriKind.Absolute, out var named) && named.Host.Length > 0 && Helper.LocalAddresses.NamesOwnNetwork(named)
         || Uri.TryCreate(address, UriKind.Absolute, out var uri) && consent.AnswerFor(MediaKind.Video, RadioUrl.Site(uri)) == SiteAnswer.DontPlay
         || RefusedFurtherSites(key, address).Any();
 
@@ -132,9 +135,18 @@ public sealed class VideoPlayback(MediaConsent consent)
     /// </summary>
     public bool Start(Helper.MediaHelperClient helper, string key, (Uri Address, bool Loop) want)
     {
+        _elsewhere.Remove(key + "\n" + _lastAddress.GetValueOrDefault(key, ""));   // a new start begins at the asked address again
         foreach (var site in ExtraSites(key))
             helper.AllowSite(key, site);
         return helper.PlayUrl(key, want.Address, want.Loop, Judged(key));
+    }
+
+    /// <summary>The helper says what plays on the surface now comes from a public address, though the address asked for was on the person's own
+    /// network: switching that off leaves it playing.</summary>
+    public void LeftOwnNetwork(string key)
+    {
+        if (_lastAddress.TryGetValue(key, out var asked))
+            _elsewhere.Add(key + "\n" + asked);
     }
 
     /// <summary>The further sites of a surface the person has allowed: the helper is told them before the video starts again.</summary>
@@ -147,6 +159,7 @@ public sealed class VideoPlayback(MediaConsent consent)
         _ended.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         _gateTold.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         _judged.IntersectWith(wanted.Where(w => w.Judge).Select(w => w.Key));
+        if (_elsewhere.Count > 0) _elsewhere.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         if (_playingLocal.Count > 0) _playingLocal.IntersectWith(wanted.Select(w => w.Key + "\n" + w.Address));
         // a face that is asked for again (its surface or address was gone and is back) may tell its site's message again
         var wantedNow = wanted.Select(w => w.Key + "\n" + w.Address).ToHashSet(StringComparer.Ordinal);
@@ -179,6 +192,7 @@ public sealed class VideoPlayback(MediaConsent consent)
             _notVideoBy.Clear();
             _judged.Clear();
             _playingLocal.Clear();
+            _elsewhere.Clear();
             if (_further.Count > 0 || _lastAddress.Count > 0 || _ended.Count > 0)
                 ForgetRedirects();
             return Nothing;
@@ -202,7 +216,7 @@ public sealed class VideoPlayback(MediaConsent consent)
             }
             if (!On)
                 continue;
-            if (!AllowLocal && Helper.LocalAddresses.NamesOwnNetwork(uri))
+            if (!AllowLocal && !_elsewhere.Contains(told) && Helper.LocalAddresses.NamesOwnNetwork(uri))
             {
                 _ended.Add(told);   // as after a refusal by the gate: it stays stopped until a click asks for it again, also once the switch is on
                 here.Add(told);

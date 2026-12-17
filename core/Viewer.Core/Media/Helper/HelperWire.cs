@@ -66,7 +66,7 @@ public static class HelperWire
 
     /// <summary>
     /// The helper's answers: "pack loaded", "playing 3", "ended 3 frames=50 samples=88200 rms=11000", "error 3 reason" and
-    /// "error pack reason" (id 0), "needsite 3 address" and "refused 3 certificate address" (or "downgrade", or "notvideo"). Null for any other line.
+    /// "error pack reason" (id 0), "needsite 3 address" and "refused 3 certificate address" (or "downgrade", or "notvideo"), and "left 3". Null for any other line.
     /// </summary>
     public static HelperReply? ParseReply(string line)
     {
@@ -80,6 +80,8 @@ public static class HelperWire
         if (parts is ["refused", var refusedId, { Length: > 0 } what] && int.TryParse(refusedId, NumberStyles.None, CultureInfo.InvariantCulture, out int refusing)
             && what.Split(' ', 2) is [("certificate" or "downgrade" or "notvideo" or "erroranswer" or "localaddress" or "localstopped"), { Length: > 0 }])
             return new("refused", refusing, Detail: what);
+        // a surface's video went on from the person's own network to a public address
+        if (parts is ["left", var gone] && int.TryParse(gone, NumberStyles.None, CultureInfo.InvariantCulture, out int leaving)) return new("left", leaving);
         if (parts is ["playing", var started] && int.TryParse(started, NumberStyles.None, CultureInfo.InvariantCulture, out int playing)) return new("playing", playing);
         if (parts is ["error", var which, var detail] && detail.Length > 0)
         {

@@ -35,7 +35,8 @@ public sealed class RadioPlayer : IDisposable
     private readonly Func<IPAddress, bool> _isLocal;
     private bool _allowLocal;
     private MusicRefusal? _refusal;
-    // the host on the person's own network that the stream now playing was fetched from; null when it came from nowhere local
+    // the host on the person's own network that the last connection went to; null when it went to a public address (also after a redirect or a
+    // playlist that started at home)
     private string? _fromLocal;
 
     public RadioPlayer() : this(null, null) { }
@@ -84,8 +85,7 @@ public sealed class RadioPlayer : IDisposable
                 throw new OperationCanceledException();
             if (local && !_allowLocal)
                 throw new LocalAddressRefusedException(host);
-            if (local)
-                _fromLocal = host;
+            _fromLocal = local ? host : null;
         }
     }
     private CancellationTokenSource? _cts;

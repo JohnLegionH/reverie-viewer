@@ -141,6 +141,9 @@ public sealed class MediaHelperClient : IDisposable
     /// <summary>The helper's gate refused to go on with an address of a surface: why (<see cref="VideoAddressKind.Certificate"/>, <see cref="VideoAddressKind.Downgrade"/> or <see cref="VideoAddressKind.NotVideo"/>) and the address. Raised from <see cref="Poll"/>.</summary>
     public event Action<string, VideoAddressKind, Uri>? Refused;
 
+    /// <summary>What plays on a surface went on from the person's own network to a public address: the surface's key. Raised from <see cref="Poll"/>.</summary>
+    public event Action<string>? LeftOwnNetwork;
+
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
 
     public bool Running => _link is not null;
@@ -242,6 +245,10 @@ public sealed class MediaHelperClient : IDisposable
                 continue;
             }
             _log?.Info("media.helper.said", CoreLog.F("line", line));
+            if (HelperWire.ParseReply(line) is { Kind: "left" } left)
+                foreach (var (key, surface) in _surfaces)
+                    if (surface.Id == left.Id)
+                        LeftOwnNetwork?.Invoke(key);
             Said?.Invoke(line);
         }
         if (!link.HasExited) return;

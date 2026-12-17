@@ -54,8 +54,9 @@ public sealed class SiteGate : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _httpsHosts = new();
     private int _connections;
     private static readonly TimeSpan SwitchLook = TimeSpan.FromMilliseconds(100);
-    // the connections to the person's own network that are open (the site's side, and the engine's), and the address last fetched from there
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<TcpClient, TcpClient> _localConnections = new();
+    // the connections to the person's own network that are open (the site's side, with the engine's side and the address), and the address last
+    // fetched from there while nothing has been fetched from a public address since
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<TcpClient, (TcpClient Engine, Uri Target)> _localConnections = new();
     private Uri? _servedLocal;
     private int _watching;
 
@@ -109,6 +110,10 @@ public sealed class SiteGate : IDisposable
     /// <summary>The address an http or https address is written as, when its host is numbers (any IPv4 form the URI parser reads, or an IPv6 one in brackets); null for a name.</summary>
     private static IPAddress? Literal(Uri address) =>
         address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 && IPAddress.TryParse(address.IdnHost, out var ip) ? ip : null;
+
+    /// <summary>Told when an answer from a public address is passed on after the last one came from the person's own network (a redirect or a
+    /// playlist that started there): what plays now is not from their network. Called from several threads.</summary>
+    public Action? LeftOwnNetwork { get; set; }
 
     /// <summary>The address to give the engine as its http proxy.</summary>
     public Uri Proxy => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
@@ -220,6 +225,7 @@ public sealed class SiteGate : IDisposable
             using var forget = new Forget(_localConnections, upstream);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             limit.CancelAfter(_timeout);
+            bool home = false;
             (byte[] Head, byte[] Extra)? answer;
             Stream origin;
             var certificateErrors = System.Net.Security.SslPolicyErrors.None;
@@ -235,7 +241,8 @@ public sealed class SiteGate : IDisposable
                     await Reply(down, 403);
                     return;
                 }
-                if (addresses.Any(_isLocal))
+                home = addresses.Any(_isLocal);
+                if (home)
                 {
                     // read again: the lookup can take a while, and the person may have switched this off while it ran
                     if (!_allowLocal())
@@ -317,6 +324,10 @@ public sealed class SiteGate : IDisposable
             }
             // a redirect to an allowed https address sends the engine back through this gate
             if (leads.Any(to => to.Scheme == Uri.UriSchemeHttps)) final = WithLocations(final, target);
+            if (leads.Count > 0)
+                _localConnections.TryRemove(upstream, out _);   // a redirect is not media: nothing to cut or report for this connection
+            else if (!home && Interlocked.Exchange(ref _servedLocal, null) is not null)
+                LeftOwnNetwork?.Invoke();
             await down.WriteAsync(final, _stop.Token);
             await down.WriteAsync(answer.Value.Extra, _stop.Token);
             await origin.CopyToAsync(down, _stop.Token);
@@ -327,7 +338,7 @@ public sealed class SiteGate : IDisposable
     /// <summary>A connection to the person's own network is about to be made (it is allowed now): it is kept, so that switching that off can cut it.</summary>
     private void FromOwnNetwork(Uri target, TcpClient upstream, TcpClient engine)
     {
-        _localConnections[upstream] = engine;
+        _localConnections[upstream] = (engine, target);
         Volatile.Write(ref _servedLocal, target);
         if (Interlocked.Exchange(ref _watching, 1) == 0) _ = Task.Run(WatchSwitch);
     }
@@ -344,9 +355,18 @@ public sealed class SiteGate : IDisposable
             while (true)
             {
                 await Task.Delay(SwitchLook, _stop.Token);
-                if (_allowLocal() || Interlocked.Exchange(ref _servedLocal, null) is not { } served) continue;
+                if (_allowLocal()) continue;
+                var served = Interlocked.Exchange(ref _servedLocal, null);
+                var open = new List<(TcpClient Site, TcpClient Engine)>();
+                foreach (var site in _localConnections.Keys)
+                    if (_localConnections.TryRemove(site, out var held))
+                    {
+                        open.Add((site, held.Engine));
+                        served ??= held.Target;   // still open to their network, whatever was fetched since
+                    }
+                if (served is null) continue;
                 _refused?.Invoke(served, GateRefusal.LocalStopped);
-                foreach (var (site, engine) in _localConnections)
+                foreach (var (site, engine) in open)
                 {
                     site.Dispose();
                     engine.Dispose();
@@ -356,7 +376,7 @@ public sealed class SiteGate : IDisposable
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
     }
 
-    private sealed class Forget(System.Collections.Concurrent.ConcurrentDictionary<TcpClient, TcpClient> from, TcpClient site) : IDisposable
+    private sealed class Forget(System.Collections.Concurrent.ConcurrentDictionary<TcpClient, (TcpClient Engine, Uri Target)> from, TcpClient site) : IDisposable
     {
         public void Dispose() => from.TryRemove(site, out _);
     }

@@ -144,6 +144,7 @@ public partial class Main
                 _mediaRefusals.Enqueue((why, address));
         };
         media.Helper.Sound += (key, data) => _mediaMixer.Push(key, data.Span);
+        media.Helper.LeftOwnNetwork += key => media.Video?.LeftOwnNetwork(key);
         // the helper stopped a video because it leads to another site (a redirect, a playlist or manifest entry): the person is asked about that
         // site as about any other, and nothing was requested from it; the surface plays again when it is allowed
         media.Helper.NeedSite += (key, address) =>

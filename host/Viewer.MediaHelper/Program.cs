@@ -107,7 +107,8 @@ while (!quit && Console.ReadLine() is { } line)
                             site => { lock (shown.Allowed) return shown.Allowed.Contains(site); },
                             address => Console.WriteLine($"needsite {id} {address}"),
                             (address, why) => Console.WriteLine($"refused {id} {why switch { GateRefusal.Certificate => "certificate", GateRefusal.NotVideo => "notvideo", GateRefusal.ErrorAnswer => "erroranswer", GateRefusal.LocalAddress => "localaddress", GateRefusal.LocalStopped => "localstopped", _ => "downgrade" }} {address.AbsoluteUri}"),
-                            command.Judge);
+                            command.Judge,
+                            () => Console.WriteLine($"left {id}"));
                         Console.WriteLine($"playing {id}");
                     }
                     catch (InvalidOperationException e)
