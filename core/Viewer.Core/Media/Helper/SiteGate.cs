@@ -58,7 +58,7 @@ public sealed class SiteGate : IDisposable
     // fetched from there while nothing has been fetched from a public address since
     private readonly System.Collections.Concurrent.ConcurrentDictionary<TcpClient, (TcpClient Engine, Uri Target)> _localConnections = new();
     private Uri? _servedLocal;
-    // something was fetched from the person's own network and LeftOwnNetwork has not been told since; and whether the latest answer passed on was public
+    // something was fetched from the person's own network and LeftOwnNetwork has not been told since; and whether public media has arrived since
     private int _wasHome;
     private volatile bool _publicLast;
     private int _watching;
@@ -114,8 +114,8 @@ public sealed class SiteGate : IDisposable
     private static IPAddress? Literal(Uri address) =>
         address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 && IPAddress.TryParse(address.IdnHost, out var ip) ? ip : null;
 
-    /// <summary>Told when an answer from a public address is passed on after the last one came from the person's own network (a redirect or a
-    /// playlist that started there): what plays now is not from their network. Called from several threads.</summary>
+    /// <summary>Told when the bytes of a successful answer from a public address arrive after the last fetch was from the person's own network (a
+    /// redirect or a playlist that started there): what plays now is not from their network. Called from several threads.</summary>
     public Action? LeftOwnNetwork { get; set; }
 
     /// <summary>The address to give the engine as its http proxy.</summary>
@@ -327,20 +327,36 @@ public sealed class SiteGate : IDisposable
             }
             // a redirect to an allowed https address sends the engine back through this gate
             if (leads.Any(to => to.Scheme == Uri.UriSchemeHttps)) final = WithLocations(final, target);
-            if (leads.Count > 0)
+            try
             {
-                // a redirect is not media: from here on nothing is being fetched from their network until the next request says otherwise
-                if (_localConnections.TryRemove(upstream, out var moved))
+                // only a success from a public address whose bytes are arriving says what plays now is not from their network: not a redirect,
+                // not an error answer, and not an answer with no body
+                bool away = !home && leads.Count == 0 && StatusCode(final) is >= 200 and <= 299;
+                var first = answer.Value.Extra;
+                await down.WriteAsync(final, _stop.Token);
+                if (away && first.Length == 0)
+                {
+                    var more = new byte[4096];
+                    first = more[..await origin.ReadAsync(more, _stop.Token)];
+                }
+                if (away && first.Length > 0)
+                {
+                    _publicLast = true;
+                    TellIfLeft();
+                }
+                await down.WriteAsync(first, _stop.Token);
+                await origin.CopyToAsync(down, _stop.Token);
+            }
+            finally
+            {
+                // a redirect is not media, but it is cut at switch-off for as long as its server keeps sending; once it is over, nothing is being
+                // fetched from their network by it
+                if (leads.Count > 0 && _localConnections.TryRemove(upstream, out var moved))
+                {
                     Interlocked.CompareExchange(ref _servedLocal, null, moved.Target);
+                    TellIfLeft();
+                }
             }
-            else if (!home)
-            {
-                _publicLast = true;
-                TellIfLeft();
-            }
-            await down.WriteAsync(final, _stop.Token);
-            await down.WriteAsync(answer.Value.Extra, _stop.Token);
-            await origin.CopyToAsync(down, _stop.Token);
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException or SocketException or InvalidOperationException) { }
     }
@@ -388,8 +404,8 @@ public sealed class SiteGate : IDisposable
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
     }
 
-    /// <summary>Tells <see cref="LeftOwnNetwork"/> once no connection to the person's own network is open and a public answer was the latest one
-    /// passed on: at that answer, or when a home server that was slow to close finally has.</summary>
+    /// <summary>Tells <see cref="LeftOwnNetwork"/> once no connection to the person's own network is open and public media has arrived since the
+    /// last fetch from there: as it arrives, or when a home server that was slow to close finally has.</summary>
     private void TellIfLeft()
     {
         if (!_publicLast || !_localConnections.IsEmpty || Interlocked.Exchange(ref _wasHome, 0) == 0) return;

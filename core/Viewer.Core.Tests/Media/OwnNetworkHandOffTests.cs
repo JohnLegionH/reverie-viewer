@@ -50,7 +50,8 @@ public sealed class OwnNetworkHandOffTests
 
     // ---- video: the gate
 
-    /// <summary>/go answers with a redirect to <see cref="To"/>; /live sends bytes for as long as the connection lasts; anything else a short video.</summary>
+    /// <summary>/go answers with a redirect to <see cref="To"/>; /moving does too and then, like /live, sends bytes for as long as the connection
+    /// lasts; /403 and /404 answer with that status; anything else a short video.</summary>
     private sealed class Site : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -88,13 +89,16 @@ public sealed class OwnNetworkHandOffTests
                 var one = new byte[1];
                 while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
                     if (await stream.ReadAsync(one, _stop.Token) == 0) return; else head.Append((char)one[0]);
-                string path = head.ToString().Split(' ')[1];
-                string answer = path == "/go" ? $"HTTP/1.1 302 Found\r\nLocation: {To}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    : "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nConnection: close\r\n" + (path == "/live" ? "\r\n" : "Content-Length: 4\r\n\r\nclip");
+                string[] asked = head.ToString().Split(' ');
+                string path = asked[1];
+                string answer = path is "/go" or "/held" ? $"HTTP/1.1 302 Found\r\nLocation: {To}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    : path == "/moving" ? $"HTTP/1.1 300 Multiple Choices\r\nLocation: {To}\r\nConnection: close\r\n\r\n"
+                    : path is "/403" or "/404" ? $"HTTP/1.1 {path[1..]} No\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\ngone"
+                    : "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nConnection: close\r\n" + (path == "/live" ? "\r\n" : "Content-Length: 4\r\n\r\n" + (asked[0] == "HEAD" ? "" : "clip"));
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(answer), _stop.Token);
-                if (path == "/slow")
+                if (path is "/slow" or "/held")
                     await Close.Task.WaitAsync(_stop.Token);
-                while (path == "/live")
+                while (path is "/live" or "/moving")
                 {
                     await stream.WriteAsync(new byte[512], _stop.Token);
                     await Task.Delay(30, _stop.Token);
@@ -200,6 +204,52 @@ public sealed class OwnNetworkHandOffTests
             catch (Exception e) when (e is IOException or HttpRequestException or ObjectDisposedException) { }
         });
         return await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(seconds))) == read;
+    }
+
+    [Fact]
+    public async Task A_redirect_from_the_own_network_that_keeps_sending_is_cut_at_switch_off()
+    {
+        using var site = new Site();
+        site.To = $"http://media.example.org:{site.Port}/clip.mp4";
+        using var rig = new Rig();
+        using var reply = await rig.Client.GetAsync($"http://home.example.org:{site.Port}/moving", HttpCompletionOption.ResponseHeadersRead);
+        using var body = await reply.Content.ReadAsStreamAsync();
+        Assert.True(await body.ReadAsync(new byte[256]) > 0);
+        rig.AllowLocal = false;
+        Assert.True(await Ends(body), "the home server's bytes still arrive");
+        Assert.Equal(GateRefusal.LocalStopped, Assert.Single(rig.Refused));
+    }
+
+    [Theory]
+    [InlineData("GET", "/403")]
+    [InlineData("GET", "/404")]
+    [InlineData("HEAD", "/clip.mp4")]
+    public async Task A_public_answer_that_brings_no_media_does_not_leave_the_own_network(string method, string path)
+    {
+        using var site = new Site();
+        using var rig = new Rig();
+        Assert.Equal("clip", await rig.Client.GetStringAsync($"http://home.example.org:{site.Port}/clip.mp4"));
+        using (var request = new HttpRequestMessage(new HttpMethod(method), $"http://media.example.org:{site.Port}{path}"))
+        using (var answer = await rig.Client.SendAsync(request))
+            await answer.Content.ReadAsByteArrayAsync();
+        rig.AllowLocal = false;
+        Assert.True(await Until(() => !rig.Refused.IsEmpty, 15), "nothing was reported");
+        Assert.Equal(GateRefusal.LocalStopped, Assert.Single(rig.Refused));
+        Assert.Equal(0, rig.Left);
+    }
+
+    [Fact]
+    public async Task A_home_redirect_that_is_slow_to_close_does_not_keep_the_public_video_at_home()
+    {
+        using var site = new Site();
+        site.To = $"http://media.example.org:{site.Port}/clip.mp4";
+        using var rig = new Rig();
+        using (var moved = await rig.Client.GetAsync($"http://home.example.org:{site.Port}/held"))
+            Assert.Equal(HttpStatusCode.Found, moved.StatusCode);
+        Assert.Equal("clip", await rig.Client.GetStringAsync(site.To));
+        Assert.Equal(0, Volatile.Read(ref rig.Left));
+        site.Close.SetResult();
+        Assert.True(await Until(() => Volatile.Read(ref rig.Left) == 1, 15), "the gate did not say the video left the own network");
     }
 
     [Fact]
