@@ -58,6 +58,9 @@ public sealed class SiteGate : IDisposable
     // fetched from there while nothing has been fetched from a public address since
     private readonly System.Collections.Concurrent.ConcurrentDictionary<TcpClient, (TcpClient Engine, Uri Target)> _localConnections = new();
     private Uri? _servedLocal;
+    // something was fetched from the person's own network and LeftOwnNetwork has not been told since; and whether the latest answer passed on was public
+    private int _wasHome;
+    private volatile bool _publicLast;
     private int _watching;
 
     /// <param name="allowed">Whether a site (a host name in lower case) may be fetched; called from several threads.</param>
@@ -222,7 +225,7 @@ public sealed class SiteGate : IDisposable
             }
             up.Append("Connection: close\r\n\r\n");
             using var upstream = new TcpClient();
-            using var forget = new Forget(_localConnections, upstream);
+            using var forget = new Forget(this, upstream);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             limit.CancelAfter(_timeout);
             bool home = false;
@@ -325,9 +328,16 @@ public sealed class SiteGate : IDisposable
             // a redirect to an allowed https address sends the engine back through this gate
             if (leads.Any(to => to.Scheme == Uri.UriSchemeHttps)) final = WithLocations(final, target);
             if (leads.Count > 0)
-                _localConnections.TryRemove(upstream, out var moved);   // a redirect is not media: nothing to cut or report for this connection
-            else if (!home && _localConnections.IsEmpty && Interlocked.Exchange(ref _servedLocal, null) is not null)
-                LeftOwnNetwork?.Invoke();
+            {
+                // a redirect is not media: from here on nothing is being fetched from their network until the next request says otherwise
+                if (_localConnections.TryRemove(upstream, out var moved))
+                    Interlocked.CompareExchange(ref _servedLocal, null, moved.Target);
+            }
+            else if (!home)
+            {
+                _publicLast = true;
+                TellIfLeft();
+            }
             await down.WriteAsync(final, _stop.Token);
             await down.WriteAsync(answer.Value.Extra, _stop.Token);
             await origin.CopyToAsync(down, _stop.Token);
@@ -338,6 +348,8 @@ public sealed class SiteGate : IDisposable
     /// <summary>A connection to the person's own network is about to be made (it is allowed now): it is kept, so that switching that off can cut it.</summary>
     private void FromOwnNetwork(Uri target, TcpClient upstream, TcpClient engine)
     {
+        _publicLast = false;
+        Volatile.Write(ref _wasHome, 1);
         _localConnections[upstream] = (engine, target);
         Volatile.Write(ref _servedLocal, target);
         if (Interlocked.Exchange(ref _watching, 1) == 0) _ = Task.Run(WatchSwitch);
@@ -376,9 +388,22 @@ public sealed class SiteGate : IDisposable
         catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
     }
 
-    private sealed class Forget(System.Collections.Concurrent.ConcurrentDictionary<TcpClient, (TcpClient Engine, Uri Target)> from, TcpClient site) : IDisposable
+    /// <summary>Tells <see cref="LeftOwnNetwork"/> once no connection to the person's own network is open and a public answer was the latest one
+    /// passed on: at that answer, or when a home server that was slow to close finally has.</summary>
+    private void TellIfLeft()
     {
-        public void Dispose() => from.TryRemove(site, out _);
+        if (!_publicLast || !_localConnections.IsEmpty || Interlocked.Exchange(ref _wasHome, 0) == 0) return;
+        Volatile.Write(ref _servedLocal, null);
+        LeftOwnNetwork?.Invoke();
+    }
+
+    private sealed class Forget(SiteGate gate, TcpClient site) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (gate._localConnections.TryRemove(site, out _))
+                gate.TellIfLeft();
+        }
     }
 
     /// <summary>Reads up to the end of a head; returns the head, and whatever came after it in the same reads.</summary>

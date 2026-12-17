@@ -74,6 +74,8 @@ public sealed class OwnNetworkHandOffTests
         }
 
         public string To = "";
+        /// <summary>/slow sends its whole short video and then keeps the connection until this is set.</summary>
+        public readonly TaskCompletionSource Close = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
         private async Task Serve(TcpClient client)
@@ -90,6 +92,8 @@ public sealed class OwnNetworkHandOffTests
                 string answer = path == "/go" ? $"HTTP/1.1 302 Found\r\nLocation: {To}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     : "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nConnection: close\r\n" + (path == "/live" ? "\r\n" : "Content-Length: 4\r\n\r\nclip");
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(answer), _stop.Token);
+                if (path == "/slow")
+                    await Close.Task.WaitAsync(_stop.Token);
                 while (path == "/live")
                 {
                     await stream.WriteAsync(new byte[512], _stop.Token);
@@ -155,6 +159,36 @@ public sealed class OwnNetworkHandOffTests
         Assert.True(await Until(() => !rig.Refused.IsEmpty, 15), "nothing was reported");
         Assert.Equal(GateRefusal.LocalStopped, Assert.Single(rig.Refused));
         Assert.Equal(0, rig.Left);
+    }
+
+    [Fact]
+    public async Task A_home_server_that_is_slow_to_close_does_not_keep_the_public_video_at_home()
+    {
+        using var site = new Site();
+        using var rig = new Rig();
+        // the short answer is whole, but the home server has not closed when the public address is fetched
+        using var first = await rig.Client.GetAsync($"http://home.example.org:{site.Port}/slow", HttpCompletionOption.ResponseHeadersRead);
+        using var body = await first.Content.ReadAsStreamAsync();
+        await body.ReadExactlyAsync(new byte[4]);
+        Assert.Equal("clip", await rig.Client.GetStringAsync($"http://media.example.org:{site.Port}/clip.mp4"));
+        site.Close.SetResult();
+        Assert.True(await Until(() => Volatile.Read(ref rig.Left) == 1, 15), "the gate did not say the video left the own network");
+        rig.AllowLocal = false;
+        await Task.Delay(TimeSpan.FromSeconds(2));   // proving that something does not happen
+        Assert.Empty(rig.Refused);
+    }
+
+    [Fact]
+    public async Task A_home_redirect_whose_public_target_has_not_answered_yet_is_not_reported_as_stopped()
+    {
+        using var site = new Site();
+        site.To = $"http://media.example.org:{site.Port}/clip.mp4";
+        using var rig = new Rig();
+        using (var moved = await rig.Client.GetAsync($"http://home.example.org:{site.Port}/go"))
+            Assert.Equal(HttpStatusCode.Found, moved.StatusCode);
+        rig.AllowLocal = false;
+        await Task.Delay(TimeSpan.FromSeconds(2));   // proving that something does not happen
+        Assert.Empty(rig.Refused);
     }
 
     // ---- video: what the viewer decides
