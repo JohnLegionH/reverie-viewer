@@ -63,8 +63,15 @@ public partial class Main
     {
         _mediaHelperLooked = true;
 #if NV_AUTOMATION
-        if (MediaHelperClient.ForProgram(System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER"), Log) is { } helper)
-            _media = new MediaSurfaces(helper);
+        string? named = System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER");
+        if (!string.IsNullOrEmpty(named))
+        {
+            // that helper or none: falling back to the packaged one would let a test pass on the wrong program
+            if (MediaHelperClient.ForProgram(named, Log) is { } helper)
+                _media = new MediaSurfaces(helper);
+            else
+                Log.Info("media.helper.test-unusable");
+        }
         // started plainly, with no test helper named: the helper in the export is used as a shipping build uses it
         else if (VideoPackFolder() is not null
             && ShippedMediaHelper.Find(OperatingSystem.IsWindows(), AppContext.BaseDirectory, System.IO.Path.GetDirectoryName(System.Environment.ProcessPath)) is { } packaged

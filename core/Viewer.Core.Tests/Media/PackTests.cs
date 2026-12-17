@@ -313,6 +313,17 @@ public sealed class PackTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refused_redirect_on_a_first_download_leaves_no_packs_folder()
+    {
+        var zip = GoodZip();
+        using var server = new PackServer { Body = zip };
+        server.RedirectTo = server.Url("/moved.zip").ToString().Replace("http://", "http://user:word@", StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Root));
+        Assert.Equal(PackInstallResult.DownloadFailed, await Store().InstallAsync(OfferFor(server, zip)).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(Directory.Exists(Root), "an empty packs folder was left behind");
+    }
+
+    [Fact]
     public async Task A_redirect_that_is_allowed_is_followed()
     {
         var zip = GoodZip();

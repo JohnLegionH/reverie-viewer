@@ -109,4 +109,12 @@ public sealed class PackClickTests
         Assert.Matches(new Regex(@"EnsureVideo\(made\);[\s\S]*?PackClickMemory\.Step\("), packs);
         Assert.DoesNotContain("_packClickFace", packs + Host("Main.MediaClick.cs"));
     }
+
+    [Fact]
+    public void A_named_test_helper_is_used_or_none_is()
+    {
+        // a path that cannot be used must not fall through to the packaged helper: a test would pass on the wrong program
+        Assert.Matches(new Regex(@"if \(!string\.IsNullOrEmpty\(named\)\)\s*\{[^}]*ForProgram\(named, Log\)[\s\S]*?media\.helper\.test-unusable[\s\S]*?\}\s*else if \(VideoPackFolder\(\) is not null"),
+            Host("Main.MediaSurfaces.cs"));
+    }
 }

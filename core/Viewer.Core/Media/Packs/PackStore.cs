@@ -120,6 +120,7 @@ public sealed class PackStore(string root, bool allowLoopbackHttp = false, TimeS
             TryDeleteFolder(staging);
             TryDeleteEmpty(Path.Combine(root, DownloadFolder));
             TryDeleteEmpty(Path.Combine(root, StagingFolder));
+            TryDeleteEmpty(root);   // nothing installed: the packs folder itself is not left behind either
         }
     }
 
