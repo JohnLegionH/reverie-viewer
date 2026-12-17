@@ -77,7 +77,7 @@ public partial class TestRender
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
-        "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-150", "preferences-general-200",
+        "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
@@ -439,6 +439,10 @@ public partial class TestRender
             scene = "preferences-sound";
         if (scene == "media-settings-sites")
             scene = "media-settings";
+        // "preferences-general-updates": the General page scrolled to its Updates section
+        bool updatesView = scene == "preferences-general-updates";
+        if (updatesView)
+            scene = "preferences-general";
         // --tr-ui-small-window: not a larger picture but the same one, the window staying the smallest supported size on screen, so at
         // 150 and 200 percent the layout has that much less room (a by-hand look, not a case of the render set: it has no golden)
         bool smallWindow = OS.GetCmdlineUserArgs().Contains("--tr-ui-small-window");
@@ -798,6 +802,20 @@ public partial class TestRender
             else
                 sitesScroll.ScrollVertical = (int)(sitesSection.GetGlobalRect().Position.Y - sitesScroll.GetGlobalRect().Position.Y + sitesScroll.ScrollVertical - 6);
             await Frames(4);
+        }
+        if (updatesView)
+        {
+            if (shell.FindChild("page_general", true, false) is not PrefPageView general
+                || general.FindChild("section_updates", true, false) is not Control updates)
+                _failures.Add("preferences-general-updates: the Updates section is not found");
+            else
+            {
+                general.ScrollVertical = (int)(updates.GlobalPosition.Y - general.GetGlobalRect().Position.Y + general.ScrollVertical - 6);
+                await Frames(4);
+                var row = general.ControlFor(Settings.CheckForUpdatesAtStart.Key);
+                if (row is null || !general.GetGlobalRect().Encloses(row.GetGlobalRect()))
+                    _failures.Add("preferences-general-updates: the row does not stand wholly inside the page");
+            }
         }
         if (scene == "preferences-sound" && soundOpen && shell.FindChild("page_sound", true, false) is PrefPageView soundView
             && soundView.FindChild("section_more", true, false) is Control moreSection)
