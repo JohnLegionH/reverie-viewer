@@ -63,6 +63,7 @@ public partial class Main
     {
         _mediaHelperLooked = true;
 #if NV_AUTOMATION
+        // started plainly, with no test helper named: the helper in the export is used as a shipping build uses it
         string? named = System.Environment.GetEnvironmentVariable("NV_MEDIA_TEST_HELPER");
         if (!string.IsNullOrEmpty(named))
         {
@@ -72,7 +73,6 @@ public partial class Main
             else
                 Log.Info("media.helper.test-unusable");
         }
-        // started plainly, with no test helper named: the helper in the export is used as a shipping build uses it
         else if (VideoPackFolder() is not null
             && ShippedMediaHelper.Find(OperatingSystem.IsWindows(), AppContext.BaseDirectory, System.IO.Path.GetDirectoryName(System.Environment.ProcessPath)) is { } packaged
             && MediaHelperClient.ForProgram(packaged, Log) is { } plain)

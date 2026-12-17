@@ -325,8 +325,8 @@ public sealed class SiteGate : IDisposable
             // a redirect to an allowed https address sends the engine back through this gate
             if (leads.Any(to => to.Scheme == Uri.UriSchemeHttps)) final = WithLocations(final, target);
             if (leads.Count > 0)
-                _localConnections.TryRemove(upstream, out _);   // a redirect is not media: nothing to cut or report for this connection
-            else if (!home && Interlocked.Exchange(ref _servedLocal, null) is not null)
+                _localConnections.TryRemove(upstream, out var moved);   // a redirect is not media: nothing to cut or report for this connection
+            else if (!home && _localConnections.IsEmpty && Interlocked.Exchange(ref _servedLocal, null) is not null)
                 LeftOwnNetwork?.Invoke();
             await down.WriteAsync(final, _stop.Token);
             await down.WriteAsync(answer.Value.Extra, _stop.Token);
