@@ -184,7 +184,7 @@ public class UpdateAtStartTests
     [InlineData("nonsense", UpdateAtStart.ReleasePage)]
     [InlineData("https://example.org/JohnLegionH/reverie-viewer/releases", UpdateAtStart.ReleasePage)]
     [InlineData("https://github.com/example/reverie-viewer/releases", UpdateAtStart.ReleasePage)]
-    [InlineData("https://notgithub.com/JohnLegionH/reverie-viewer/releases", UpdateAtStart.ReleasePage)]
+    [InlineData("https://api.github.com/JohnLegionH/reverie-viewer/releases", UpdateAtStart.ReleasePage)]
     public async Task The_link_is_only_ever_a_page_of_the_project(string given, string expected)
     {
         var n = await UpdateAtStart.RunAsync(Said(true), StandIn(200, Release("v0.2.0", url: given)).Get, "0.1.0", Noon);
