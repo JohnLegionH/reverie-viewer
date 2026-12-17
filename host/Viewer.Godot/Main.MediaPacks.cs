@@ -31,10 +31,8 @@ public partial class Main
     private bool _packsLooked;
     private PackManifest _packManifest = PackManifest.Empty;
     private readonly SessionPackAnswers _packSessionAnswers = new();
-    /// <summary>The face whose click raised the offer: once the pack is in, its video goes on to the question about its site.</summary>
-    private string? _packClickFace;
-    /// <summary>The pack arrived for this face: it starts as soon as the video player is ready.</summary>
-    private string? _packResumeFace;
+    /// <summary>The click that raised the offer: once the pack is in, that face's video goes on to the question about its site.</summary>
+    private readonly PackClickMemory _packClick = new();
     private string? _packOfferAtLogin;
     private ConfirmationDialog? _packAsk;
     private AcceptDialog? _packDone;
@@ -119,7 +117,7 @@ public partial class Main
             if (_packSession is not null)
                 packs.CancelQuestion();   // leaving takes an open question away; it is not an answer
             _packSession = session;
-            _packClickFace = _packResumeFace = null;
+            _packClick.Forget();
             if (session is not null)
                 _packSessionAnswers.Clear();   // a Not now lasts until the next login
         }
@@ -131,28 +129,27 @@ public partial class Main
         if (packs.Poll() is { } done)
         {
             Log.Info("media.pack.finished", CoreLog.F("pack", done.Offer.Id), CoreLog.F("version", done.Offer.Version), CoreLog.F("result", done.Result.ToString()));
-            var clicked = _packClickFace;
-            _packClickFace = null;
+            bool clicked = _packClick.Finished(done.Result == PackInstallResult.Installed);
             if (done.Result == PackInstallResult.Installed && _media is null)
                 _mediaHelperLooked = false;   // look for the helper again, now that there is a pack to play with (also after a download from Preferences)
-            if (done.Result == PackInstallResult.Installed && clicked is not null)
-            {
-                // the offer came from a click: no box about it, the video goes on to the question about its site
-                _packResumeFace = clicked;
-            }
-            else if (done.Result != PackInstallResult.Cancelled)
+            // when the offer came from a click that still stands there is no box about it: the video goes on to the question about its site
+            if (!clicked && done.Result != PackInstallResult.Cancelled)
                 _packWaitingWord = done;
         }
-        if (_packResumeFace is { } resume)
+        if (_packClick.Resume is { } resume)
         {
-            if (_media is { Video: not null } playing)
+            // a helper that is already there may not have made its player yet: that is tried now, so that what is judged below is final
+            if (_media is { } made)
+                EnsureVideo(made);
+            var step = PackClickMemory.Step(_mediaHelperLooked, _media is { Video: not null });
+            if (step == PackResume.Start && _media is { } playing)
             {
-                _packResumeFace = null;
+                _packClick.Done();
                 StartMediaFace(playing, resume);
             }
-            else if (_mediaHelperLooked && _media is null)
+            else if (step == PackResume.NoPlayer)
             {
-                _packResumeFace = null;   // there is no helper to play with: nothing more can be done for the click
+                _packClick.Done();   // there is no player to play with: nothing more can be done for the click
                 Log.Info("media.pack.resume-failed");
                 _mediaNotes.Enqueue(("media.note.noplayer", 0));   // a click must not end in silence
             }
@@ -198,6 +195,7 @@ public partial class Main
     {
         if (_packs is not { } packs)
             return false;
+        _packClick.Forget();
         _packRemoverStamp = System.Diagnostics.Stopwatch.GetTimestamp();
         _packRemover.Begin(StopMediaFaces, () => { EndMediaSurfaces(); _mediaHelperLooked = true; }, () => packs.Remove("video"));   // looked: no helper starts while the files are being freed
         if (_packRemover.Status != VideoPackRemoveStatus.Removing)
@@ -232,6 +230,7 @@ public partial class Main
 
     private void CancelPackAsk()
     {
+        _packClick.Forget();
         _packWaitingAsk = null;
         _packAnswer = null;
         if (_packAsk is { Visible: true })
@@ -244,6 +243,7 @@ public partial class Main
         _packAnswer = null;
         if (answer is not null)
             Log.Info("media.pack.answer", CoreLog.F("download", yes));
+        _packClick.Answered(yes);
         answer?.Invoke(yes);
     }
 

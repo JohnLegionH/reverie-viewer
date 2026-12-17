@@ -79,7 +79,7 @@ public partial class Main
             _mediaNotes.Enqueue(("media.note.novideo", 0));
             return;
         }
-        _packClickFace = key;   // the video goes on from here once the pack is in
+        _packClick.Clicked(key);   // the video goes on from here once the pack is in
         var want = WantPack("video", again: true);   // a click always raises the offer again after Not now
         Log.Info("media.pack.click", CoreLog.F("surface", key), CoreLog.F("result", want.ToString()));
         switch (want)
@@ -91,12 +91,12 @@ public partial class Main
                 break;
             case PackWant.Ready:
                 // the pack is in, the player is not yet made: the face starts when it is
-                (_packClickFace, _packResumeFace) = (null, key);
+                _packClick.Ready(key);
                 if (_media is null)
                     _mediaHelperLooked = false;
                 break;
             default:
-                _packClickFace = null;
+                _packClick.Forget();
                 break;
         }
     }
