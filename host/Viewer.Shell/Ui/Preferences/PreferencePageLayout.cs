@@ -41,6 +41,7 @@ public static class PreferencePageLayout
             S("nametags", Settings.NameTagMode.Key, Settings.NameTagShowSelf.Key, Settings.NameTagGroupTitles.Key, Settings.NameTagDisplayNames.Key,
                 Settings.NameTagUserNames.Key, Settings.NameTagFriends.Key),
             S("login", Settings.LoginStartLocationKey),
+            S("updates", Settings.CheckForUpdatesAtStart.Key),
             Scrolled("confirm", Settings.ConfirmQuit.Key),
         ],
         PrefPage.Graphics =>

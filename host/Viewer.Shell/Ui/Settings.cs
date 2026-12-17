@@ -77,6 +77,10 @@ public static class Settings
     /// the same way round: true asks). The question's own tick box turns it off; Preferences, General, turns it back on.</summary>
     public static readonly Setting<bool> ConfirmQuit = new("confirm_quit", true, v => v);
 
+    /// <summary>Whether Reverie asks for a newer release when it starts, at most once a day. Off until the person says yes: the first-start
+    /// question stores the answer, and no stored value means it has not been asked (<see cref="UpdateAtStart"/>).</summary>
+    public static readonly Setting<bool> CheckForUpdatesAtStart = new("check_updates_at_start", false, v => v);
+
     /// <summary>Whether the login screen keeps the username (never the password) on this computer.</summary>
     public static readonly Setting<bool> LoginRememberName = new("login_remember_name", false, v => v);
     /// <summary>Whether the login screen keeps the login hash of the next successful login (off by default, as the official viewer).</summary>

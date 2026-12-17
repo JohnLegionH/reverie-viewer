@@ -83,6 +83,8 @@
 # Login, the session and the grid's services: the login pictures and the stock smoke.
 ^host/Viewer\.Godot/(LoginScreen|LoginGridPanels|ShownIdentity|LoginDialogView|S1Smoke[.A-Za-z]*|Main\.LoginDialogs|TestRender\.LoginScreen|TestRender\.LoginCard)\.cs$	login
 ^host/Viewer\.Shell/(Login[A-Za-z]*|Disclosures|GridAddress|RememberedLogins|LocationText|Reconnect/[A-Za-z]*|Grids/[A-Za-z]*)(\.cs)?	login
+# The question about new versions, the check at start and its notice: a dialog on the login screen and a notification.
+^host/Viewer\.Godot/Main\.Updates\.cs$|^host/Viewer\.Shell/UpdateAtStart\.cs$	login,ui
 ^host/Viewer\.Shell/Reconnect/	login
 ^core/Viewer\.Core/(Session|Net|Protocol|Identity)/	login
 ^core/Viewer\.Core/(Inventory|Map|Links|Social|Actions|Interaction|Assets|Physics|Scheduling|Diagnostics)/	smoke

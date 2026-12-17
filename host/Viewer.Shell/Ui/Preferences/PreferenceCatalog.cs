@@ -32,6 +32,7 @@ public static class PreferenceCatalog
         P(Settings.NameTagUserNames, PrefPage.General, PrefApply.Live),
         P(Settings.NameTagFriends, PrefPage.General, PrefApply.Live),
         new TextPref(Settings.LoginStartLocationKey, PrefPage.General, PrefApply.NextUse, "last", StartLocations),
+        P(Settings.CheckForUpdatesAtStart, PrefPage.General, PrefApply.Live),
         P(Settings.ConfirmQuit, PrefPage.General, PrefApply.Live),
 
         // Graphics

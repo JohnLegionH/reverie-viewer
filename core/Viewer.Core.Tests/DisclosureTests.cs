@@ -36,6 +36,7 @@ public class DisclosureTests
         Assert.Contains("https://github.com/JohnLegionH/reverie-viewer/issues", all);      // 1.c: support
         Assert.Contains("General", all);                                                   // 1.c: content not rated General
         Assert.Contains("official viewer", all);                                           // 1.c: functionality beyond and limits
+        Assert.DoesNotContain("voice chat, media,", all);                                  // video and music play: media as a whole is not missing
         Assert.Equal("https://github.com/JohnLegionH/reverie-viewer/blob/main/PRIVACY.md", d.Link);   // 1.c and 4.b: the privacy policy
         Assert.NotNull(d.CancelLabel);                                                     // it can be refused
     }

@@ -332,8 +332,8 @@ public enum UpdateOutcome { UpToDate, Available, CouldNotCheck }
 public sealed record UpdateResult(UpdateOutcome Outcome, string? Version = null, string? Url = null);
 
 /// <summary>
-/// Check for updates, run only when the person asks: one request for the project's latest release (GitHub's releases API), its
-/// version compared with this build's. No background checks.
+/// Check for updates: one request for the project's latest release (GitHub's releases API), its version compared with this build's.
+/// Run when the person chooses it from the menu, and at a start only when they said yes (<see cref="UpdateAtStart"/>).
 /// </summary>
 public static class UpdateCheck
 {
@@ -354,6 +354,21 @@ public static class UpdateCheck
         return order > 0 ? new(UpdateOutcome.Available, Numbers(tag), url) : new(UpdateOutcome.UpToDate, Numbers(tag), url);
     }
 
+    /// <summary>The request the viewer makes: a bounded GET through the outbound rules and the platform's certificate check, naming only
+    /// the viewer ("ReverieViewer"). Nothing is downloaded beyond the answer.</summary>
+    public static Func<string, Task<(int Status, string? Body)>> HttpGet(Viewer.Core.Net.OutboundPolicy policy, Viewer.Core.Diagnostics.CoreLog log) =>
+        async url =>
+        {
+            using var http = Viewer.Core.Net.OutboundHttp.CreateClient(policy, log, RequestTime);
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("ReverieViewer");
+            using var limit = new CancellationTokenSource(RequestTime);   // the body too, not only the headers
+            var reply = await Viewer.Core.Net.BoundedHttp.GetBoundedAsync(http, new Uri(url), LargestAnswer, limit.Token).ConfigureAwait(false);
+            return (reply.Status ?? 0, reply.Body is null ? null : System.Text.Encoding.UTF8.GetString(reply.Body));
+        };
+
+    private static readonly TimeSpan RequestTime = TimeSpan.FromSeconds(15);
+    private const int LargestAnswer = 1024 * 1024;
+
     /// <summary>Asks through <paramref name="get"/> (url to status and body; it may throw) and reads the answer.</summary>
     public static async Task<UpdateResult> RunAsync(Func<string, Task<(int Status, string? Body)>> get, string currentVersion)
     {
@@ -362,7 +377,7 @@ public static class UpdateCheck
             var (status, body) = await get(LatestReleaseApi).ConfigureAwait(false);
             return Interpret(status, body, currentVersion);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or Viewer.Core.Net.OutboundDeniedException)
         {
             return new(UpdateOutcome.CouldNotCheck);
         }

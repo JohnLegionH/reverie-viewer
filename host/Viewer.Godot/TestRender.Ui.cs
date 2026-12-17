@@ -77,6 +77,7 @@ public partial class TestRender
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
+        "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-150", "preferences-general-200",
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
@@ -432,6 +433,8 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal)))
             scene = scene[..^4];
+        else if (pct != 100 && (scene.StartsWith("update-", StringComparison.Ordinal) || scene.StartsWith("preferences-general-", StringComparison.Ordinal)))
+            scene = scene[..^4];
         else if (pct != 100)
             scene = "preferences-sound";
         if (scene == "media-settings-sites")
@@ -493,6 +496,15 @@ public partial class TestRender
                 var drop = new DropPanel(strings, new Viewer.Shell.Reconnect.ReconnectModel(model, strings, (_, _) => Task.CompletedTask));
                 shell.MainView.AddChild(drop);
                 drop.ShowNotice(new Viewer.Shell.Reconnect.DropNotice(strings.Get("drop.title"), strings.Get("drop.body"), strings.Get("drop.reason.unknown"), true));
+                break;
+            case "update-ask":      // the question asked once, over the login screen
+            case "update-notice":   // a newer release, a security update that also updates the video pack
+                var updateLogin = new LoginScreen(strings, null);
+                shell.MainView.AddChild(updateLogin);
+                updateLogin.ShowExampleGrid(ExampleGrid());
+                updateLogin.ApplyBranding(ExampleBranding());
+                updateLogin.Dialogs.Show(scene == "update-ask" ? UpdateAtStart.Question(strings)
+                    : UpdateAtStart.NoticeDialog(strings, new UpdateFound("9.0.0", new Uri(UpdateAtStart.ReleasePage), Security: true, VideoPack: true)));
                 break;
             case "login-dialog":
                 var dialogLogin = new LoginScreen(strings, null);

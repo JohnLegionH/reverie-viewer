@@ -35,6 +35,7 @@ public class PreferenceCatalogTests
         new("name_tag_user_names", PrefPage.General, PrefKind.Switch, Live, PrefScope.Global, true),
         new("name_tag_friends", PrefPage.General, PrefKind.Switch, Live, PrefScope.Global, false),
         new("login_start_location", PrefPage.General, PrefKind.Choice, Next, PrefScope.Global, "last"),
+        new("check_updates_at_start", PrefPage.General, PrefKind.Switch, Live, PrefScope.Global, false),
         new("confirm_quit", PrefPage.General, PrefKind.Switch, Live, PrefScope.Global, true),
 
         new("graphics_preset", PrefPage.Graphics, PrefKind.Choice, Live, PrefScope.Global, "highultra"),

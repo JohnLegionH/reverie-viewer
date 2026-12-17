@@ -85,6 +85,18 @@ Both folders must be outside the repository. The script exports the shipping bui
 physics library), packs each into `reverie-viewer-<version>-<platform>` (`.zip` for Windows, `.tar.gz` for Linux) and
 writes a SHA-256 checksum file beside them.
 
+### Release notes: checklist
+
+People who said yes to checking for new versions at start get a notice for a newer release. The viewer reads these lines from
+the release's notes on GitHub; each must be a line on its own, spelled as here (letter case and extra spaces do not matter):
+
+- `Security-Update: yes` when the release fixes a security problem. The notice says "It is a security update." Only the latest
+  release is read, so keep the line in later releases while someone on an older build still needs the fix.
+- `Video-Pack-Update: yes` when the release also updates the video pack. The notice says "It also updates the video pack."
+
+The release's tag must be a version number (such as `v0.2.0`), and it must be the one GitHub calls the latest release: a
+release that only carries the video pack must not be marked as the latest.
+
 ## Linux
 
 The viewer's code builds and its unit tests run with the .NET SDK on Linux, and Godot 4.7.2 exports the Linux presets

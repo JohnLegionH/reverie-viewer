@@ -97,16 +97,11 @@ public partial class Main
         catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { GD.Print("logout: " + ex.GetType().Name); }
     }
 
-    /// <summary>Check for updates (the app menu): asks the release page only when chosen, and says what it found in a notice.</summary>
+    /// <summary>Check for updates (the app menu): asks the release page when chosen, and says what it found in a notice.</summary>
     private async System.Threading.Tasks.Task CheckForUpdatesFromMenu(StringTable strings)
     {
-        using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("ReverieViewer");
-        var result = await UpdateCheck.RunAsync(async url =>
-        {
-            using var reply = await http.GetAsync(url);
-            return ((int)reply.StatusCode, await reply.Content.ReadAsStringAsync());
-        }, Viewer.Core.Identity.ViewerIdentity.Current.Version);
+        var get = UpdateCheck.HttpGet(new Viewer.Core.Net.OutboundPolicy(new Viewer.Core.Net.OutboundOptions()), Log);
+        var result = await UpdateCheck.RunAsync(get, Viewer.Core.Identity.ViewerIdentity.Current.Version);
         string text = result.Outcome switch
         {
             UpdateOutcome.UpToDate => strings.Get("update.uptodate"),
@@ -152,6 +147,7 @@ public partial class Main
         var session = Model?.Session;
         bool inWorld = session is { IsEnded: false } s && s.AgentId != Guid.Empty;
         FollowScreen();
+        ShowUpdateNotice();
         if (inWorld != _chromeInWorld)
         {
             _chromeInWorld = inWorld;

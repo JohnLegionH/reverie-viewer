@@ -8,7 +8,7 @@ using Viewer.Core.Session;
 
 namespace Viewer.Shell;
 
-public enum LoginDialogKind { Terms, Critical, Update, Token, TrustCertificate, CertificateError, Unknown, Disclosure, OpenLink }
+public enum LoginDialogKind { Terms, Critical, Update, Token, TrustCertificate, CertificateError, Unknown, Disclosure, OpenLink, UpdateQuestion, UpdateNotice }
 
 /// <summary>One labelled line of a dialog (a certificate's subject, a fingerprint).</summary>
 public sealed record DialogField(string Label, string Value);
@@ -29,6 +29,9 @@ public sealed record LoginDialog(
     LoginDialogKind Kind, string Title, string Body, IReadOnlyList<DialogField> Fields, string ReadOnlyText, string? Link,
     string? InputLabel, string? AgreeLabel, string ConfirmLabel, string? CancelLabel)
 {
+    /// <summary>The second button is the one Enter presses and the one drawn as primary (a question whose safe answer is No).</summary>
+    public bool DefaultIsCancel { get; init; }
+
     /// <summary>A short name for the dialog, for the accessible tree and the automation.</summary>
     public string Id => Kind.ToString();
 }

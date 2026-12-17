@@ -307,20 +307,22 @@ public partial class Main : Node
 #endif
         // the Third-Party Viewer Policy's disclosures (1.c, 4.b) at the first run; a development run driven by the automation API
         // starts from an empty settings folder every time, so it is not stopped by them (its own command shows them)
-        if (!automation && Disclosures.FirstRunDue(startSettings))
-            _ = ShowFirstRunDisclosure(strings, startSettings);
+        // The question about new versions follows them, and nothing is requested unless its answer is Yes (Main.Updates.cs)
+        if (!automation)
+            _ = AskAtStart(strings, startSettings);
     }
 
     /// <summary>The first-run disclosure over the login screen: accepted, it is kept and not shown again; refused, the viewer quits.</summary>
-    private async System.Threading.Tasks.Task ShowFirstRunDisclosure(StringTable strings, SettingsService settings)
+    private async System.Threading.Tasks.Task<bool> ShowFirstRunDisclosure(StringTable strings, SettingsService settings)
     {
         if (_loginScreen is not { } screen)
-            return;
+            return false;
         var answer = await screen.Dialogs.AskAsync(Disclosures.FirstRun(strings), System.Threading.CancellationToken.None);
         if (answer.Confirmed)
             Callable.From(() => Disclosures.FirstRunAccepted(settings)).CallDeferred();
         else
             Callable.From(RequestClose).CallDeferred();
+        return answer.Confirmed;
     }
 
     /// <summary>The pipeline warm-up, off screen, in the login screen's first two frames (before anyone

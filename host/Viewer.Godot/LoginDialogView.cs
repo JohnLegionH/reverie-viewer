@@ -22,6 +22,7 @@ public partial class LoginDialogView : Control
     private readonly LineEdit? _input;
     private readonly CheckBox? _agree;
     private readonly Button _confirm;
+    private readonly Button? _default;
     private bool _answered;
 
     public LoginDialog Dialog => _dialog;
@@ -111,9 +112,16 @@ public partial class LoginDialogView : Control
             var cancel = new Button { Name = "cancel", Text = cancelLabel };
             cancel.AccessibilityName = cancelLabel;
             cancel.Pressed += () => Answer(new LoginDialogResult(false, _input?.Text, _agree?.ButtonPressed ?? false));
+            if (dialog.DefaultIsCancel)
+            {
+                cancel.ThemeTypeVariation = UiTheme.PrimaryButton;
+                _default = cancel;
+            }
             buttons.AddChild(cancel);
         }
-        _confirm = new Button { Name = "confirm", Text = dialog.ConfirmLabel, ThemeTypeVariation = UiTheme.PrimaryButton };
+        _confirm = new Button { Name = "confirm", Text = dialog.ConfirmLabel };
+        if (!dialog.DefaultIsCancel)
+            _confirm.ThemeTypeVariation = UiTheme.PrimaryButton;
         _confirm.AccessibilityName = dialog.ConfirmLabel;
         _confirm.Disabled = _agree is not null;   // the agreement box turns it on
         _confirm.Pressed += () => Answer(new LoginDialogResult(true, _input?.Text, _agree?.ButtonPressed ?? false));
@@ -130,7 +138,7 @@ public partial class LoginDialogView : Control
     public override void _Ready()
     {
         if (_input is not null) _input.GrabFocus();
-        else _confirm.GrabFocus();
+        else (_default ?? _confirm).GrabFocus();
     }
 
     /// <summary>Ends the dialog with this answer (once); the view removes itself.</summary>
