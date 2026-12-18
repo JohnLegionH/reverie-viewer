@@ -56,6 +56,23 @@ Console.WriteLine($"ready {HelperWire.Version}");
 bool quit = false;
 while (!quit && Console.ReadLine() is { } line)
 {
+#if DEBUG
+    // a Debug build only, for the tests of what the helper's rights allow: makes a new file that is gone again when closed
+    if (line.StartsWith("probe ", StringComparison.Ordinal))
+    {
+        try
+        {
+            using var probe = new System.IO.FileStream(line[6..], System.IO.FileMode.CreateNew, System.IO.FileAccess.Write, System.IO.FileShare.None, 16, System.IO.FileOptions.DeleteOnClose);
+            probe.WriteByte(1);
+            Console.WriteLine($"probed wrote {line[6..]}");
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"probed refused {line[6..]}");
+        }
+        continue;
+    }
+#endif
     if (HelperWire.Parse(line) is not { } command) continue;
     lock (gate)
     {

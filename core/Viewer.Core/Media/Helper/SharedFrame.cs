@@ -4,6 +4,9 @@
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Threading;
 
 namespace Viewer.Core.Media.Helper;
@@ -48,7 +51,16 @@ public sealed unsafe class SharedFrame : IDisposable
         string name = $"reverie-media-{Environment.ProcessId}-{Guid.NewGuid():N}";
         MemoryMappedFile map;
         string? file = null;
-        if (OperatingSystem.IsWindows()) map = MemoryMappedFile.CreateNew(name, Bytes(width, height));
+        if (OperatingSystem.IsWindows())
+        {
+            map = MemoryMappedFile.CreateNew(name, Bytes(width, height));
+            try { Share(map.SafeMemoryMappedFileHandle); }   // the helper has fewer rights than the viewer
+            catch
+            {
+                map.Dispose();
+                throw;
+            }
+        }
         else
         {
             file = name = Path.Combine(Directory.Exists("/dev/shm") ? "/dev/shm" : Path.GetTempPath(), name);
@@ -61,6 +73,28 @@ public sealed unsafe class SharedFrame : IDisposable
         frame._view.Write(12, height);
         return frame;
     }
+
+    /// <summary>An identifier of the viewer's own that no account or group has: what the helper's token is restricted to on Windows.</summary>
+    internal const string HelperIdentifier = "S-1-5-21-2718281828-3141592653-1618033988-1001";
+
+    // the helper has fewer rights than the viewer: the surface's memory names it and is of low integrity, or the helper could not draw into it
+    [SupportedOSPlatform("windows")]
+    private static void Share(SafeHandle handle)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        nint descriptor = 0;
+        try
+        {
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(A;;GA;;;{identity.User!.Value})(A;;GA;;;SY)(A;;GRGW;;;{HelperIdentifier})S:(ML;;NW;;;LW)", 1, out descriptor, 0)
+                || !SetKernelObjectSecurity(handle, 0x4 /* access list */ | 0x10 /* label */, descriptor))
+                throw new IOException($"the surface's access list could not be set ({Marshal.GetLastWin32Error()})");
+        }
+        finally { LocalFree(descriptor); }
+    }
+
+    [DllImport("kernel32.dll")] private static extern nint LocalFree(nint memory);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, int revision, out nint descriptor, nint size);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool SetKernelObjectSecurity(SafeHandle handle, int information, nint descriptor);
 
     public static SharedFrame Open(string name)
     {

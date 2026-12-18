@@ -43,18 +43,21 @@ public sealed class MediaHelperClient : IDisposable
 
     public MediaHelperClient(Func<IHelperLink> start, Func<TimeSpan> clock, CoreLog? log = null) => (_start, _clock, _log) = (start, clock, log);
 
-    /// <summary>A client for the helper program at a full path, or null when there is none: then nothing of this exists.</summary>
-    public static MediaHelperClient? ForProgram(string? path, CoreLog? log = null)
+    /// <summary>
+    /// A client for the helper program at a full path, or null when there is none: then nothing of this exists. <paramref name="folder"/> is the one
+    /// place the helper can write on Windows.
+    /// </summary>
+    public static MediaHelperClient? ForProgram(string? path, CoreLog? log = null, string? folder = null)
     {
         if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) || !File.Exists(path)) return null;
-        return Over(path, log);
+        return Over(path, log, folder);
     }
 
     // apart from ForProgram, so that asking with no program allocates nothing
-    private static MediaHelperClient Over(string path, CoreLog? log)
+    private static MediaHelperClient Over(string path, CoreLog? log, string? folder)
     {
         var since = System.Diagnostics.Stopwatch.StartNew();
-        return new MediaHelperClient(() => HelperProcessLink.Start(path), () => since.Elapsed, log);
+        return new MediaHelperClient(() => folder is null ? HelperProcessLink.Start(path) : HelperProcessLink.StartIn(folder, path), () => since.Elapsed, log);
     }
 
     private bool _on = true;
@@ -146,6 +149,14 @@ public sealed class MediaHelperClient : IDisposable
 
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
 
+    /// <summary>Set when the system would not start the helper with reduced rights: no further start is tried.</summary>
+    public bool CannotStart { get; private set; }
+
+    /// <summary>Raised once, when <see cref="CannotStart"/> is set.</summary>
+    public event Action? StartRefused;
+
+    internal void SendForTest(string line) => _link?.Send(line);
+
     public bool Running => _link is not null;
     public int ProcessId => (_link as HelperProcessLink)?.ProcessId ?? 0;
     public IReadOnlyCollection<string> Keys => _surfaces.Keys;
@@ -154,7 +165,7 @@ public sealed class MediaHelperClient : IDisposable
     public SharedFrame? Open(string key, int width, int height)
     {
         if (_surfaces.TryGetValue(key, out var have)) return have.Frame;
-        if (!_on || _failures >= MaxFailures) return null;
+        if (!_on || CannotStart || _failures >= MaxFailures) return null;
         SharedFrame? frame = null;
         try
         {
@@ -168,6 +179,15 @@ public sealed class MediaHelperClient : IDisposable
                 if (_pack is not null) _link.Send(HelperWire.Format(new HelperCommand("pack", Map: _pack)));
                 if (_allowLocal) _link.Send(HelperWire.Format(new HelperCommand("local", Map: "1")));
             }
+        }
+        catch (HelperRefusedException e)
+        {
+            frame?.Dispose();
+            // the same start would be refused again, and there is no other way it is started
+            CannotStart = true;
+            _log?.Warn("media.helper.start-refused", CoreLog.F("reason", e.Message));
+            StartRefused?.Invoke();
+            return null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
