@@ -241,6 +241,28 @@ public sealed class HelperSandboxTests
         Assert.Contains(line.Fields, f => f.Key == "reason" && f.Value.Length > 10);
     }
 
+    // Windows refuses the process itself, and would accept a start with normal rights: no file has the name asked for, only that name with
+    // ".exe" after it. The reduced start runs exactly the name given; a plain start of a name with no extension adds ".exe".
+    [Fact]
+    public void A_start_refused_at_process_creation_is_not_tried_again_with_normal_rights()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string scratch = Scratch(), program = Path.Combine(scratch, "helper");
+        // a console program that ends by itself, so that a start that should not happen opens no window and leaves nothing running
+        File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), program + ".exe");
+        using (var plain = Process.Start(new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!)
+        {
+            plain.StandardOutput.ReadToEnd();
+            Assert.True(plain.WaitForExit(Cap), "the plain start did not end");
+        }
+
+        HelperProcessLink? link = null;
+        var refused = Record.Exception(() => link = HelperProcessLink.StartIn(Path.Combine(scratch, "own"), program));
+        link?.Dispose();
+        Assert.IsType<HelperRefusedException>(refused);
+        Assert.StartsWith("Windows did not start it with reduced rights", refused.Message);
+    }
+
     [Fact]
     public void The_viewer_shows_that_video_cannot_play_when_the_helper_is_refused()
     {
