@@ -157,6 +157,10 @@ public sealed class MediaHelperClient : IDisposable
     /// <summary>Raised once, when <see cref="CannotStart"/> is set.</summary>
     public event Action? StartRefused;
 
+    public bool GaveUp => false;
+
+    public event Action? GivenUp { add { } remove { } }
+
     internal void SendForTest(string line) => _link?.Send(line);
 
     public bool Running => _link is not null;

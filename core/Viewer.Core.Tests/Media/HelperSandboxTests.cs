@@ -64,7 +64,8 @@ public sealed class HelperSandboxTests
             label.Dispose();
             Assert.Equal("S-1-16-4096", level);   // low
 
-            Assert.True(IsTokenRestricted(token), "the helper's token has no restricting identifiers");
+            // no restricting identifiers: with them, Windows' TLS library gives no credentials and https does not play
+            Assert.False(IsTokenRestricted(token), "the helper's token is restricted to identifiers");
 
             using var groups = Information(token, 2);   // TokenGroups: the count, then pairs of identifier and attributes
             int count = Marshal.ReadInt32(groups.Pointer);
@@ -86,6 +87,105 @@ public sealed class HelperSandboxTests
         }
     }
 
+    private static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    private static string ProbeName() => "reverie-helper-probe-" + Guid.NewGuid().ToString("N") + ".tmp";
+
+    // asks the running helper to try something, and gives its one word answer
+    private static string Ask(MediaHelperClient client, List<string> said, string verb, string what)
+    {
+        said.Clear();
+        client.SendForTest(verb + " " + what);
+        Until(() => { client.Poll(); return said.Any(l => l.StartsWith("probed ", StringComparison.Ordinal)); }, "the answer about " + what);
+        return said.First(l => l.StartsWith("probed ", StringComparison.Ordinal)).Split(' ')[1];
+    }
+
+    [Fact]
+    public void A_write_to_a_folder_that_starts_programs_with_Windows_fails_from_inside_the_helper()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var said = new List<string>();
+        using var client = Running(Scratch(), said);
+        string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        Assert.True(Directory.Exists(startup), "no Startup folder: " + startup);
+        string path = Path.Combine(startup, ProbeName());
+        Assert.Equal("refused", Ask(client, said, "probe", path));
+        Assert.False(File.Exists(path), "the probe left a file behind");
+    }
+
+    [Fact]
+    public void It_can_still_write_to_low_integrity_places_read_the_persons_files_and_connect()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var said = new List<string>();
+        using var client = Running(Scratch(), said);
+
+        // LocalLow is the low-integrity place in every profile
+        string low = Path.Combine(Profile, "AppData", "LocalLow", ProbeName());
+        Assert.Equal("wrote", Ask(client, said, "probe", low));
+        Assert.False(File.Exists(low), "the probe left a file behind");
+
+        string mine = Path.Combine(Profile, ProbeName());
+        using (var file = new FileStream(mine, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 16, FileOptions.DeleteOnClose))
+        {
+            file.WriteByte(1);
+            file.Flush();
+            Assert.Equal("read", Ask(client, said, "probe-read", mine));
+        }
+        Assert.False(File.Exists(mine), "the test left a file behind");
+
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            Assert.Equal("connected", Ask(client, said, "probe-connect", ((System.Net.IPEndPoint)listener.LocalEndpoint).Port.ToString()));
+        }
+        finally { listener.Stop(); }
+    }
+
+    // a helper that is gone as soon as it is looked at
+    private sealed class DeadLink : IHelperLink
+    {
+        public void Send(string line) { }
+        public bool TryReceive(out string line) { line = ""; return false; }
+        public bool HasExited => true;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void A_helper_that_starts_and_dies_three_times_is_given_up_once()
+    {
+        int started = 0, told = 0;
+        using var client = new MediaHelperClient(() => { started++; return new DeadLink(); }, () => TimeSpan.Zero);
+        client.GivenUp += () => told++;
+        for (int death = 1; death <= 3; death++)
+        {
+            Assert.NotNull(client.Open("a", 16, 16));
+            client.Poll();
+            Assert.Equal(death == 3, client.GaveUp);
+            Assert.Equal(death == 3 ? 1 : 0, told);
+        }
+        Assert.Null(client.Open("a", 16, 16));
+        Assert.Equal((3, 1), (started, told));
+    }
+
+    [Fact]
+    public void A_refused_start_has_its_own_words_with_a_render_case_at_100_150_and_200_percent()
+    {
+        var strings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+            File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "Strings", "en.json")))!;
+        Assert.Equal("This video can't play: Windows would not start the video player with reduced rights. The log has the reason.",
+            strings.GetValueOrDefault("media.note.refused"));
+        string runner = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "tools", "render.ps1"));
+        string scenes = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "TestRender.Ui.cs"));
+        foreach (string size in new[] { "", "-150", "-200" })
+        {
+            Assert.Contains("\"media-note-refused" + size + "\"", runner);
+            Assert.Contains("\"media-note-refused" + size + "\"", scenes);
+        }
+        Assert.Contains("case \"media-note-refused\":", scenes);
+    }
+
     [Fact]
     public void A_write_to_the_users_profile_fails_from_inside_the_helper_and_one_in_its_own_folder_succeeds()
     {
@@ -102,11 +202,8 @@ public sealed class HelperSandboxTests
             Assert.False(File.Exists(path), "the probe left a file behind");
             return answer;
         }
-        string name = "reverie-helper-probe-" + Guid.NewGuid().ToString("N") + ".tmp";
-        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Assert.Equal("refused", Probe(Path.Combine(profile, name)));
-        // the one place in a profile that any low-integrity program may write to
-        Assert.Equal("refused", Probe(Path.Combine(profile, "AppData", "LocalLow", name)));
+        string name = ProbeName();
+        Assert.Equal("refused", Probe(Path.Combine(Profile, name)));
         Assert.Equal("refused", Probe(Path.Combine(Scratch(), name)));
         Assert.Equal("wrote", Probe(Path.Combine(folder, name)));
         // a path outside ASCII (a person's name in a profile folder) reaches it, and comes back, unchanged
@@ -148,9 +245,11 @@ public sealed class HelperSandboxTests
     public void The_viewer_shows_that_video_cannot_play_when_the_helper_is_refused()
     {
         string Source(string name) => File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", name));
-        Assert.Matches(@"media\.Helper\.StartRefused \+= \(\) => _mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);", Source("Main.MediaSurfaces.cs"));
+        Assert.Matches(@"media\.Helper\.StartRefused \+= \(\) => _mediaNotes\.Enqueue\(\(""media\.note\.refused"", 0\)\);", Source("Main.MediaSurfaces.cs"));
+        Assert.Matches(@"media\.Helper\.GivenUp \+= \(\) => _mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);", Source("Main.MediaSurfaces.cs"));
         // and again for a later click, not silence
-        Assert.Matches(@"if \(media\.Helper\.CannotStart\)\s*\{\s*_mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);", Source("Main.MediaClick.cs"));
+        Assert.Matches(@"if \(media\.Helper\.CannotStart\)\s*\{\s*_mediaNotes\.Enqueue\(\(""media\.note\.refused"", 0\)\);", Source("Main.MediaClick.cs"));
+        Assert.Matches(@"if \(media\.Helper\.GaveUp\)\s*\{\s*_mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);", Source("Main.MediaClick.cs"));
     }
 
     private sealed class Buffer(nint pointer) : IDisposable
