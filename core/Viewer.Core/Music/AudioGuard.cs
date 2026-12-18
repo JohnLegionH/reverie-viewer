@@ -44,7 +44,10 @@ internal sealed class StreamBroken(string why) : Exception(why);
 internal sealed class GuardedStream(Stream inner, bool ogg) : Stream
 {
     private long _sinceSound, _allocatedAtStep, _stepStarted;
-    private int _empty, _oggStreams, _matched;
+    private int _empty, _oggStreams, _matched, _serial;
+    private bool _lastBegan;
+    // the flags, position and stream number of the page header being read
+    private readonly byte[] _page = new byte[13];
     private volatile bool _abandoned;
 
     /// <summary>The limit that was passed, or null.</summary>
@@ -116,19 +119,39 @@ internal sealed class GuardedStream(Stream inner, bool ogg) : Stream
         return n;
     }
 
-    // a page that begins a logical stream: "OggS", version 0, the beginning-of-stream flag
+    // Every page header: "OggS", version 0, the flags, eight bytes of position, the stream's number. Logical streams must come one after
+    // another: the decoder keeps the pages of a stream it is not playing, so interleaved streams are refused.
     private void CountStreams(ReadOnlySpan<byte> data)
     {
-        ReadOnlySpan<byte> first = "OggS\0\u0002"u8;
+        ReadOnlySpan<byte> first = "OggS\0"u8;
         foreach (byte b in data)
         {
-            _matched = b == first[_matched] ? _matched + 1 : b == first[0] ? 1 : 0;
-            if (_matched != first.Length)
+            if (_matched < first.Length)
+            {
+                _matched = b == first[_matched] ? _matched + 1 : b == first[0] ? 1 : 0;
+                continue;
+            }
+            _page[_matched++ - first.Length] = b;
+            if (_matched < first.Length + _page.Length)
                 continue;
             _matched = 0;
+            Page(begins: (_page[0] & 2) != 0, serial: BitConverter.ToInt32(_page, 9));
+        }
+    }
+
+    private void Page(bool begins, int serial)
+    {
+        if (begins)
+        {
+            if (_lastBegan)
+                throw new StreamBroken(Breach = "interleaved Ogg streams");
             if (++_oggStreams > AudioLimits.OggStreams)
                 throw new StreamBroken(Breach = "too many Ogg streams");
+            _serial = serial;
         }
+        else if (_oggStreams > 0 && serial != _serial)
+            throw new StreamBroken(Breach = "interleaved Ogg streams");
+        _lastBegan = begins;
     }
 
     public override bool CanRead => true;

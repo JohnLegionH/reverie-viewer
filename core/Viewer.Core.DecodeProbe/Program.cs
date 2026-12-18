@@ -110,6 +110,12 @@ public static class Program
                     Console.Out.Flush();
                 }
                 return 0;
+            case "audio-fuzz":
+                return AudioFuzz.Drive(opts);
+            case "audio-mutate":
+                return AudioFuzz.Mutate(opts);
+            case "audio-decode":
+                return AudioFuzz.Files(args.Skip(1));
             case "fuzz":
                 return DecodeFuzz.Drive(opts);
             case "repeat":

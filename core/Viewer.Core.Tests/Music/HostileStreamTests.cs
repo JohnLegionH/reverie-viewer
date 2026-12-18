@@ -138,13 +138,13 @@ public sealed class HostileStreamTests
     }
 
     /// <summary>An Ogg page of one logical stream; <paramref name="continued"/> and segments of 255 make a packet that never ends.</summary>
-    private static byte[] OggPage(int sequence, byte flags, byte[] body, bool packetEnds)
+    private static byte[] OggPage(int sequence, byte flags, byte[] body, bool packetEnds, int serial = 1234)
     {
         int segments = packetEnds ? body.Length / 255 + 1 : body.Length / 255;
         var page = new byte[27 + segments + body.Length];
         "OggS"u8.CopyTo(page);
         page[5] = flags;
-        BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(14), 1234);
+        BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(14), serial);
         BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(18), sequence);
         page[26] = (byte)segments;
         for (int i = 0; i < segments; i++)
@@ -174,6 +174,27 @@ public sealed class HostileStreamTests
         using var player = Player();
         await StopsWithFault(player, server);
     }
+
+    /// <summary>Pages given as (flags, serial) read through the guard.</summary>
+    private static Exception? ReadPages(params (byte Flags, int Serial)[] pages)
+    {
+        var bytes = pages.SelectMany((p, i) => OggPage(i, p.Flags, new byte[40], packetEnds: true, p.Serial)).ToArray();
+        using var guard = new GuardedStream(new MemoryStream(bytes), ogg: true);
+        var buffer = new byte[7];   // small reads: a header is split across them
+        guard.BeginStep();
+        return Record.Exception(() => { while (guard.Read(buffer, 0, buffer.Length) > 0) { } });
+    }
+
+    [Fact]
+    public void Interleaved_ogg_streams_are_refused()
+    {
+        // two streams begun together, and a page of a stream that is not the one playing: the decoder would keep their pages
+        Assert.IsType<StreamBroken>(ReadPages((2, 1), (2, 2)));
+        Assert.IsType<StreamBroken>(ReadPages((2, 1), (0, 1), (0, 2)));
+    }
+
+    [Fact]
+    public void Ogg_streams_one_after_another_pass() => Assert.Null(ReadPages((2, 1), (0, 1), (4, 1), (2, 2), (0, 2), (2, 3), (0, 3)));
 
     [Fact]
     public async Task Metadata_that_leaves_no_room_for_sound_is_refused()
