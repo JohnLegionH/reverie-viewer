@@ -14,6 +14,10 @@ loaded, until a video pack is installed; once it is, a click on a face with vide
 This page describes what the video pack holds and how it is made. The pack is built from VLC media player's Windows x64
 release (libvlc 3.0.x).
 
+## What the helper can and cannot touch
+
+On Windows the program that plays video (`Viewer.MediaHelper`) runs with less than your own rights, because it reads data from sites the viewer does not control. It runs at low integrity with a restricted token: no administrator or other extra groups, and no privileges beyond passing through folders. It can write only in the `media-helper` folder the viewer makes for it in its data folder, in the memory it shares with the viewer for the picture, and in the unusual thing that is itself of low integrity and lets everyone write; your documents and settings, and the places other low-integrity programs may write to, are closed to it. It is **not** shut off from reading or from the network: it can read what you can read (including your files and the installed video pack) and can make network connections. If Windows will not start it this way, it is not started with your normal rights instead: the viewer says the video can't play and its log says why (`media.helper.start-refused`). On Linux the program runs with your own rights.
+
 ## Licence rule
 
 libvlc, libvlccore and most of VLC's plugins are licensed under the GNU Lesser General Public License, version 2.1 or later.
