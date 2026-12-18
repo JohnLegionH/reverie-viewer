@@ -116,6 +116,8 @@ public static class Program
                 return AudioFuzz.Mutate(opts);
             case "audio-decode":
                 return AudioFuzz.Files(args.Skip(1));
+            case "audio-play":
+                return AudioFuzz.Play(args[1], opts);
             case "fuzz":
                 return DecodeFuzz.Drive(opts);
             case "repeat":

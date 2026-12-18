@@ -179,10 +179,9 @@ public sealed class HostileStreamTests
     private static Exception? ReadPages(params (byte Flags, int Serial)[] pages)
     {
         var bytes = pages.SelectMany((p, i) => OggPage(i, p.Flags, new byte[40], packetEnds: true, p.Serial)).ToArray();
-        using var guard = new GuardedStream(new MemoryStream(bytes), ogg: true);
+        using var pages2 = new OggPages(new MemoryStream(bytes));
         var buffer = new byte[7];   // small reads: a header is split across them
-        guard.BeginStep();
-        return Record.Exception(() => { while (guard.Read(buffer, 0, buffer.Length) > 0) { } });
+        return Record.Exception(() => { while (pages2.Read(buffer, 0, buffer.Length) > 0) { } });
     }
 
     [Fact]
@@ -195,6 +194,56 @@ public sealed class HostileStreamTests
 
     [Fact]
     public void Ogg_streams_one_after_another_pass() => Assert.Null(ReadPages((2, 1), (0, 1), (4, 1), (2, 2), (0, 2), (2, 3), (0, 3)));
+
+    [Fact]
+    public async Task A_comment_header_that_claims_a_huge_count_does_no_harm()
+    {
+        // a real stream whose comment header claims two thousand million comments: the decoder never sees it, and the stream plays
+        var data = TestRadioServer.Data("tone.ogg");
+        var (at, length) = CommentPage(data);
+        int packet = data.AsSpan(at, length).IndexOf("\u0003vorbis"u8) + at;
+        int vendor = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(packet + 7));
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(packet + 11 + vendor), int.MaxValue);
+        Checksum(data.AsSpan(at, length));
+        using var server = new Server("HTTP/1.0 200 OK\r\nContent-Type: application/ogg\r\n\r\n", data);
+        using var player = Player();
+        player.Play(server.Url);
+        await Until(() => player.State is RadioState.Playing or RadioState.Failed);
+        Assert.Equal(RadioState.Playing, player.State);
+    }
+
+    /// <summary>Where the second page of an Ogg file is, the one the comment header is on.</summary>
+    private static (int At, int Length) CommentPage(byte[] data)
+    {
+        int at = 27 + data[26];
+        for (int i = 0; i < data[26]; i++)
+            at += data[27 + i];
+        int length = 27 + data[at + 26];
+        for (int i = 0; i < data[at + 26]; i++)
+            length += data[at + 27 + i];
+        return (at, length);
+    }
+
+    private static void Checksum(Span<byte> page)
+    {
+        page.Slice(22, 4).Clear();
+        uint crc = 0;
+        foreach (byte b in page)
+        {
+            crc ^= (uint)b << 24;
+            for (int i = 0; i < 8; i++)
+                crc = (crc & 0x80000000) != 0 ? crc << 1 ^ 0x04C11DB7 : crc << 1;
+        }
+        BinaryPrimitives.WriteUInt32LittleEndian(page[22..], crc);
+    }
+
+    [Fact]
+    public void A_tag_past_the_limit_is_refused_before_the_decoder_sees_its_end()
+    {
+        using var guard = new GuardedStream(new MemoryStream([(byte)'x', (byte)'I', (byte)'D', (byte)'3', 3, 0, 0, 0x02, 0x40, 0, 0, 1, 2]), AudioFormat.Mp3);
+        guard.BeginStep();
+        Assert.IsType<StreamBroken>(Record.Exception(() => guard.Read(new byte[64], 0, 64)));
+    }
 
     [Fact]
     public async Task Metadata_that_leaves_no_room_for_sound_is_refused()
@@ -296,6 +345,20 @@ public sealed class HostileStreamTests
     [InlineData(2_000_000_000, 1)]
     public async Task A_format_no_station_sends_is_refused(int rate, int channels) =>
         await DecoderIsStopped(stream => new Reader((_, _) => 0, stream, rate, channels));
+
+    [Fact]
+    public async Task A_decoder_that_gives_sound_without_taking_any_in_is_stopped()
+    {
+        using var server = new Server(Ok, SilentMp3(), repeat: SilentMp3());
+        using var player = Player();
+        player.OpenReader = (_, stream) => new Reader((_, buffer) => buffer.Length, stream);
+        player.Play(server.Url);
+        var drain = new float[4096 * 2];
+        await Until(() => { while (player.Output.Read(drain, 4096) > 0) { } return player.State == RadioState.Failed; });
+        Assert.Equal("127.0.0.1", player.Fault?.Host);
+        await Until(() => server.Open == 0);
+        Assert.Equal(1, server.Served);
+    }
 
     private sealed class Playback : IMusicPlayback
     {

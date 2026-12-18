@@ -16,6 +16,9 @@ public static class AudioLimits
     public static readonly TimeSpan StepTime = TimeSpan.FromSeconds(30);
     /// <summary>The most bytes a decoder may take in without giving any sound.</summary>
     public const long InputWithoutSound = 4 * 1024 * 1024;
+    /// <summary>The most samples (all channels together) a decoder may give without taking any byte in: a whole Ogg page holds some
+    /// two million at the most.</summary>
+    public const long SamplesWithoutInput = 2_500_000;
     /// <summary>The most one step may allocate.</summary>
     public const long AllocatedInStep = 64 * 1024 * 1024;
     /// <summary>The most Ogg logical streams (a station starts one for each track) on one connection: the decoder keeps something for each.</summary>
@@ -41,13 +44,11 @@ internal sealed class StreamBroken(string why) : Exception(why);
 /// source ended or failed, which tells a dropped connection from a decoder's own fault. Reads and steps are on the decoding thread;
 /// <see cref="StepElapsed"/> and <see cref="Abandon"/> may be used from another.
 /// </summary>
-internal sealed class GuardedStream(Stream inner, bool ogg) : Stream
+internal sealed class GuardedStream(Stream inner, AudioFormat format) : Stream
 {
-    private long _sinceSound, _allocatedAtStep, _stepStarted;
-    private int _empty, _oggStreams, _matched, _serial;
-    private bool _lastBegan;
-    // the flags, position and stream number of the page header being read
-    private readonly byte[] _page = new byte[13];
+    private long _sinceSound, _allocatedAtStep, _stepStarted, _input, _inputAtSound, _samplesSince;
+    private int _empty, _matched;
+    private long _size;
     private volatile bool _abandoned;
 
     /// <summary>The limit that was passed, or null.</summary>
@@ -68,15 +69,20 @@ internal sealed class GuardedStream(Stream inner, bool ogg) : Stream
         Interlocked.Exchange(ref _stepStarted, Stopwatch.GetTimestamp());
     }
 
-    /// <summary>Ends a step; <paramref name="sound"/> says it gave samples. Throws when a limit was passed during it.</summary>
-    public void EndStep(bool sound)
+    /// <summary>Ends a step that gave <paramref name="samples"/> samples. Throws when a limit was passed during it.</summary>
+    public void EndStep(int samples)
     {
         Interlocked.Exchange(ref _stepStarted, 0);
         CheckAllocation();
         if (Breach is { } breach)
             throw new StreamBroken(breach);
-        if (sound)
-            _sinceSound = 0;
+        if (samples <= 0)
+            return;
+        _sinceSound = 0;
+        if (_input != _inputAtSound)
+            (_inputAtSound, _samplesSince) = (_input, 0);
+        if ((_samplesSince += samples) > AudioLimits.SamplesWithoutInput)
+            Fail("sound without end from nothing read");
     }
 
     private void CheckAllocation()
@@ -112,46 +118,39 @@ internal sealed class GuardedStream(Stream inner, bool ogg) : Stream
             return n;
         }
         _sinceSound += n;
+        _input += n;
         if (_sinceSound > AudioLimits.InputWithoutSound)
             throw new StreamBroken(Breach = "too much data without sound");
-        if (ogg)
-            CountStreams(buffer.AsSpan(offset, n));
+        if (format == AudioFormat.Mp3)
+            CheckTags(buffer.AsSpan(offset, n));
         return n;
     }
 
-    // Every page header: "OggS", version 0, the flags, eight bytes of position, the stream's number. Logical streams must come one after
-    // another: the decoder keeps the pages of a stream it is not playing, so interleaved streams are refused.
-    private void CountStreams(ReadOnlySpan<byte> data)
+    /// <summary>Records a breach found by a reader above this one, and throws.</summary>
+    public void Fail(string why) => throw new StreamBroken(Breach ??= why);
+
+    // an ID3v2 tag ("ID3", version 2 to 4, revision 0, flags, four size bytes): the MP3 decoder takes the whole size it claims into memory
+    private void CheckTags(ReadOnlySpan<byte> data)
     {
-        ReadOnlySpan<byte> first = "OggS\0"u8;
         foreach (byte b in data)
         {
-            if (_matched < first.Length)
+            bool fits = _matched switch { 0 => b == 'I', 1 => b == 'D', 2 => b == '3', 3 => b is >= 2 and <= 4, 4 => b == 0, _ => true };
+            if (!fits)
             {
-                _matched = b == first[_matched] ? _matched + 1 : b == first[0] ? 1 : 0;
+                _matched = b == 'I' ? 1 : 0;
                 continue;
             }
-            _page[_matched++ - first.Length] = b;
-            if (_matched < first.Length + _page.Length)
+            _matched++;
+            if (_matched <= 6)
                 continue;
+            _size = _size << 7 | b;
+            if (_matched < 10)
+                continue;
+            if (_size > AudioLimits.InputWithoutSound)
+                Fail("a tag claims too much");
             _matched = 0;
-            Page(begins: (_page[0] & 2) != 0, serial: BitConverter.ToInt32(_page, 9));
+            _size = 0;
         }
-    }
-
-    private void Page(bool begins, int serial)
-    {
-        if (begins)
-        {
-            if (_lastBegan)
-                throw new StreamBroken(Breach = "interleaved Ogg streams");
-            if (++_oggStreams > AudioLimits.OggStreams)
-                throw new StreamBroken(Breach = "too many Ogg streams");
-            _serial = serial;
-        }
-        else if (_oggStreams > 0 && serial != _serial)
-            throw new StreamBroken(Breach = "interleaved Ogg streams");
-        _lastBegan = begins;
     }
 
     public override bool CanRead => true;

@@ -323,7 +323,7 @@ public sealed class RadioPlayer : IDisposable
     {
         if (Volatile.Read(ref _stuck) >= AudioLimits.StuckDecoders)
             throw new StreamBroken("earlier streams left the decoder stuck");
-        var guard = new GuardedStream(input, format == AudioFormat.OggVorbis);
+        var guard = new GuardedStream(input, format);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int givenUp = 0;
         var thread = new Thread(() =>
@@ -333,7 +333,7 @@ public sealed class RadioPlayer : IDisposable
             {
                 guard.BeginStep();
                 using var reader = OpenReader(format, guard);
-                guard.EndStep(sound: false);
+                guard.EndStep(0);
                 Decode(reader, guard, ct, generation);
             }
             catch (Exception e) { failed = e; }   // every exception, running out of memory included: nothing may end the program from here
@@ -390,7 +390,7 @@ public sealed class RadioPlayer : IDisposable
         {
             guard.BeginStep();
             int n = reader.Read(samples, samples.Length);
-            guard.EndStep(sound: n > 0);
+            guard.EndStep(n);
             if (n <= 0)
                 return;
             int frames = Math.Min(n, samples.Length) / channels;

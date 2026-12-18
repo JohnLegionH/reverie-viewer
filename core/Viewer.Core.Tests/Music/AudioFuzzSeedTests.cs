@@ -23,6 +23,19 @@ public sealed class AudioFuzzSeedTests
         yield return ("chained.ogg", Join(TestRadioServer.Data("tone.ogg"), TestRadioServer.Data("tone.ogg")));
     }
 
+    /// <summary>Found by the fuzz target: a damaged Vorbis stream the decoder loops on, inside one read, without reading or allocating.</summary>
+    [Fact]
+    public void A_stream_the_vorbis_decoder_loops_on_is_stopped_by_the_step_limit()
+    {
+        var (exit, output) = ChildProcess.Run(ChildProcess.DotnetHost,
+            new[] { Probe(), "audio-play", Path.Combine(AppContext.BaseDirectory, "Music", "Data", "loop-vorbis.ogg") }, TimeSpan.FromMinutes(2));
+        Assert.True(exit == 0, output);
+        Assert.Contains("PLAY Failed a decoding step took too long", output);
+    }
+
+    private static string Probe() => Path.Combine(typeof(AudioFuzzSeedTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "DecodeProbeDir").Value!, "Viewer.Core.DecodeProbe.dll");
+
     [Fact]
     public void Every_seed_decodes_in_the_probe()
     {
@@ -34,8 +47,7 @@ public sealed class AudioFuzzSeedTests
             files.Add(Path.Combine(folder, name));
             File.WriteAllBytes(files[^1], bytes);
         }
-        string probe = Path.Combine(typeof(AudioFuzzSeedTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
-            .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "DecodeProbeDir").Value!, "Viewer.Core.DecodeProbe.dll");
+        string probe = Probe();
         var (exit, output) = ChildProcess.Run(ChildProcess.DotnetHost, new[] { probe, "audio-decode" }.Concat(files), TimeSpan.FromMinutes(2));
         Assert.True(exit == 0, output);
         var results = output.Split('\n').Where(l => l.StartsWith("RESULT ", StringComparison.Ordinal)).Select(l => l.Split(' ')).ToList();

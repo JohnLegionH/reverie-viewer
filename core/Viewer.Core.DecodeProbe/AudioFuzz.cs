@@ -3,6 +3,8 @@
 
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Viewer.Core.Music;
 
@@ -12,6 +14,7 @@ namespace Viewer.Core.DecodeProbe;
 /// The fuzz targets of the music decoders, in the manner of <see cref="DecodeFuzz"/>.
 ///   audio-fuzz --format mp3|ogg|aac --sources FILE|DIR --seconds N --work DIR [--deadline-ms 10000] [--mem-cap-mib 768] [--batch N]
 ///   audio-mutate --format F --source FILE --seeds A-B      the child: each mutation through the viewer's guarded decoder
+///   audio-play FILE [--step-ms N]                          one file through the viewer's player
 ///   audio-decode FILE...                                   each file through the guarded decoder, the format told from its extension
 /// Lines: "START seed:kind", then "RESULT seed:kind outcome ms alloc_mib". An outcome is "ok", "limit:why" (a limit stopped it) or
 /// "decoder:ExceptionType" (the decoder threw, which the viewer turns into a stopped stream). A hit is what the guard did not stop:
@@ -36,12 +39,12 @@ public static class AudioFuzz
     private static string Decode(AudioFormat format, byte[] bytes)
     {
         using var input = new PrefixedStream([], new MemoryStream(bytes));
-        var guard = new GuardedStream(input, format == AudioFormat.OggVorbis);
+        var guard = new GuardedStream(input, format);
         try
         {
             guard.BeginStep();
             using var reader = AudioReaders.Open(format, guard);
-            guard.EndStep(sound: false);
+            guard.EndStep(0);
             int channels = reader.Channels;
             if (channels is < 1 or > AudioLimits.Channels || reader.SampleRate is < AudioLimits.LowestRate or > AudioLimits.HighestRate)
                 return "limit:format";
@@ -51,7 +54,7 @@ public static class AudioFuzz
             {
                 guard.BeginStep();
                 int n = reader.Read(samples, samples.Length);
-                guard.EndStep(sound: n > 0);
+                guard.EndStep(n);
                 if (n <= 0)
                     break;
                 total += n;
@@ -92,6 +95,35 @@ public static class AudioFuzz
     {
         foreach (var path in paths)
             Case(Path.GetFileName(path), Format(Path.GetExtension(path)), File.ReadAllBytes(path));
+        return 0;
+    }
+
+    /// <summary>One file served to the viewer's own player on this computer, with a step limit of <c>--step-ms</c>: prints how the player ended.
+    /// For a decoder that loops: its thread cannot be ended, so it dies with this process.</summary>
+    public static int Play(string path, Dictionary<string, string?> o)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            var stream = client.GetStream();
+            await stream.ReadAsync(new byte[4096]);
+            await stream.WriteAsync("HTTP/1.0 200 OK\r\n\r\n"u8.ToArray());
+            await stream.WriteAsync(bytes);
+            await Task.Delay(Timeout.Infinite);
+        });
+        using var player = new RadioPlayer { AllowLocal = true, StepLimit = TimeSpan.FromMilliseconds(int.Parse(o.GetValueOrDefault("step-ms") ?? "2000")) };
+        player.Play(new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/"));
+        var drain = new float[4096 * 2];
+        var clock = Stopwatch.StartNew();
+        while (player.State != RadioState.Failed && clock.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            while (player.Output.Read(drain, 4096) > 0) { }
+            Thread.Sleep(20);
+        }
+        Console.Out.WriteLine($"PLAY {player.State} {player.Fault?.Why}");
         return 0;
     }
 

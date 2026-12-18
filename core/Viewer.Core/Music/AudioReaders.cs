@@ -43,7 +43,7 @@ internal sealed class VorbisStreamReader : IPcmReader
 {
     private readonly NVorbis.VorbisReader _reader;
 
-    public VorbisStreamReader(Stream stream) => _reader = new NVorbis.VorbisReader(stream, closeOnDispose: false);
+    public VorbisStreamReader(Stream stream) => _reader = new NVorbis.VorbisReader(new OggPages(stream), closeOnDispose: false);
 
     public int SampleRate => _reader.SampleRate;
     public int Channels => _reader.Channels;
