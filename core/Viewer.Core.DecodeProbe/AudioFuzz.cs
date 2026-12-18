@@ -10,13 +10,13 @@ namespace Viewer.Core.DecodeProbe;
 
 /// <summary>
 /// The fuzz targets of the music decoders, in the manner of <see cref="DecodeFuzz"/>.
-///   audio-fuzz --format mp3|ogg|aac --sources FILE|DIR --seconds N --work DIR [--deadline-ms 10000] [--mem-cap-mib 768] [--batch 200]
+///   audio-fuzz --format mp3|ogg|aac --sources FILE|DIR --seconds N --work DIR [--deadline-ms 10000] [--mem-cap-mib 768] [--batch N]
 ///   audio-mutate --format F --source FILE --seeds A-B      the child: each mutation through the viewer's guarded decoder
 ///   audio-decode FILE...                                   each file through the guarded decoder, the format told from its extension
 /// Lines: "START seed:kind", then "RESULT seed:kind outcome ms alloc_mib". An outcome is "ok", "limit:why" (a limit stopped it) or
 /// "decoder:ExceptionType" (the decoder threw, which the viewer turns into a stopped stream). A hit is what the guard did not stop:
 /// a case past the deadline, a child past the memory cap or ended, or a case that allocated more than 256 MiB.
-/// The work folder receives only the inputs of the hits and summary.json.
+/// Only the inputs of the hits and summary.json are written to DIR.
 /// </summary>
 public static class AudioFuzz
 {
@@ -42,14 +42,15 @@ public static class AudioFuzz
             guard.BeginStep();
             using var reader = AudioReaders.Open(format, guard);
             guard.EndStep(sound: false);
-            var samples = new float[2048 * AudioLimits.Channels];
+            int channels = reader.Channels;
+            if (channels is < 1 or > AudioLimits.Channels || reader.SampleRate is < AudioLimits.LowestRate or > AudioLimits.HighestRate)
+                return "limit:format";
+            var samples = new float[2048 * channels];
             long total = 0;
             while (total < 4_000_000)
             {
-                if (reader.Channels is < 1 or > AudioLimits.Channels || reader.SampleRate is < AudioLimits.LowestRate or > AudioLimits.HighestRate)
-                    return "limit:format";
                 guard.BeginStep();
-                int n = reader.Read(samples, 2048 * reader.Channels);
+                int n = reader.Read(samples, samples.Length);
                 guard.EndStep(sound: n > 0);
                 if (n <= 0)
                     break;

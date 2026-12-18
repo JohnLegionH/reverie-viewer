@@ -219,6 +219,16 @@ public sealed class HostileStreamTests
     }
 
     [Fact]
+    public async Task A_stream_that_just_ends_is_not_called_broken()
+    {
+        using var server = new Server(Ok, SilentMp3(), close: true);
+        using var player = Player();
+        player.Play(server.Url);
+        await Until(() => player.State == RadioState.Failed);
+        Assert.Null(player.Fault);
+    }
+
+    [Fact]
     public async Task A_playlist_past_its_size_limit_is_refused()
     {
         string text = "#EXTM3U\n" + new string('#', 100 * 1024) + "\n";

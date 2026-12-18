@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using Xunit;
+
+namespace Viewer.Core.Tests.Music;
+
+/// <summary>
+/// The seed files of the audio fuzz targets, made here from our own test tones and from frames built in code, and each decoded in the probe.
+/// With NV_AUDIO_SEEDS_DIR set the seeds are written there, for <c>audio-fuzz --sources</c>.
+/// </summary>
+public sealed class AudioFuzzSeedTests
+{
+    private static byte[] Join(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
+
+    private static IEnumerable<(string Name, byte[] Bytes)> Seeds()
+    {
+        foreach (var name in new[] { "tone.mp3", "tone-stereo.mp3", "tone.aac", "tone.ogg" })
+            yield return (name, TestRadioServer.Data(name));
+        yield return ("silence.mp3", HostileStreamTests.SilentMp3());
+        // an ID3v2 tag of 16 bytes before the frames
+        yield return ("tagged.mp3", Join([(byte)'I', (byte)'D', (byte)'3', 4, 0, 0, 0, 0, 0, 16], new byte[16], HostileStreamTests.SilentMp3()));
+        yield return ("chained.ogg", Join(TestRadioServer.Data("tone.ogg"), TestRadioServer.Data("tone.ogg")));
+    }
+
+    [Fact]
+    public void Every_seed_decodes_in_the_probe()
+    {
+        string folder = Environment.GetEnvironmentVariable("NV_AUDIO_SEEDS_DIR") is { Length: > 0 } wanted ? wanted : Directory.CreateTempSubdirectory("audio-seeds-").FullName;
+        Directory.CreateDirectory(folder);
+        var files = new List<string>();
+        foreach (var (name, bytes) in Seeds())
+        {
+            files.Add(Path.Combine(folder, name));
+            File.WriteAllBytes(files[^1], bytes);
+        }
+        string probe = Path.Combine(typeof(AudioFuzzSeedTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "DecodeProbeDir").Value!, "Viewer.Core.DecodeProbe.dll");
+        var (exit, output) = ChildProcess.Run(ChildProcess.DotnetHost, new[] { probe, "audio-decode" }.Concat(files), TimeSpan.FromMinutes(2));
+        Assert.True(exit == 0, output);
+        var results = output.Split('\n').Where(l => l.StartsWith("RESULT ", StringComparison.Ordinal)).Select(l => l.Split(' ')).ToList();
+        Assert.Equal(files.Count, results.Count);
+        Assert.All(results, r => Assert.Equal("ok", r[2]));
+    }
+}

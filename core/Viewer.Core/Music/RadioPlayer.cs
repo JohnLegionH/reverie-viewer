@@ -382,7 +382,8 @@ public sealed class RadioPlayer : IDisposable
 
     private void Decode(IPcmReader reader, GuardedStream guard, CancellationToken ct, int generation)
     {
-        int channels = Channels(reader);
+        // read once, before the first samples: a decoder may have no answer once its stream has ended (NLayer throws)
+        int channels = Channels(reader), rate = reader.SampleRate;
         var samples = new float[2048 * channels];
         var stereo = new float[2048 * 2];
         while (!ct.IsCancellationRequested)
@@ -392,14 +393,7 @@ public sealed class RadioPlayer : IDisposable
             guard.EndStep(sound: n > 0);
             if (n <= 0)
                 return;
-            int rate = reader.SampleRate;
-            if (Channels(reader) != channels || n > samples.Length)
-            {
-                channels = Channels(reader);
-                samples = new float[2048 * channels];
-                continue;   // the layout changed in the middle of the stream: what was just read is dropped
-            }
-            int frames = n / channels;
+            int frames = Math.Min(n, samples.Length) / channels;
             for (int i = 0; i < frames; i++)
             {
                 stereo[i * 2] = samples[i * channels];
