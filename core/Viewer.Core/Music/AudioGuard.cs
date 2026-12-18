@@ -21,7 +21,8 @@ public static class AudioLimits
     public const long SamplesWithoutInput = 2_500_000;
     /// <summary>The most one step may allocate.</summary>
     public const long AllocatedInStep = 64 * 1024 * 1024;
-    /// <summary>The most Ogg logical streams (a station starts one for each track) on one connection: the decoder keeps something for each.</summary>
+    /// <summary>The most Ogg logical streams (a station starts one for each track) on one connection: the decoder keeps something for each. Past it
+    /// the connection is ended and made again; this is not a fault.</summary>
     public const int OggStreams = 512;
     /// <summary>The most AAC frames in a row the decoder may fail on.</summary>
     public const int BadFramesInARow = 64;

@@ -18,7 +18,7 @@ internal sealed class OggPages(Stream inner) : Stream
     private readonly byte[] _page = new byte[HeaderSize + 255 + 255 * 255];
     private byte[] _ready = [];
     private int _readyAt, _readyEnd, _streams, _serial, _sequenceShift;
-    private bool _lastBegan, _firstPageSent;
+    private bool _lastBegan, _firstPageSent, _over;
     // the header packets of the stream that is beginning; null once they went on
     private List<byte[]>? _packets;
     private MemoryStream? _packet;
@@ -58,6 +58,8 @@ internal sealed class OggPages(Stream inner) : Stream
     private bool NextPage()
     {
         // "OggS", version 0; anything else between pages is dropped
+        if (_over)
+            return false;
         ReadOnlySpan<byte> first = "OggS\0"u8;
         for (int matched = 0; matched < first.Length;)
         {
@@ -92,7 +94,10 @@ internal sealed class OggPages(Stream inner) : Stream
             if (_lastBegan)
                 throw Broken("interleaved Ogg streams");
             if (++_streams > AudioLimits.OggStreams)
-                throw Broken("too many Ogg streams");
+            {
+                _over = true;   // not a fault: a station that has played for many hours. The player connects afresh, which frees what the decoder kept
+                return false;
+            }
             _serial = serial;
             _packets = [];
             _packet = new MemoryStream();
@@ -136,7 +141,7 @@ internal sealed class OggPages(Stream inner) : Stream
         }
         // the three headers, and nothing left half read on this page
         bool whole = segments == 0 || _page[HeaderSize + segments - 1] < 255;
-        bool alone = _headerPages == 1 && _packets!.Count == 1;   // the usual first page: the identification header by itself
+        bool alone = _headerPages == 1 && _packets!.Count == 1 && whole;   // the usual first page: the identification header by itself
         if (!alone && (_packets!.Count < 3 || !whole) && (flags & Ends) == 0)
             return;
         if (alone)
@@ -211,26 +216,16 @@ internal sealed class OggPages(Stream inner) : Stream
         BinaryPrimitives.WriteUInt32LittleEndian(page[22..], Checksum(page));
     }
 
-    private static readonly uint[] Table = MakeTable();
-
-    private static uint[] MakeTable()
-    {
-        var table = new uint[256];
-        for (uint i = 0; i < 256; i++)
-        {
-            uint crc = i << 24;
-            for (int bit = 0; bit < 8; bit++)
-                crc = (crc & 0x80000000) != 0 ? crc << 1 ^ 0x04C11DB7 : crc << 1;
-            table[i] = crc;
-        }
-        return table;
-    }
-
+    // bit by bit: a stream's bytes come at tens of kilobytes a second
     private static uint Checksum(ReadOnlySpan<byte> page)
     {
         uint crc = 0;
         foreach (byte b in page)
-            crc = crc << 8 ^ Table[(crc >> 24) ^ b];
+        {
+            crc ^= (uint)b << 24;
+            for (int bit = 0; bit < 8; bit++)
+                crc = (crc & 0x80000000) != 0 ? crc << 1 ^ 0x04C11DB7 : crc << 1;
+        }
         return crc;
     }
 

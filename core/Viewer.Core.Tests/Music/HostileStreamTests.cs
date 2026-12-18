@@ -245,6 +245,44 @@ public sealed class HostileStreamTests
         Assert.IsType<StreamBroken>(Record.Exception(() => guard.Read(new byte[64], 0, 64)));
     }
 
+    private static byte[] Passed(byte[] stream)
+    {
+        using var pages = new OggPages(new MemoryStream(stream));
+        var output = new MemoryStream();
+        pages.CopyTo(output);
+        return output.ToArray();
+    }
+
+    private static byte[] Laced(int sequence, byte flags, byte[] lacing, byte[] body)
+    {
+        var page = Join(new byte[27], lacing, body);
+        "OggS"u8.CopyTo(page);
+        page[5] = flags;
+        BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(14), 7);
+        BinaryPrimitives.WriteInt32LittleEndian(page.AsSpan(18), sequence);
+        page[26] = (byte)lacing.Length;
+        Checksum(page);
+        return page;
+    }
+
+    [Fact]
+    public void A_comment_header_begun_on_the_first_page_does_not_reach_the_decoder()
+    {
+        // the identification packet and the start of the comment packet on the first page, its end and the setup packet on the second
+        var comment = Join([3], "vorbis"u8.ToArray(), "claims-far-too-much"u8.ToArray(), new byte[255 - 26]);
+        var first = Laced(0, 2, [30, 255], Join(new byte[30], comment));
+        var second = Laced(1, 1, [10, 40], Join(new byte[10], new byte[40]));
+        var passed = Passed(Join(first, second));
+        Assert.Equal(-1, passed.AsSpan().IndexOf("claims-far-too-much"u8));
+    }
+
+    [Fact]
+    public void A_station_past_the_stream_count_is_ended_for_a_fresh_connection_and_not_called_broken()
+    {
+        var pages = Enumerable.Range(1, AudioLimits.OggStreams + 5).SelectMany(n => Join(OggPage(0, 2, new byte[30], packetEnds: true, n), OggPage(1, 4, new byte[40], packetEnds: true, n))).ToArray();
+        Assert.InRange(Passed(pages).Length, 1, pages.Length - 1);
+    }
+
     [Fact]
     public async Task Metadata_that_leaves_no_room_for_sound_is_refused()
     {
