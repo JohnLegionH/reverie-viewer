@@ -32,6 +32,7 @@ public partial class Main
     private (string Site, Action<bool> Answered)? _musicWaitingAsk;
     private ConfirmationDialog? _musicRefusalBox;
     private MusicRefusal? _musicRefusal;
+    private MusicFault? _musicFault;
     private (bool Has, bool Playing, bool Muted, double Level) _musicShown = (false, false, false, -1);
     private readonly float[] _musicFrames = new float[4096 * 2];
 
@@ -48,6 +49,7 @@ public partial class Main
         public void Stop() => radio.Stop();
         public string? SiteNeeded => radio.SiteNeeded;
         public MusicRefusal? Refusal => radio.Refusal;
+        public MusicFault? Fault => radio.Fault;
     }
 
     private sealed class MusicPrefs(SettingsService settings, MediaSiteSettings sites) : IMusicPrefs
@@ -77,13 +79,18 @@ public partial class Main
                 Log.Info("music.refused", CoreLog.F("site", refusal.Host), CoreLog.F("stopped", refusal.Stopped));
                 _musicRefusal = refusal;
             };
+            _parcelMusic.Broken += fault =>
+            {
+                Log.Info("music.stopped", CoreLog.F("site", fault.Host), CoreLog.F("why", fault.Why));
+                _musicFault = fault;
+            };
         }
         MediaLocalNetworkSwitch.Apply(_radio!, settings);
         if (_musicWaitingAsk is { } waiting)
             AskMusic(waiting.Site, waiting.Answered);
         MediaLocalNetworkSwitch.Apply(_parcelMusic, settings);   // before the address: a question depends on it
         _parcelMusic.ParcelAddress(session?.ParcelMusicUrl);
-        if (_musicRefusal is not null)
+        if (_musicRefusal is not null || _musicFault is not null)
             ShowMusicRefusal();
         PumpMusic(settings);
         SyncMusicControl(settings, session is not null);
@@ -182,20 +189,30 @@ public partial class Main
         Log.Info("music.ask", CoreLog.F("site", site));
     }
 
-    /// <summary>The word about music that is not played, or was stopped, because its address leads to the person's own network. One box at a time: it waits for any other.</summary>
+    /// <summary>The word about music that is not played, or was stopped: its address leads to the person's own network, or its stream is broken or too large. One box at a time: it waits for any other.</summary>
     private void ShowMusicRefusal()
     {
-        if (_musicRefusal is not { } refusal || _strings is not { } strings || PackBoxUp
+        if (_musicRefusal is null && _musicFault is null || _strings is not { } strings || PackBoxUp
             || _musicAsk is { Visible: true } || _mediaAsk is { Visible: true } || _mediaRefusal is { Visible: true } || _musicRefusalBox is { Visible: true })
             return;
-        _musicRefusal = null;
         if (_musicRefusalBox is null)
         {
             _musicRefusalBox = BuildMediaRefusal(strings);
             _musicRefusalBox.Name = "music_refusal";
             AddChild(_musicRefusalBox);
         }
-        ShowMusicRefusalBox(_musicRefusalBox, strings, refusal.Host, refusal.Stopped);
+        if (_musicRefusal is { } refusal)
+        {
+            _musicRefusal = null;
+            ShowMusicRefusalBox(_musicRefusalBox, strings, refusal.Host, refusal.Stopped);
+        }
+        else if (_musicFault is { } fault)
+        {
+            _musicFault = null;
+            _musicRefusalBox.Title = strings.Get("music.ask.title");
+            _musicRefusalBox.DialogText = strings.Get("music.stopped.broken", fault.Host);
+            PopupQuestion(_musicRefusalBox, MusicAskWidth);
+        }
     }
 
     internal static void ShowMusicRefusalBox(ConfirmationDialog box, Viewer.Shell.StringTable strings, string host, bool stopped)

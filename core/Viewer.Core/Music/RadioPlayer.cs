@@ -13,6 +13,10 @@ public enum RadioState { Idle, Connecting, Playing, Failed, NeedsAnswer }
 /// <summary>Music that was not opened, or was stopped, because its address leads to the person's own network: the host of that address, and whether it was already playing.</summary>
 public sealed record MusicRefusal(string Host, bool Stopped);
 
+/// <summary>Music that was stopped because its stream is broken or passes a limit of <see cref="AudioLimits"/>: the host of its address,
+/// and what was wrong (for the log, not for the person).</summary>
+public sealed record MusicFault(string Host, string Why);
+
 /// <summary>
 /// Plays one internet radio stream at a time into a <see cref="PcmQueue"/>. <see cref="Play"/> takes an http or https address: a station's own
 /// address (even a bare server address), a redirect, or a .pls or .m3u playlist that names the stream. The stream is read and decoded on a
@@ -65,6 +69,7 @@ public sealed class RadioPlayer : IDisposable
                 _cts = null;
                 _generation++;
                 _fromLocal = null;
+                _fault = null;
                 _state = RadioState.Failed;
                 _refusal = new MusicRefusal(host, Stopped: true);
                 _error = "the stream comes from the person's own network: " + host;
@@ -88,6 +93,9 @@ public sealed class RadioPlayer : IDisposable
             _fromLocal = local ? host : null;
         }
     }
+    private MusicFault? _fault;
+    // decoding threads given up on while still inside a decoder
+    private int _stuck;
     private CancellationTokenSource? _cts;
     private int _generation;
     private RadioState _state;
@@ -110,6 +118,15 @@ public sealed class RadioPlayer : IDisposable
 
     /// <summary>Why the player is in the failed state.</summary>
     public string? Error { get { lock (_gate) return _error; } }
+
+    /// <summary>Why the player is in the failed state, when that is because the stream is broken or passes a limit; null otherwise.</summary>
+    public MusicFault? Fault { get { lock (_gate) return _fault; } }
+
+    /// <summary>How long one decoding step may take (<see cref="AudioLimits.StepTime"/>; a test sets a shorter one).</summary>
+    internal TimeSpan StepLimit { get; set; } = AudioLimits.StepTime;
+
+    /// <summary>How the decoder of a stream is made; a test puts a decoder of its own here.</summary>
+    internal Func<AudioFormat, Stream, IPcmReader> OpenReader { get; set; } = AudioReaders.Open;
 
     /// <summary>A site the stream led to that it may not open without an answer; null otherwise.</summary>
     public string? SiteNeeded { get { lock (_gate) return _siteNeeded; } }
@@ -136,6 +153,7 @@ public sealed class RadioPlayer : IDisposable
             _error = null;
             _siteNeeded = null;
             _refusal = null;
+            _fault = null;
             _fromLocal = null;
         }
         Output.Clear();
@@ -156,6 +174,7 @@ public sealed class RadioPlayer : IDisposable
             _error = null;
             _siteNeeded = null;
             _refusal = null;
+            _fault = null;
             _fromLocal = null;
         }
         Output.Clear();
@@ -174,6 +193,8 @@ public sealed class RadioPlayer : IDisposable
     {
         int failures = 0;
         string why = "";
+        bool decoderFailed = false;   // the last try ended in the decoder's own exception (on a stream that had ended)
+        void Break(string what) => Set(generation, () => { _state = RadioState.Failed; _error = what; _fault = new MusicFault(start.Host, what); });
         while (!ct.IsCancellationRequested)
         {
             long before = Output.TotalFrames;
@@ -181,6 +202,7 @@ public sealed class RadioPlayer : IDisposable
             {
                 await ReadStream(start, mayOpen, ct, generation);
                 why = "the stream ended";
+                decoderFailed = false;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (LocalAddressRefusedException e)
@@ -194,8 +216,15 @@ public sealed class RadioPlayer : IDisposable
                 Set(generation, () => { _state = RadioState.NeedsAnswer; _siteNeeded = e.Site; });
                 return;
             }
+            catch (StreamBroken e)
+            {
+                if (!ct.IsCancellationRequested)
+                    Break(e.Message);
+                return;
+            }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
+                decoderFailed = e is DecoderFailed;
                 if (ct.IsCancellationRequested)
                     return;
                 why = e is StreamRefused ? e.Message : e.Message.Length > 0 ? e.Message : e.GetType().Name;
@@ -210,7 +239,10 @@ public sealed class RadioPlayer : IDisposable
             failures = Output.TotalFrames - before >= (long)Math.Max(1, Output.SampleRate) * GoodSeconds ? 1 : failures + 1;   // a stream that played for a while and dropped starts the count again
             if (failures > MaxFailures)
             {
-                Set(generation, () => { _state = RadioState.Failed; _error = why; });
+                if (decoderFailed)
+                    Break(why);
+                else
+                    Set(generation, () => { _state = RadioState.Failed; _error = why; });
                 return;
             }
             Set(generation, () => _state = RadioState.Connecting);
@@ -221,6 +253,9 @@ public sealed class RadioPlayer : IDisposable
 
     /// <summary>The server answered, but not with a stream this player can read: no point in trying again.</summary>
     private sealed class StreamRefused(string message) : Exception(message);
+
+    /// <summary>The decoder threw on a stream that had ended or dropped: tried again like any drop.</summary>
+    private sealed class DecoderFailed(Exception cause) : Exception("the decoder failed: " + cause.GetType().Name, cause);
 
     private async Task ReadStream(Uri start, Func<string, bool>? mayOpen, CancellationToken ct, int generation)
     {
@@ -257,7 +292,9 @@ public sealed class RadioPlayer : IDisposable
                         throw new StreamRefused("this is an HLS stream, which the player does not read");
                     if (++depth > MaxPlaylistDepth)
                         throw new StreamRefused("the playlists lead to more playlists");
-                    var rest = await ReadRest(response.Body, head, ct);
+                    using var whole = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    whole.CancelAfter(FirstBytesTimeout);
+                    var rest = await ReadRest(response.Body, head, whole.Token);
                     var entries = PlaylistParser.Parse(Encoding.UTF8.GetString(rest), response.Uri);
                     if (entries.Count == 0)
                         throw new StreamRefused("the playlist names no http or https stream");
@@ -275,23 +312,93 @@ public sealed class RadioPlayer : IDisposable
             }
             Set(generation, () => { _resolved = response.Uri; _format = format; });
             using var input = new PrefixedStream(head, response.Body);
-            using var reader = AudioReaders.Open(format, input);
-            await Task.Run(() => Decode(reader, ct, generation), ct);
+            await DecodeGuarded(format, input, ct, generation);
             return;
         }
     }
 
-    private void Decode(IPcmReader reader, CancellationToken ct, int generation)
+    /// <summary>Decodes on a thread of its own and watches it: a step past <see cref="StepLimit"/> is given up (its connection is closed by the
+    /// caller, and the thread ends at its next read; a decoder that never reads again stays at the lowest priority).</summary>
+    private async Task DecodeGuarded(AudioFormat format, Stream input, CancellationToken ct, int generation)
     {
-        int channels = Math.Max(1, reader.Channels);
+        if (Volatile.Read(ref _stuck) >= AudioLimits.StuckDecoders)
+            throw new StreamBroken("earlier streams left the decoder stuck");
+        var guard = new GuardedStream(input, format == AudioFormat.OggVorbis);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int givenUp = 0;
+        var thread = new Thread(() =>
+        {
+            Exception? failed = null;
+            try
+            {
+                guard.BeginStep();
+                using var reader = OpenReader(format, guard);
+                guard.EndStep(sound: false);
+                Decode(reader, guard, ct, generation);
+            }
+            catch (Exception e) { failed = e; }   // every exception, running out of memory included: nothing may end the program from here
+            if (Interlocked.Exchange(ref givenUp, 2) == 1)
+                Interlocked.Decrement(ref _stuck);
+            if (failed is null)
+                done.TrySetResult();
+            else if (ct.IsCancellationRequested)
+                done.TrySetCanceled();
+            else if (guard.Breach is { } breach)
+                done.TrySetException(new StreamBroken(breach));
+            else if (failed is StreamBroken)
+                done.TrySetException(failed);
+            else if (failed is IOException or System.Net.Sockets.SocketException)
+                done.TrySetException(failed);   // the connection, not the decoder
+            else if (guard.Ended)
+                done.TrySetException(new DecoderFailed(failed));
+            else
+                done.TrySetException(new StreamBroken("the decoder failed: " + failed.GetType().Name));
+        }) { IsBackground = true, Name = "parcel_music_decode" };
+        thread.Start();
+        var every = TimeSpan.FromMilliseconds(100);
+        while (!done.Task.IsCompleted)
+        {
+            await Task.WhenAny(done.Task, Task.Delay(every, ct));
+            bool late = guard.StepElapsed > StepLimit;
+            if (done.Task.IsCompleted || !late && !ct.IsCancellationRequested)
+                continue;
+            if (!late)
+            {
+                await Task.WhenAny(done.Task, Task.Delay(every));   // a stop: the closed connection ends the read
+                if (done.Task.IsCompleted)
+                    break;
+            }
+            guard.Abandon();
+            if (Interlocked.CompareExchange(ref givenUp, 1, 0) == 0)
+            {
+                Interlocked.Increment(ref _stuck);
+                try { thread.Priority = ThreadPriority.Lowest; } catch (ThreadStateException) { }
+            }
+            ct.ThrowIfCancellationRequested();
+            throw new StreamBroken("a decoding step took too long");
+        }
+        await done.Task;
+    }
+
+    private void Decode(IPcmReader reader, GuardedStream guard, CancellationToken ct, int generation)
+    {
+        int channels = Channels(reader);
         var samples = new float[2048 * channels];
         var stereo = new float[2048 * 2];
-        int rate = reader.SampleRate;
         while (!ct.IsCancellationRequested)
         {
+            guard.BeginStep();
             int n = reader.Read(samples, samples.Length);
+            guard.EndStep(sound: n > 0);
             if (n <= 0)
                 return;
+            int rate = reader.SampleRate;
+            if (Channels(reader) != channels || n > samples.Length)
+            {
+                channels = Channels(reader);
+                samples = new float[2048 * channels];
+                continue;   // the layout changed in the middle of the stream: what was just read is dropped
+            }
             int frames = n / channels;
             for (int i = 0; i < frames; i++)
             {
@@ -302,6 +409,15 @@ public sealed class RadioPlayer : IDisposable
                 return;
             Set(generation, () => _state = RadioState.Playing);
         }
+    }
+
+    /// <summary>The stream's channel count, once it and the sample rate are ones a station can send.</summary>
+    private static int Channels(IPcmReader reader)
+    {
+        int channels = reader.Channels, rate = reader.SampleRate;
+        if (channels is < 1 or > AudioLimits.Channels || rate is < AudioLimits.LowestRate or > AudioLimits.HighestRate)
+            throw new StreamBroken($"a sound format no station sends: {channels} channels at {rate} Hz");
+        return channels;
     }
 
     /// <summary>The first bytes of the body: enough to tell the format (or to see that it is a page or a playlist).</summary>
@@ -326,12 +442,13 @@ public sealed class RadioPlayer : IDisposable
 
     private static async Task<byte[]> ReadRest(Stream body, byte[] head, CancellationToken ct)
     {
-        const int Limit = 64 * 1024;
         using var all = new MemoryStream();
         all.Write(head);
         var buffer = new byte[4096];
-        while (all.Length < Limit)
+        while (true)
         {
+            if (all.Length > AudioLimits.PlaylistBytes)
+                throw new StreamBroken("the playlist is too long");
             int n = await body.ReadAsync(buffer, ct);
             if (n == 0)
                 break;

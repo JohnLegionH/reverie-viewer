@@ -1882,6 +1882,7 @@
   "music.ask.text": "This parcel's music comes from {0}. If you play it, that site will see your internet address. Play music from this site? Your answer is remembered for the site.",
   "music.ask.play": "Play",
   "music.ask.dontplay": "Don't play",
+  "music.stopped.broken": "The music at {0} was stopped because the stream is broken or too large to play safely.",
   "music.refused.localstopped": "The music at {0} was stopped because \"Allow media from my own network\" was switched off.",
   "music.refused.localaddress": "The music at {0} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound.",
   "topbar.media.group": "Parcel media",

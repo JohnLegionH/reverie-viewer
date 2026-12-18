@@ -70,6 +70,7 @@ internal sealed class AacReader : IPcmReader
     private readonly SharpJaad.AAC.SampleBuffer _out = new();
     private byte[] _pcm = [];
     private int _pcmAt, _pcmEnd;
+    private int _bad;
 
     public AacReader(Stream stream)
     {
@@ -139,7 +140,13 @@ internal sealed class AacReader : IPcmReader
                         _config = (profile, sampleIndex, channels);
                     }
                     try { _decoder.DecodeFrame(frame, _out); }
-                    catch (Exception e) when (e is not OutOfMemoryException) { continue; }   // a damaged frame is skipped, as a player does
+                    catch (Exception e) when (e is not OutOfMemoryException)
+                    {
+                        if (++_bad > AudioLimits.BadFramesInARow)
+                            throw new InvalidDataException("too many frames in a row cannot be decoded");
+                        continue;   // a damaged frame is skipped, as a player does
+                    }
+                    _bad = 0;
                     var data = _out.Data;
                     if (data is null || data.Length == 0)
                         continue;
