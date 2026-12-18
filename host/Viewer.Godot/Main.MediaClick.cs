@@ -112,6 +112,11 @@ public partial class Main
         }
         if (media.Helper.CannotStart)
         {
+            _mediaNotes.Enqueue(("media.note.refused", 0));
+            return;
+        }
+        if (media.Helper.GaveUp)
+        {
             _mediaNotes.Enqueue(("media.note.noplayer", 0));
             return;
         }

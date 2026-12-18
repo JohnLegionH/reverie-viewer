@@ -25,19 +25,15 @@ public sealed class HelperRefusedException(string step, int code)
 /// <list type="bullet">
 /// <item>Low integrity: it cannot write to, or take control of, anything of normal integrity.</item>
 /// <item>A restricted token: no group but Everyone, Users, Authenticated Users and this logon, and no privilege but passing through folders.</item>
-/// <item>Write restricted: a write is allowed only where the access list also names <see cref="SharedFrame.HelperIdentifier"/> or the logon, so the places any
-/// low-integrity program may write to are closed to it too. Its own folder and the surfaces' shared memory name it. Everyone is named in the
-/// restriction as well, because Windows' cryptography library does not load without it (the helper needs it for its token and for https); so a
-/// thing of low integrity that lets Everyone write stays open to it.</item>
 /// </list>
-/// Reading is not restricted: it reads what the person can read. Nothing here ever falls back to a start with normal rights.
+/// It can still write where low integrity may write, read what the person can read and use the network. The token carries no restricting identifiers:
+/// with them ("write restricted"), Windows' TLS library gives no credentials and https does not play. Nothing here ever falls back to a start with
+/// normal rights.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class HelperSandbox
 {
-    private const string Identifier = SharedFrame.HelperIdentifier;
-
-    private const string LowIntegrity = "S-1-16-4096", Everyone = "S-1-1-0";
+    private const string LowIntegrity = "S-1-16-4096";
 
     /// <summary>The started process, not yet running: <see cref="Resume"/> lets it run.</summary>
     public sealed record Started(SafeProcessHandle Process, IntPtr Thread, int ProcessId, FileStream Input, FileStream Output)
@@ -49,7 +45,7 @@ internal static class HelperSandbox
         }
     }
 
-    /// <summary>Makes <paramref name="folder"/> the one place the helper may write: it names the helper and is of low integrity.</summary>
+    /// <summary>Makes <paramref name="folder"/> the helper's own folder: of low integrity, so that the helper may write in it.</summary>
     public static void PrepareFolder(string folder)
     {
         try
@@ -59,8 +55,6 @@ internal static class HelperSandbox
             // setting the label needs the right to take ownership, which its maker does not have everywhere (a drive other than the system's)
             using var identity = WindowsIdentity.GetCurrent();
             security.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(Identifier), FileSystemRights.Modify,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
             directory.SetAccessControl(security);
         }
@@ -182,15 +176,14 @@ internal static class HelperSandbox
             if (logon is null) throw new HelperRefusedException("the viewer's token names no logon", 1312);
             try
             {
-                SidAndAttributes[] restricting = [new() { Sid = Sid(Identifier, held) }, new() { Sid = Sid(logon.Value, held) }, new() { Sid = Sid(Everyone, held) }];
-                Check(CreateRestrictedToken(own, 0x1 /* no privileges */ | 0x8 /* write restricted */, disabled.Count, [.. disabled], 0, IntPtr.Zero,
-                    restricting.Length, restricting, out var reduced), "a restricted token");
+                Check(CreateRestrictedToken(own, 0x1 /* no privileges */, disabled.Count, [.. disabled], 0, IntPtr.Zero,
+                    0, [], out var reduced), "a restricted token");
 
                 var label = new SidAndAttributes { Sid = Sid(LowIntegrity, held), Attributes = 0x20 };
                 Check(SetTokenInformation(reduced, 25 /* integrity */, ref label, Marshal.SizeOf<SidAndAttributes>() + GetLengthSid(label.Sid)), "low integrity");
                 // what it makes itself (its threads, events and the like) it may use
                 using var identity = WindowsIdentity.GetCurrent();
-                using var defaults = Descriptor($"D:(A;;GA;;;{identity.User!.Value})(A;;GA;;;SY)(A;;GA;;;{Identifier})(A;;GA;;;{logon.Value})");
+                using var defaults = Descriptor($"D:(A;;GA;;;{identity.User!.Value})(A;;GA;;;SY)(A;;GA;;;{logon.Value})");
                 Check(GetSecurityDescriptorDacl(defaults.Pointer, out _, out var dacl, out _), "its default access list");
                 Check(SetTokenInformation(reduced, 6 /* default access list */, ref dacl, IntPtr.Size), "its default access list");
                 return reduced;

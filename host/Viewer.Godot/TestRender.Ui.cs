@@ -78,7 +78,7 @@ public partial class TestRender
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
-        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
         "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable",
@@ -597,6 +597,7 @@ public partial class TestRender
             case "media-note-novideo":   // a click where the built-in list has a video pack for other systems only
             case "media-note-packbusy":   // a click while the pack downloads
             case "media-note-noplayer":   // a click where the pack is there and the program that plays video is not
+            case "media-note-refused":   // and where Windows would not start that program with reduced rights
                 rig.Viewport.GuiEmbedSubwindows = true;
                 var packNote = Main.BuildMediaRefusal(strings);
                 shell.AddChild(packNote);

@@ -21,7 +21,7 @@ public interface IHelperLink : IDisposable
 /// <summary>
 /// The viewer's side of the media helper. The process starts with the first surface and is told to quit with the last; one that does
 /// not leave within <see cref="ExitLimit"/> is ended. A helper that dies on its own loses its surfaces, and after
-/// <see cref="MaxFailures"/> such deaths no more are started. Used from one thread.
+/// <see cref="MaxFailures"/> such deaths no more are started (<see cref="GivenUp"/>). Used from one thread.
 /// </summary>
 public sealed class MediaHelperClient : IDisposable
 {
@@ -148,7 +148,7 @@ public sealed class MediaHelperClient : IDisposable
 
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
 
-    /// <summary>The one place the helper can write on Windows (a full path, made when the helper starts); unset, one in the folder for temporary files.</summary>
+    /// <summary>The helper's own folder on Windows (a full path, made when the helper starts); unset, one in the folder for temporary files.</summary>
     public string? Folder { get; set; }
 
     /// <summary>Set when the system would not start the helper with reduced rights: no further start is tried.</summary>
@@ -157,9 +157,11 @@ public sealed class MediaHelperClient : IDisposable
     /// <summary>Raised once, when <see cref="CannotStart"/> is set.</summary>
     public event Action? StartRefused;
 
-    public bool GaveUp => false;
+    /// <summary>True after <see cref="MaxFailures"/> helpers that died or did not start: no further start is tried.</summary>
+    public bool GaveUp => _failures >= MaxFailures;
 
-    public event Action? GivenUp { add { } remove { } }
+    /// <summary>Raised once, when <see cref="GaveUp"/> becomes true.</summary>
+    public event Action? GivenUp;
 
     internal void SendForTest(string line) => _link?.Send(line);
 
@@ -171,7 +173,7 @@ public sealed class MediaHelperClient : IDisposable
     public SharedFrame? Open(string key, int width, int height)
     {
         if (_surfaces.TryGetValue(key, out var have)) return have.Frame;
-        if (!_on || CannotStart || _failures >= MaxFailures) return null;
+        if (!_on || CannotStart || GaveUp) return null;
         SharedFrame? frame = null;
         try
         {
@@ -198,8 +200,8 @@ public sealed class MediaHelperClient : IDisposable
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             frame?.Dispose();
-            _failures++;
             _log?.Warn("media.helper.start-failed", CoreLog.F("reason", e.GetType().Name));
+            Failed();
             return null;
         }
         var added = (Id: ++_next, Frame: frame);
@@ -284,6 +286,14 @@ public sealed class MediaHelperClient : IDisposable
         _link = null;
         foreach (var surface in _surfaces.Values) surface.Frame.Dispose();
         _surfaces.Clear();
+        if (GaveUp) GivenUp?.Invoke();
+    }
+
+    // one more helper that died or did not start; the last one that is tried says so
+    private void Failed()
+    {
+        _failures++;
+        if (GaveUp) GivenUp?.Invoke();
     }
 
     private void RaiseNeedSite(string line)

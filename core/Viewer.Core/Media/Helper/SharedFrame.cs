@@ -74,10 +74,7 @@ public sealed unsafe class SharedFrame : IDisposable
         return frame;
     }
 
-    /// <summary>An identifier of the viewer's own that no account or group has: what the helper's token is restricted to on Windows.</summary>
-    internal const string HelperIdentifier = "S-1-5-21-2718281828-3141592653-1618033988-1001";
-
-    // the helper has fewer rights than the viewer: the surface's memory names it and is of low integrity, or the helper could not draw into it
+    // the helper has fewer rights than the viewer: the surface's memory is of low integrity, or the helper could not draw into it
     [SupportedOSPlatform("windows")]
     private static void Share(SafeHandle handle)
     {
@@ -85,7 +82,7 @@ public sealed unsafe class SharedFrame : IDisposable
         nint descriptor = 0;
         try
         {
-            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(A;;GA;;;{identity.User!.Value})(A;;GA;;;SY)(A;;GRGW;;;{HelperIdentifier})S:(ML;;NW;;;LW)", 1, out descriptor, 0)
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW($"D:(A;;GA;;;{identity.User!.Value})(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out descriptor, 0)
                 || !SetKernelObjectSecurity(handle, 0x4 /* access list */ | 0x10 /* label */, descriptor))
                 throw new IOException($"the surface's access list could not be set ({Marshal.GetLastWin32Error()})");
         }
