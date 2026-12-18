@@ -43,21 +43,20 @@ public sealed class MediaHelperClient : IDisposable
 
     public MediaHelperClient(Func<IHelperLink> start, Func<TimeSpan> clock, CoreLog? log = null) => (_start, _clock, _log) = (start, clock, log);
 
-    /// <summary>
-    /// A client for the helper program at a full path, or null when there is none: then nothing of this exists. <paramref name="folder"/> is the one
-    /// place the helper can write on Windows.
-    /// </summary>
-    public static MediaHelperClient? ForProgram(string? path, CoreLog? log = null, string? folder = null)
+    /// <summary>A client for the helper program at a full path, or null when there is none: then nothing of this exists.</summary>
+    public static MediaHelperClient? ForProgram(string? path, CoreLog? log = null)
     {
         if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) || !File.Exists(path)) return null;
-        return Over(path, log, folder);
+        return Over(path, log);
     }
 
     // apart from ForProgram, so that asking with no program allocates nothing
-    private static MediaHelperClient Over(string path, CoreLog? log, string? folder)
+    private static MediaHelperClient Over(string path, CoreLog? log)
     {
         var since = System.Diagnostics.Stopwatch.StartNew();
-        return new MediaHelperClient(() => folder is null ? HelperProcessLink.Start(path) : HelperProcessLink.StartIn(folder, path), () => since.Elapsed, log);
+        MediaHelperClient client = null!;
+        client = new MediaHelperClient(() => client.Folder is { } folder ? HelperProcessLink.StartIn(folder, path) : HelperProcessLink.Start(path), () => since.Elapsed, log);
+        return client;
     }
 
     private bool _on = true;
@@ -148,6 +147,9 @@ public sealed class MediaHelperClient : IDisposable
     public event Action<string>? LeftOwnNetwork;
 
     private static bool OneLineFullPath(string path) => path.Length > 0 && Path.IsPathFullyQualified(path) && path.AsSpan().IndexOfAny('\n', '\r') < 0;
+
+    /// <summary>The one place the helper can write on Windows (a full path, made when the helper starts); unset, one in the folder for temporary files.</summary>
+    public string? Folder { get; set; }
 
     /// <summary>Set when the system would not start the helper with reduced rights: no further start is tried.</summary>
     public bool CannotStart { get; private set; }

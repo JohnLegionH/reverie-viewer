@@ -39,8 +39,9 @@ public sealed class HelperSandboxTests
     private static MediaHelperClient Running(string folder, List<string> said)
     {
         var sink = new ListSink();
-        var client = MediaHelperClient.ForProgram(Program, new CoreLog(sink, "test"), folder);
+        var client = MediaHelperClient.ForProgram(Program, new CoreLog(sink, "test"));
         Assert.NotNull(client);
+        client.Folder = folder;
         client.Said += said.Add;
         var frame = client.Open("a", 16, 16);
         Assert.True(frame is not null, "the helper did not start: " + sink.Text);
@@ -108,6 +109,10 @@ public sealed class HelperSandboxTests
         Assert.Equal("refused", Probe(Path.Combine(profile, "AppData", "LocalLow", name)));
         Assert.Equal("refused", Probe(Path.Combine(Scratch(), name)));
         Assert.Equal("wrote", Probe(Path.Combine(folder, name)));
+        // a path outside ASCII (a person's name in a profile folder) reaches it, and comes back, unchanged
+        string accented = Path.Combine(folder, "é漢-" + name);
+        Assert.Equal("wrote", Probe(accented));
+        Assert.Contains("probed wrote " + accented, said);
     }
 
     [Theory]
@@ -124,8 +129,9 @@ public sealed class HelperSandboxTests
         }
         else File.WriteAllText(folder, "a file where the helper's folder is to be");
         var sink = new ListSink();
-        using var client = MediaHelperClient.ForProgram(program, new CoreLog(sink, "test"), folder);
+        using var client = MediaHelperClient.ForProgram(program, new CoreLog(sink, "test"));
         Assert.NotNull(client);
+        client.Folder = folder;
         int told = 0;
         client.StartRefused += () => told++;
         Assert.Null(client.Open("a", 16, 16));
@@ -136,6 +142,15 @@ public sealed class HelperSandboxTests
         Assert.Equal(1, told);
         var line = Assert.Single(sink.Entries, e => e.Event == "media.helper.start-refused");
         Assert.Contains(line.Fields, f => f.Key == "reason" && f.Value.Length > 10);
+    }
+
+    [Fact]
+    public void The_viewer_shows_that_video_cannot_play_when_the_helper_is_refused()
+    {
+        string Source(string name) => File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", name));
+        Assert.Matches(@"media\.Helper\.StartRefused \+= \(\) => _mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);", Source("Main.MediaSurfaces.cs"));
+        // and again for a later click, not silence
+        Assert.Matches(@"if \(media\.Helper\.CannotStart\)\s*\{\s*_mediaNotes\.Enqueue\(\(""media\.note\.noplayer"", 0\)\);", Source("Main.MediaClick.cs"));
     }
 
     private sealed class Buffer(nint pointer) : IDisposable
