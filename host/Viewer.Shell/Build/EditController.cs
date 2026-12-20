@@ -286,7 +286,14 @@ public sealed partial class EditController
 
     // ---------------- edits ----------------
 
-    private bool Send(ActionIntent i) => _submit(i).Status == ActionStatus.Sent;
+    private bool Send(ActionIntent i)
+    {
+        var (locals, back) = Before(i);
+        if (_submit(i).Status != ActionStatus.Sent)
+            return false;
+        Record(i, back, locals);
+        return true;
+    }
 
     private uint? Placeable() => Primary is { } p && Access(p).CanPlace ? p : null;
     private uint? Reshapable() => Primary is { } p && Access(p).CanReshape ? p : null;
@@ -700,12 +707,41 @@ public sealed partial class EditController
     /// <summary>Undo (Ctrl+Z): the region steps each selected object back to the state it kept before its last change.</summary>
     public bool Undo()
     {
+        if (Take(_done) is { } step)
+        {
+            _undone.Add(step);
+            bool sent = Replay(Enumerable.Reverse(step.Back));
+            if (step.Region)
+                sent |= SendUndo();
+            Changed?.Invoke();
+            return sent;
+        }
+        return SendUndo();
+    }
+
+    private bool SendUndo()
+    {
         var ids = UndoTargets().Where(t => t.Access.CanModify || t.Access.CanMove).Select(t => t.Id).ToArray();
         return ids.Length > 0 && Send(new UndoObjectsIntent(ids));
     }
 
     /// <summary>Redo (Ctrl+Y): the region repeats a change it undid on each selected object.</summary>
     public bool Redo()
+    {
+        if (Take(_undone) is { } step)
+        {
+            _done.Add(step);
+            step.At = long.MinValue / 2;   // a later change starts its own step
+            bool sent = Replay(step.Forward);
+            if (step.Region)
+                sent |= SendRedo();
+            Changed?.Invoke();
+            return sent;
+        }
+        return SendRedo();
+    }
+
+    private bool SendRedo()
     {
         var ids = UndoTargets().Where(t => t.Access.CanModify).Select(t => t.Id).ToArray();
         return ids.Length > 0 && Send(new RedoObjectsIntent(ids));

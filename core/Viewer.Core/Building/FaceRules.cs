@@ -11,14 +11,21 @@ namespace Viewer.Core.Building;
 /// <summary>Everything the Texture tab sets on one face: texture, colour and alpha, repeats, offset, rotation (radians), mapping,
 /// full bright and glow.</summary>
 public readonly record struct FaceSettings(Guid TextureId, Rgba Colour, float RepeatU, float RepeatV, float OffsetU, float OffsetV, float Rotation,
-    TexGen TexGen, bool Fullbright, float Glow);
+    TexGen TexGen, bool Fullbright, float Glow)
+{
+    /// <summary>The texture entry's shininess, 0 (none) to 3 (high).</summary>
+    public byte Shiny { get; init; }
+
+    /// <summary>The texture entry's bumpiness: 0 none, 1 brightness, 2 darkness, 3 to 17 the standard bump maps.</summary>
+    public byte Bump { get; init; }
+}
 
 /// <summary>A change made on the Texture tab: only the fields given change; the rest of each face stays as it is. Values are held to
 /// the official Texture tab's ranges (repeats -100 to 100, offsets -1 to 1, glow 0 to 1, transparency 0 to 100 percent).</summary>
 /// <param name="Colour">The colour's red, green and blue, 0..1 (the alpha is <paramref name="Transparency"/>'s).</param>
 /// <param name="Transparency">Percent, 0 (opaque) to 100.</param>
 public sealed record FaceChange(Guid? TextureId = null, Vector3? Colour = null, float? Transparency = null, float? Glow = null, bool? Fullbright = null,
-    TexGen? TexGen = null, float? RepeatU = null, float? RepeatV = null, float? OffsetU = null, float? OffsetV = null, float? RotationDegrees = null)
+    TexGen? TexGen = null, float? RepeatU = null, float? RepeatV = null, float? OffsetU = null, float? OffsetV = null, float? RotationDegrees = null, byte? Shininess = null, byte? Bumpiness = null)
 {
     public FaceSettings ApplyTo(FaceSettings f)
     {
@@ -39,6 +46,8 @@ public sealed record FaceChange(Guid? TextureId = null, Vector3? Colour = null, 
             OffsetU = OffsetU is { } ou ? Math.Clamp(ou, -1, 1) : f.OffsetU,
             OffsetV = OffsetV is { } ov ? Math.Clamp(ov, -1, 1) : f.OffsetV,
             Rotation = RotationDegrees is { } r ? r * MathF.PI / 180f : f.Rotation,
+            Shiny = Shininess is { } sh ? Math.Min(sh, (byte)3) : f.Shiny,
+            Bump = Bumpiness is { } bu ? Math.Min(bu, (byte)17) : f.Bump,
         };
     }
 }
@@ -62,7 +71,11 @@ public static class FaceRules
     {
         var t = o.Textures?[face] ?? FaceTexture.Plain(DefaultTexture);
         var c = o.Colors?[face] ?? Rgba.White;
-        return new FaceSettings(t.TextureId, c, t.RepeatU, t.RepeatV, t.OffsetU, t.OffsetV, t.Rotation, t.TexGen, t.Fullbright, t.Glow);
+        return new FaceSettings(t.TextureId, c, t.RepeatU, t.RepeatV, t.OffsetU, t.OffsetV, t.Rotation, t.TexGen, t.Fullbright, t.Glow)
+        {
+            Shiny = o.Materials?[face].Shiny ?? 0,
+            Bump = o.Materials?[face].Bump ?? 0,
+        };
     }
 
     /// <summary>The object's sides a face's texture runs along (0 x, 1 y, 2 z): the top and the bottom x by y, faces 1 and 3 x by z,

@@ -1,0 +1,192 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Numerics;
+using Viewer.Core.Actions;
+using Viewer.Core.Building;
+using Viewer.Core.Diagnostics;
+using Viewer.Core.Interaction;
+using Viewer.Core.Session;
+using Viewer.Core.World;
+using Viewer.Shell.Build;
+using Xunit;
+
+namespace Viewer.Core.Tests;
+
+/// <summary>
+/// Ctrl+Z after a change made in the Build window puts that change back, one step per action: place, turn and size by the region's own
+/// undo, everything the region does not keep by sending the old value again. Also shininess and bumpiness, and a texture or material
+/// dropped on a face. In-memory world and a test clock; each test builds its own.
+/// </summary>
+public class BuildUndoJournalTests
+{
+    private static readonly SimRef Sim = new(256000UL << 32 | 256000UL, "Here");
+    private static readonly Guid Me = Guid.Parse("2a4c6e80-1b3d-4f5a-8c7e-9d0f1a2b3c01");
+    private static readonly Guid Wood = Guid.Parse("8955f4e3-71f0-4b39-9c1e-3f2a6b1d0c11");
+    private static Guid G(uint n) => new((int)n, 0, 0, new byte[8]);
+    private const uint Own = ObjectFlagBits.YouOwner | ObjectFlagBits.Modify | ObjectFlagBits.Move | ObjectFlagBits.Copy | ObjectFlagBits.Transfer;
+
+    private sealed class Rig
+    {
+        public WorldState World = new(new CoreLog(new ListSink(), "test"));
+        public List<ActionIntent> Sent = new();
+        public EditController C;
+        public long Now = 1000;
+
+        public Rig()
+        {
+            World.BeginRegion(Sim, new RegionInfo("Here", 1000, 1000, 256, 256, false));
+            World.ApplyAvatar(Sim, new AvatarData(500, Me, "Me", new Vector3(100, 100, 21), Quaternion.Identity, new Vector3(0.45f, 0.6f, 1.9f)));
+            C = new EditController(World, i => { Sent.Add(i); return new ActionResult(ActionStatus.Sent, Sent.Count); }, () => EditLimits.Official,
+                regions: () => [new RegionArea(0, 0, 256, 256)], clock: () => Now);
+        }
+
+        public void Prim(uint local, Vector3 pos, uint flags = Own) =>
+            World.ApplyObject(Sim, new PrimData(local, G(local), 0, 0, pos, Quaternion.Identity, new Vector3(2, 2, 2), Interaction: new PrimInteraction(0, flags)));
+
+        public void Select(params uint[] locals)
+        {
+            C.ToggleBuild();
+            C.SelectTool(BuildTool.Edit);
+            C.SelectMany(locals, shift: false);
+        }
+
+        /// <summary>Later than the time within which changes belong to one action.</summary>
+        public void Later() => Now += 1000;
+
+        public PickResult At(float x, float y) => ObjectPicker.Pick(World, new PickRay(new Vector3(x, y, 60), new Vector3(0, 0, -1)), (_, _) => 20f, ignoreAgent: Me);
+    }
+
+    private static Rig One()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        r.Select(1);
+        r.Later();
+        return r;
+    }
+
+    [Fact]
+    public void A_size_change_is_undone_and_redone_by_the_region()
+    {
+        var r = One();
+        Assert.True(r.C.SetSize(new Vector3(3, 3, 3)));
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.Equal([G(1)], Assert.IsType<UndoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
+        Assert.True(r.C.Redo());
+        Assert.Equal([G(1)], Assert.IsType<RedoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
+    }
+
+    [Fact]
+    public void A_flag_change_is_undone_by_sending_the_old_flags_and_redone()
+    {
+        var r = One();
+        Assert.True(r.C.SetFlags(physical: false, temporary: false, phantom: true));
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.Equal(new SetObjectFlagsIntent(1, false, false, false), r.Sent[^1]);
+        Assert.True(r.C.Redo());
+        Assert.Equal(new SetObjectFlagsIntent(1, false, false, true), r.Sent[^1]);
+    }
+
+    [Fact]
+    public void A_texture_change_is_undone_face_by_face()
+    {
+        var r = One();
+        Assert.True(r.C.EditFaces(new FaceChange(TextureId: Wood)));
+        r.Later();
+        Assert.True(r.C.Undo());
+        var back = Assert.IsType<SetObjectFacesIntent>(r.Sent[^1]);
+        Assert.Equal(6, back.Faces.Count);
+        Assert.All(back.Faces, f => Assert.Equal(FaceRules.DefaultTexture, f.Settings.TextureId));
+    }
+
+    [Fact]
+    public void Each_action_is_one_step_newest_first()
+    {
+        var r = One();
+        Assert.True(r.C.SetFlags(false, false, true));
+        r.Later();
+        Assert.True(r.C.SetSize(new Vector3(3, 3, 3)));
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.IsType<UndoObjectsIntent>(r.Sent[^1]);
+        Assert.True(r.C.Undo());
+        Assert.IsType<SetObjectFlagsIntent>(r.Sent[^1]);
+    }
+
+    [Fact]
+    public void Changes_made_together_are_one_step()
+    {
+        var r = One();
+        Assert.True(r.C.SetMaterial(4));
+        Assert.True(r.C.EditFaces(new FaceChange(Fullbright: true)));
+        r.Later();
+        int before = r.Sent.Count;
+        Assert.True(r.C.Undo());
+        Assert.Equal(2, r.Sent.Count - before);
+        Assert.IsType<SetObjectFacesIntent>(r.Sent[before]);
+        Assert.IsType<SetObjectMaterialIntent>(r.Sent[before + 1]);
+    }
+
+    [Fact]
+    public void A_change_to_another_object_is_left_alone()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        r.Prim(3, new Vector3(20, 10, 30));
+        r.Select(1);
+        r.Later();
+        r.C.SetFlags(false, false, true);
+        r.Later();
+        r.C.SelectMany([3], shift: false);
+        Assert.True(r.C.Undo());
+        Assert.Equal([G(3)], Assert.IsType<UndoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
+    }
+
+    [Fact]
+    public void Shininess_and_bumpiness_go_to_the_faces_and_are_undone()
+    {
+        var r = One();
+        Assert.True(r.C.EditFaces(new FaceChange(Shininess: 3, Bumpiness: 5)));
+        var sent = Assert.IsType<SetObjectFacesIntent>(r.Sent[^1]);
+        Assert.All(sent.Faces, f => Assert.Equal(((byte)3, (byte)5), (f.Settings.Shiny, f.Settings.Bump)));
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.All(Assert.IsType<SetObjectFacesIntent>(r.Sent[^1]).Faces, f => Assert.Equal(((byte)0, (byte)0), (f.Settings.Shiny, f.Settings.Bump)));
+    }
+
+    [Fact]
+    public void A_texture_dropped_on_a_face_goes_to_that_face_and_with_Shift_to_every_face()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        Assert.True(r.C.DropFaceAsset(r.At(10, 10), material: false, Wood, allFaces: false));
+        var one = Assert.IsType<SetObjectFacesIntent>(r.Sent[^1]);
+        Assert.Equal((0, Wood), (Assert.Single(one.Faces).Face, one.Faces[0].Settings.TextureId));
+        Assert.True(r.C.DropFaceAsset(r.At(10, 10), material: false, Wood, allFaces: true));
+        Assert.Equal(6, Assert.IsType<SetObjectFacesIntent>(r.Sent[^1]).Faces.Count);
+    }
+
+    [Fact]
+    public void A_material_dropped_on_a_face_goes_to_that_face()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        Assert.True(r.C.DropFaceAsset(r.At(10, 10), material: true, Wood, allFaces: false));
+        var sent = Assert.IsType<SetFaceMaterialIntent>(r.Sent[^1]);
+        Assert.Equal(Wood, sent.MaterialId);
+        Assert.Equal([0], sent.Faces);
+    }
+
+    [Fact]
+    public void Nothing_is_dropped_on_an_object_that_may_not_be_modified_or_on_the_ground()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30), ObjectFlagBits.Copy);
+        Assert.False(r.C.DropFaceAsset(r.At(10, 10), material: false, Wood, allFaces: true));
+        Assert.False(r.C.DropFaceAsset(r.At(50, 50), material: false, Wood, allFaces: true));
+        Assert.Empty(r.Sent);
+    }
+}

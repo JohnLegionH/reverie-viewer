@@ -855,6 +855,26 @@ public partial class EditPanel : VBoxContainer
             _edit()?.SetShape(s);
     }
 
+    public override void _Ready()
+    {
+        foreach (var box in FindChildren("*", "SpinBox", true, false).OfType<SpinBox>())
+        {
+            var typed = box.GetLineEdit();
+            typed.TextSubmitted += _ => HandBackKeyboard(typed);
+            box.ValueChanged += _ => { if (!_filling) HandBackKeyboard(typed); };
+        }
+        _name.TextSubmitted += _ => HandBackKeyboard(_name);
+        _desc.TextSubmitted += _ => HandBackKeyboard(_desc);
+    }
+
+    /// <summary>A committed value lets go of the keyboard, so Ctrl+Z goes to the object again and not to the box's own text.
+    /// Deferred: the box takes the value first.</summary>
+    private static void HandBackKeyboard(LineEdit box) => Callable.From(() =>
+    {
+        if (IsInstanceValid(box) && box.HasFocus())
+            box.ReleaseFocus();
+    }).CallDeferred();
+
     public override void _Process(double delta)
     {
         // the hint follows a held Ctrl or Ctrl+Shift at once, as the tool's mode does; two key reads, only while the window shows
@@ -1014,6 +1034,8 @@ public partial class EditPanel : VBoxContainer
             _locked.SetPressedNoSignal(access.Locked);
             uint flags = o?.Interaction?.Flags ?? 0;
             _physical.SetPressedNoSignal((flags & Viewer.Core.Interaction.ObjectFlagBits.Physics) != 0);
+            _temporary.SetPressedNoSignal((flags & Viewer.Core.Interaction.ObjectFlagBits.TemporaryOnRez) != 0);
+            _phantom.SetPressedNoSignal((flags & Viewer.Core.Interaction.ObjectFlagBits.Phantom) != 0);
             _physical.Disabled = _temporary.Disabled = _phantom.Disabled = !access.CanReshape;
             if (o is not null)
             {
