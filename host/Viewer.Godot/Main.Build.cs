@@ -33,10 +33,17 @@ public partial class Main
         bool InWorld() => _interactFor is { IsEnded: false } && _interact is not null;
         _build = BuildFeature.Install(_shell, () => _interactFor?.BuildService,
             () => _interactFor?.Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Texture) ?? Guid.Empty);
-        _build.Drop.Accepts = id => _interactFor?.Inventory.Item(id) is { Kind: Viewer.Core.Inventory.ItemKind.Object };
+        _build.Drop.Accepts = id => _interactFor?.Inventory.Item(id) is
+            { Kind: Viewer.Core.Inventory.ItemKind.Object or Viewer.Core.Inventory.ItemKind.Texture or Viewer.Core.Inventory.ItemKind.Material };
         _build.Drop.Dropped += (id, at) =>
         {
-            if (_interact is { } c && _camera is not null)
+            if (_interactFor?.Inventory.Item(id) is { Kind: Viewer.Core.Inventory.ItemKind.Texture or Viewer.Core.Inventory.ItemKind.Material } item)
+            {
+                // onto the face under the pointer; with Shift held, onto every face of that prim (lltooldraganddrop.cpp dad3dApplyToObject)
+                _edit?.DropFaceAsset(PickAt(at), item.Kind == Viewer.Core.Inventory.ItemKind.Material, item.AssetId ?? Guid.Empty, Input.IsKeyPressed(Key.Shift));
+                _editPanel?.Refresh();
+            }
+            else if (_interact is { } c && _camera is not null)
                 c.RezDrop(id, PickAt(at), Region(_camera.GlobalPosition));
         };
         // after an upload a notice says what was uploaded and where, with Show in inventory (which opens the inventory on the item)
