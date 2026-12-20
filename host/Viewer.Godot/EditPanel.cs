@@ -297,8 +297,10 @@ public partial class EditPanel : VBoxContainer
             body.AddThemeConstantOverride("separation", 1);
             page.AddChild(body);
             AddChild(page);
+            page.SetMeta(FloaterFrame.PageAlternative, true);
             _tabs[tab] = new TabParts(button, page, body);
         }
+        SetMeta(FloaterFrame.SizedForLargestPage, true);   // the window is sized for the tallest tab, so a change of tab does not need a different window
 
         // ---------------- Object: the flags and the place, size and rotation on the left; the building block on the right ----------------
         // 8 units under the window's width, so the tab's scroll bar in a small view never widens the window

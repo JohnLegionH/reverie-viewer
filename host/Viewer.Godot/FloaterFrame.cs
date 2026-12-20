@@ -148,25 +148,36 @@ public partial class FloaterFrame : PanelContainer
             Body.AddChild(row);
             _hintRow = row;
         }
-        // asked after the layout has settled, so showing or hiding the words cannot start a layout loop
+        // asked a few times a second while the window shows (a scroll area in the content can come and go as pages and sections change),
+        // and at once when the window is resized; after the layout has settled, so showing or hiding the words cannot start a layout loop
         void Ask() { if (!_hintQueued) { _hintQueued = true; Callable.From(UpdateScrollHint).CallDeferred(); } }
-        scroll.GetVScrollBar().Changed += Ask;
-        scroll.GetVScrollBar().ValueChanged += _ => Ask();
-        scroll.GetHScrollBar().Changed += Ask;
+        var poll = new global::Godot.Timer { Name = "scroll_hint_timer", WaitTime = 0.3, Autostart = true, OneShot = false };
+        poll.Timeout += () => { if (IsVisibleInTree() && !Minimized) UpdateScrollHint(); };
+        AddChild(poll);
+        Resized += Ask;
         scroll.Resized += Ask;
     }
 
-    /// <summary>Which way the content scrolls now: "" when nothing scrolls.</summary>
+    /// <summary>The words for how the window's content scrolls now: "" when no scroll area in it has more than it shows.</summary>
     internal string ScrollHintText()
     {
-        if (_hintScroll is not { } s || !IsInsideTree() || Minimized)
+        if (_hintScroll is null || !IsInsideTree() || !IsVisibleInTree() || Minimized)
             return "";
-        var v = s.GetVScrollBar();
-        bool down = v.MaxValue - v.Page > 1, atEnd = v.Value >= v.MaxValue - v.Page - 1;
+        bool down = false, notAtEnd = false, sideways = false;
+        foreach (var s in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))
+        {
+            var v = s.GetVScrollBar();
+            if (s.VerticalScrollMode != ScrollContainer.ScrollMode.Disabled && v.MaxValue - v.Page > 1)
+            {
+                down = true;
+                notAtEnd |= v.Value < v.MaxValue - v.Page - 1;
+            }
+            var h = s.GetHScrollBar();
+            sideways |= s.HorizontalScrollMode != ScrollContainer.ScrollMode.Disabled && h.MaxValue - h.Page > 1;
+        }
         if (down)
-            return _strings.Get(atEnd ? "floater.scroll.above" : "floater.scroll.below");
-        var h = s.GetHScrollBar();
-        return h.MaxValue - h.Page > 1 ? _strings.Get("floater.scroll.sideways") : "";
+            return _strings.Get(notAtEnd ? "floater.scroll.below" : "floater.scroll.above");
+        return sideways ? _strings.Get("floater.scroll.sideways") : "";
     }
 
     private void UpdateScrollHint()
