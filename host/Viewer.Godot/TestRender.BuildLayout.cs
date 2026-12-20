@@ -19,7 +19,7 @@ public partial class TestRender
         ("twist_label", "twist_a"), ("taper_label", "taper_a"), ("top_shear_label", "top_shear_a"), ("slice_label", "slice_a"), ("dimple_label", "dimple_a"),
         ("profile_cut_label", "profile_cut_a"), ("hole_size_label", "hole_size_a"), ("radius_label", "radius_a"), ("revolutions_label", "revolutions_a"),
         ("skew_label", "skew_a"),
-        ("texture_label", "texture_name"), ("colour_label", "colour"), ("transparency_label", "transparency"), ("glow_label", "glow"),
+        ("texture_label", "texture_choose"), ("colour_label", "colour"), ("transparency_label", "transparency"), ("glow_label", "glow"),
         ("mapping_label", "mapping"), ("scale_u_label", "scale_u"), ("scale_v_label", "scale_v"), ("per_metre_label", "per_metre"),
         ("texture_rotation_label", "texture_rotation"), ("offset_u_label", "offset_u"), ("offset_v_label", "offset_v"),
         ("name_label", "name"), ("description_label", "description"), ("creator_label", "creator"), ("owner_label", "owner"),
