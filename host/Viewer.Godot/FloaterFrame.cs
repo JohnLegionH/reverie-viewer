@@ -77,7 +77,10 @@ public partial class FloaterFrame : PanelContainer
         bar.AddChild(CloseButton);
         TitleBar.GuiInput += e => OnBarInput(e);
 
-        if (spec.Resizable)
+        // a window without the grip's row is resized by its edges and corners alone, and keeps the row's height for its content
+        if (spec.Resizable && !spec.GripRow)
+            AddResizeHandles();
+        else if (spec.Resizable)
         {
             _grip = new Control { Name = "grip", CustomMinimumSize = new Vector2(14, 14), MouseDefaultCursorShape = CursorShape.Fdiagsize, MouseFilter = MouseFilterEnum.Stop };
             _grip.AccessibilityName = strings.Get("floater.resize.named", title);

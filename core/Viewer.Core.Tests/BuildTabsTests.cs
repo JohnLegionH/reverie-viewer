@@ -27,7 +27,7 @@ public class BuildTabsTests
     private const string General = "name description creator_row owner_row share_group click_action for_sale sale_price sale_type anyone_move anyone_copy next_row owned_only";
     private const string Object_ = "locked physical temporary phantom position size rotation object_clipboard prim_type path_cut hollow skew hollow_shape twist taper hole_size top_shear profile_cut dimple slice radius revolutions";
     private const string Features = "flexible softness_row flex_gravity_row drag_row wind_row tension_row force_x_row force_y_row force_z_row light light_colour_row intensity_row fov_row light_radius_row focus_row falloff_row ambiance_row shape_type feat_material physics_gravity_row friction_row density_row restitution_row";
-    private const string Texture = "colour transparency glow fullbright texture_row mapping scale_u scale_v per_metre texture_rotation offset_u offset_v align_row face_clipboard material_row pbr_scale_u pbr_scale_v pbr_rotation pbr_offset_u pbr_offset_v media_row";
+    private const string Texture = "colour fullbright transparency glow texture_row upload_image mapping shininess bumpiness scale_u scale_v per_metre texture_rotation offset_u offset_v align_row face_clipboard material_row pbr_scale_u pbr_scale_v pbr_rotation pbr_offset_u pbr_offset_v media_row";
     private const string Content = "new_script content_buttons contents";
     private const string Arrange = "align_axis align_target align_edge distribute_axis distribute_mode mirror_axis mirror_plane mirror_button mirror_copy_button pivot pivot_offset pivot_unit";
 
@@ -83,29 +83,61 @@ public class BuildTabsTests
     public void The_live_checks_names_open_their_tabs(string name, BuildTab tab) => Assert.Equal(tab, BuildLayout.TabNamed(name[(name.IndexOf(':') + 1)..]));
 
     [Fact]
-    public void The_window_is_no_wider_than_360_and_no_taller_than_660()
+    public void The_window_is_resizable_and_its_smallest_size_is_what_its_contents_need()
     {
-        Assert.True(BuildWindow.Spec.DefaultSize.W <= 360, "width " + BuildWindow.Spec.DefaultSize.W);
-        Assert.True(BuildWindow.Spec.DefaultSize.H <= 660, "height " + BuildWindow.Spec.DefaultSize.H);
-        Assert.True(BuildWindow.Spec.MinSize.W <= 360);
-        Assert.True(BuildWindow.Spec.FixedSize);
+        Assert.True(BuildWindow.Spec.Resizable);
+        Assert.Equal((360f, 660f), (BuildWindow.Spec.DefaultSize.W, BuildWindow.Spec.DefaultSize.H));
+        Assert.Equal(BuildWindow.Spec.DefaultSize, BuildWindow.Spec.MinSize);
+    }
+
+    private static UiRect Opened(MemoryFloaterPlaces places, float w, float h)
+    {
+        var floaters = new FloaterManager(places);
+        floaters.SetBounds(new UiRect(0, 0, w, h));
+        floaters.Register(BuildWindow.Spec);
+        floaters.Open("build");
+        return floaters.OpenFloaters.Single(f => f.Id == "build").Rect;
     }
 
     [Theory]
     [InlineData(1920, 1009)]
     [InlineData(2560, 1369)]
     [InlineData(1200, 660)]
-    public void It_opens_at_its_own_size_whatever_size_was_saved_and_keeps_its_place(float w, float h)
+    public void It_first_opens_at_its_own_size(float w, float h)
+    {
+        var rect = Opened(new MemoryFloaterPlaces(), w, h);
+        Assert.Equal((360f, 660f), (rect.W, rect.H));
+    }
+
+    [Fact]
+    public void A_larger_size_is_remembered()
     {
         var places = new MemoryFloaterPlaces();
-        places.Set("build", new UiRect(21, 0, 752, 1298));
-        var floaters = new FloaterManager(places);
-        floaters.SetBounds(new UiRect(0, 0, w, h));
+        places.Set("build", new UiRect(21, 0, 752, 900));
+        Assert.Equal(new UiRect(21, 0, 752, 900), Opened(places, 1920, 1009));
+    }
+
+    [Fact]
+    public void A_remembered_size_smaller_than_the_contents_need_is_ignored()
+    {
+        var places = new MemoryFloaterPlaces();
+        places.Set("build", new UiRect(21, 0, 300, 400));
+        Assert.Equal(new UiRect(21, 0, 360, 660), Opened(places, 1920, 1009));
+    }
+
+    [Fact]
+    public void Dragging_its_edge_makes_it_larger_and_never_smaller_than_its_contents()
+    {
+        var floaters = new FloaterManager(new MemoryFloaterPlaces());
+        floaters.SetBounds(new UiRect(0, 0, 1920, 1009));
         floaters.Register(BuildWindow.Spec);
         floaters.Open("build");
-        var rect = floaters.OpenFloaters.Single(f => f.Id == "build").Rect;
-        Assert.Equal((BuildWindow.Spec.DefaultSize.W, BuildWindow.Spec.DefaultSize.H), (rect.W, rect.H));
-        Assert.Equal((21f, 0f), (rect.X, rect.Y));
+        floaters.Resize("build", 500, 800);
+        var rect = floaters.OpenFloaters.Single().Rect;
+        Assert.Equal((500f, 800f), (rect.W, rect.H));
+        floaters.Resize("build", 100, 100);
+        rect = floaters.OpenFloaters.Single().Rect;
+        Assert.Equal((360f, 660f), (rect.W, rect.H));
     }
 
     [Fact]

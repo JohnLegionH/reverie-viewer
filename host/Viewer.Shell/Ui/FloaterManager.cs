@@ -13,7 +13,7 @@ public enum ResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 /// <see cref="FromBottomRight"/>: with no remembered place its right and bottom edges stand that far in from the main view's, as an
 /// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp);
 /// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).</summary>
-public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool FixedSize = false);
+public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true);
 
 /// <summary>How far a window's right and bottom edges stand from the main view's, as an official floater XML's negative right and
 /// bottom values give them.</summary>
@@ -139,7 +139,7 @@ public sealed class FloaterManager
     /// </summary>
     public UiSize FirstOpenSize(FloaterSpec spec)
     {
-        if (spec.FixedSize)
+        if (spec.OpensAtDefault)
             return new UiSize(Math.Min(spec.DefaultSize.W, _bounds.W), Math.Min(spec.DefaultSize.H, _bounds.H));
         var official = OfficialFloaterSizes.Of(spec.Id);
         float w = Math.Max(spec.DefaultSize.W, official?.W ?? 0), h = Math.Max(spec.DefaultSize.H, official?.H ?? 0);
@@ -212,9 +212,6 @@ public sealed class FloaterManager
         var first = spec.FromBottomRight is { } gap
             ? new UiRect(_bounds.Right - gap.Right - size.W, floor - gap.Bottom - size.H, size.W, size.H)
             : new UiRect(_bounds.X + offset, _bounds.Y + offset, size.W, size.H);
-        // a window of a fixed size keeps only its place: a size saved for an earlier layout does not apply to it
-        if (spec.FixedSize && remembered is { } kept)
-            remembered = new UiRect(kept.X, kept.Y, spec.DefaultSize.W, spec.DefaultSize.H);
         var wanted = remembered ?? first;
         var rect = Clamp(spec, wanted);
         if (remembered is null)

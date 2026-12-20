@@ -131,6 +131,9 @@ public sealed class EditContentTab
         foreach (var b in new[] { _open, _properties, _rename, _delete, _copy })
             row.AddChild(b);
         page.AddChild(row);   // above the list: the buttons stay in view however many rows the list has
+        // extra height goes to the list
+        _list.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        page.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
         page.AddChild(_list);
 
         // the item's properties (the official item profile of a task item: name, description, creator, owner, permissions)

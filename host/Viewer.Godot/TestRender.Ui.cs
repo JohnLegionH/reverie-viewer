@@ -374,7 +374,10 @@ public partial class TestRender
         if (scene == "build-contents")
             edit.Receive(new TaskInventoryReceived(G(31), [.. ExampleTaskItems(), ExampleLongTaskItem()]));   // one name too long for the list: it must end in an ellipsis
         // the owner and creator are named as the session's name cache would name them (a neutral example name)
-        var panel = new EditPanel(strings, () => edit, null, new SettingsService(null), () => G(32), id => id == G(32) ? "Test User" : null);
+        var inventory = ExamplePickModel();
+        var panel = new EditPanel(strings, () => edit, () => inventory, new SettingsService(null), () => G(32), id => id == G(32) ? "Test User" : null);
+        // the face's picture is a made-up weave, so the Texture tab is drawn with a picture and no grid
+        panel.TextureTab.AttachPictures(_ => System.Threading.Tasks.Task.FromResult<Viewer.Core.Imaging.DecodedTexture?>(ExampleWeave()), _ => (true, null));
         var spec = Viewer.Shell.Build.BuildWindow.Spec;
         shell.AddFloater(spec, panel);
         panel.ShowTab(scene switch
@@ -393,6 +396,21 @@ public partial class TestRender
         panel.Refresh();
         panelOut?.Invoke(panel);
         return edit;
+    }
+
+    /// <summary>A 64 px two-color weave.</summary>
+    private static Viewer.Core.Imaging.DecodedTexture ExampleWeave()
+    {
+        const int n = 64;
+        var rgba = new byte[n * n * 4];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                bool over = ((x / 8) + (y / 8)) % 2 == 0;
+                int i = (y * n + x) * 4;
+                (rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]) = over ? ((byte)176, (byte)124, (byte)72, (byte)255) : ((byte)112, (byte)76, (byte)44, (byte)255);
+            }
+        return new Viewer.Core.Imaging.DecodedTexture(n, n, rgba, Viewer.Core.Imaging.AlphaClass.Opaque, 3);
     }
 
     /// <summary>

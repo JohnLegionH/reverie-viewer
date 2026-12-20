@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using Viewer.Core.Building;
 using Viewer.Core.Inventory;
@@ -32,7 +33,8 @@ public sealed class EditTextureTab
     private readonly SpinBox _transparency, _glow, _scaleU, _scaleV, _perMetre, _rotation, _offsetU, _offsetV;
     private readonly SpinBox _pbrScaleU, _pbrScaleV, _pbrOffsetU, _pbrOffsetV, _pbrRotation;
     private readonly CheckBox _fullbright;
-    private readonly OptionButton _mapping;
+    private readonly OptionButton _mapping, _shininess, _bumpiness;
+    private readonly AssetSwatch _textureSwatch, _materialSwatch;
     private readonly Button _paste;
     private FacePickerWindows? _pickers;
     private readonly Label _refusal;
@@ -59,9 +61,21 @@ public sealed class EditTextureTab
         _colour = new ColourButton { Name = "colour", TitleKey = "edit.picker.colour.title", TooltipText = strings.Get("colour.swatch.tip") };
         _colour.AccessibilityName = strings.Get("edit.tex.colour");
         _colour.Request = FaceColourRequest;
-        page.AddChild(Line("colour", "edit.tex.colour", _colour));
-        _transparency = Spin(page, "transparency", "edit.tex.transparency", 0, 100, 1, v => new FaceChange(Transparency: (float)v));
-        _glow = Spin(page, "glow", "edit.tex.glow", 0, 1, 0.01, v => new FaceChange(Glow: (float)v));
+        var colourRow = new HBoxContainer { Name = "colour_row" };
+        var colourLine = Line("colour", "edit.tex.colour", _colour);
+        colourLine.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        colourRow.AddChild(colourLine);
+        page.AddChild(colourRow);
+        var seeThrough = new HBoxContainer { Name = "see_through_row" };
+        page.AddChild(seeThrough);
+        _transparency = Spin(seeThrough, "transparency", "edit.tex.transparency", 0, 100, 1, v => new FaceChange(Transparency: (float)v));
+        _glow = Spin(seeThrough, "glow", "edit.tex.glow", 0, 1, 0.01, v => new FaceChange(Glow: (float)v));
+        foreach (var line in seeThrough.GetChildren().OfType<Control>())
+        {
+            line.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            if (line.GetChild(0) is Label label)
+                label.CustomMinimumSize = Vector2.Zero;
+        }
         // the label stands in the label column like its neighbours, with the tick box (no text of its own) beside it; a click on the label ticks it
         _fullbright = new CheckBox { Name = "fullbright" };
         _fullbright.AccessibilityName = strings.Get("edit.tex.fullbright");
@@ -73,7 +87,9 @@ public sealed class EditTextureTab
             fullbrightLabel.MouseFilter = Control.MouseFilterEnum.Stop;
             fullbrightLabel.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } && !_fullbright.Disabled) _fullbright.ButtonPressed = !_fullbright.ButtonPressed; };
         }
-        page.AddChild(fullbrightLine);
+        if (fullbrightLine.GetChild(0) is Control cell)
+            cell.CustomMinimumSize = Vector2.Zero;
+        colourRow.AddChild(fullbrightLine);
 
         _refusal = new Label { Name = "faces_refusal", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         _refusal.AccessibilityName = strings.Get("edit.tex.faces_unknown");
@@ -100,13 +116,22 @@ public sealed class EditTextureTab
         var pbr = _modes[TextureMode.Pbr].Box;
         var media = _modes[TextureMode.Media].Box;
 
+        // the picture's row and, beside it, the name and Upload: two rows to the search, so finding one does not hide the other
+        var texBlock = new HBoxContainer { Name = "texture_block" };
         var texRow = new HBoxContainer { Name = "texture_row" };
+        texBlock.AddChild(texRow);
         texRow.AddChild(LabelCell("texture_label", "edit.tex.texture"));
+        _textureSwatch = Swatch("texture_choose", "edit.tex.texture.tip", ItemKind.Texture, a => _edit()?.EditFaces(new FaceChange(TextureId: a)));
+        texRow.AddChild(_textureSwatch);
+        var texSide = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        texBlock.AddChild(texSide);
         _texture = new Label { Name = "texture_name", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         _texture.AccessibilityName = strings.Get("edit.tex.texture");
-        texRow.AddChild(_texture);
-        texRow.AddChild(Btn("texture_choose", "edit.tex.choose", () => OpenPicker(ItemKind.Texture)));
-        textures.AddChild(texRow);
+        texSide.AddChild(_texture);
+        var upload = Btn("upload_image", "edit.tex.upload", () => _mediaShell?.Shell.Commands.Execute(Viewer.Shell.BuildMenu.ImageCommand));
+        upload.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        texSide.AddChild(upload);
+        textures.AddChild(texBlock);
 
         _mapping = new OptionButton { Name = "mapping" };
         _mapping.AccessibilityName = strings.Get("edit.tex.mapping");
@@ -114,6 +139,18 @@ public sealed class EditTextureTab
         _mapping.AddItem(strings.Get("edit.tex.mapping.planar"), (int)TexGen.Planar);
         _mapping.ItemSelected += i => { if (!_filling) _edit()?.EditFaces(new FaceChange(TexGen: (TexGen)_mapping.GetItemId((int)i))); };
         textures.AddChild(Line("mapping", "edit.tex.mapping", _mapping));
+        // shininess and bumpiness of the face, as the official Texture tab's two lists (panel_tools_texture.xml); a prim without a material
+        _shininess = Choice("shininess", ShininessKeys, v => new FaceChange(Shininess: v));
+        _bumpiness = Choice("bumpiness", BumpinessKeys, v => new FaceChange(Bumpiness: v));
+        var surface = new HBoxContainer { Name = "surface_row" };
+        foreach (var (name, box) in new[] { ("shininess", _shininess), ("bumpiness", _bumpiness) })
+        {
+            var line = new HBoxContainer { Name = name + "_line", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            line.AddChild(new Label { Name = name + "_label", Text = strings.Get("edit.tex." + name), VerticalAlignment = VerticalAlignment.Center });
+            line.AddChild(box);
+            surface.AddChild(line);
+        }
+        textures.AddChild(surface);
         _scaleU = Spin(textures, "scale_u", "edit.tex.scale_u", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatU: (float)v), TexturePanelSpecs.RepeatArrowStep);
         _scaleV = Spin(textures, "scale_v", "edit.tex.scale_v", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatV: (float)v), TexturePanelSpecs.RepeatArrowStep);
         _perMetre = Spin(textures, "per_metre", "edit.tex.per_metre", 0, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), null, TexturePanelSpecs.RepeatArrowStep);
@@ -162,12 +199,13 @@ public sealed class EditTextureTab
         var matRow = new VBoxContainer { Name = "material_row" };
         var matName = new HBoxContainer();
         matName.AddChild(LabelCell("material_label", "edit.tex.material"));
+        _materialSwatch = Swatch("material_choose", "edit.tex.material.tip", ItemKind.Material, a => _edit()?.ApplyMaterial(a));
+        matName.AddChild(_materialSwatch);
         _material = new Label { Name = "material_name", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };   // a long name wraps, it is not cut
         _material.AccessibilityName = strings.Get("edit.tex.material");
         matName.AddChild(_material);
         matRow.AddChild(matName);
         var matButtons = new HFlowContainer();
-        matButtons.AddChild(Btn("material_choose", "edit.tex.material.choose", () => OpenPicker(ItemKind.Material)));
         matButtons.AddChild(Btn("material_remove", "edit.tex.material.remove", () => _edit()?.RemoveMaterial()));
         matRow.AddChild(matButtons);
         pbr.AddChild(matRow);
@@ -187,6 +225,38 @@ public sealed class EditTextureTab
         b.AccessibilityName = b.Text;
         b.Pressed += pressed;
         return b;
+    }
+
+    private static readonly string[] ShininessKeys = ["none", "low", "medium", "high"];
+
+    /// <summary>The official bumpiness list, in the order its values are sent (0 to 17).</summary>
+    private static readonly string[] BumpinessKeys =
+        ["none", "brightness", "darkness", "woodgrain", "bark", "bricks", "checker", "concrete", "crustytile", "cutstone", "discs", "gravel", "petridish", "siding", "stonetile", "stucco", "suction", "weave"];
+
+    private OptionButton Choice(string name, string[] keys, Func<byte, FaceChange> change)
+    {
+        var box = new OptionButton { Name = name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, FitToLongestItem = false };
+        box.AccessibilityName = _s.Get("edit.tex." + name);
+        for (int i = 0; i < keys.Length; i++)
+            box.AddItem(_s.Get($"edit.tex.{name}.{keys[i]}"), i);
+        box.ItemSelected += i => { if (!_filling) _edit()?.EditFaces(change((byte)box.GetItemId((int)i))); };
+        return box;
+    }
+
+    /// <summary>A face's picture: a press opens the chooser, an item of its kind dropped on it goes to the faces.</summary>
+    private AssetSwatch Swatch(string name, string tipKey, ItemKind kind, Action<Guid> apply)
+    {
+        var swatch = new AssetSwatch(name, _s.Get(tipKey)) { Takes = data => AssetSwatch.AssetOf(data, _inventory(), kind) };
+        swatch.Pressed += () => OpenPicker(kind);
+        swatch.Dropped += apply;
+        return swatch;
+    }
+
+    /// <summary>Where the swatches' pictures come from; given by the host.</summary>
+    public void AttachPictures(Func<Guid, Task<Viewer.Core.Imaging.DecodedTexture?>> texture, Func<Guid, (bool, PbrMaterial?)> material)
+    {
+        _textureSwatch.TextureImage = _materialSwatch.TextureImage = texture;
+        _materialSwatch.MaterialAsset = material;
     }
 
     /// <summary>A number box. <paramref name="step"/> is the finest value it holds and shows (the box rounds a value to it, so it is the last
@@ -440,6 +510,8 @@ public sealed class EditTextureTab
                 Set(_glow, shown.Glow);
                 _fullbright.SetPressedNoSignal(shown.Fullbright);
                 _mapping.Select(_mapping.GetItemIndex((int)shown.TexGen));
+                _shininess.Select(shown.Shiny);
+                _bumpiness.Select(Math.Min(shown.Bump, (byte)(BumpinessKeys.Length - 1)));
                 Set(_scaleU, shown.RepeatU);
                 Set(_scaleV, shown.RepeatV);
                 Set(_rotation, shown.Rotation * 180.0 / Math.PI);
@@ -452,6 +524,10 @@ public sealed class EditTextureTab
                 c.Editable = editable;
             _fullbright.Disabled = !editable;
             _mapping.Disabled = !editable;
+            _shininess.Disabled = _bumpiness.Disabled = !editable;
+            _textureSwatch.Disabled = _materialSwatch.Disabled = !editable;
+            _textureSwatch.Show(f?.TextureId ?? Guid.Empty, material: false);
+            _materialSwatch.Show(e?.ShownMaterial ?? Guid.Empty, material: true);
             _colour.Disabled = !editable;
             _paste.Disabled = !(e?.CanPasteFaces ?? false) || !editable;
             RefreshMedia(e);

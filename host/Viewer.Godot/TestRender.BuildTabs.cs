@@ -82,8 +82,12 @@ public partial class TestRender
                         CheckAllInView(frame, panel, $"{tag} {tab} {mode}".TrimEnd(), heights);
                     }
                 }
+                if (scene == "build")
+                    await CheckSwatch(panel, tag);
                 if (h == 1009)
                     await CheckBuildSearch(panel, strings, unfound);
+                if (h == 1009 && scene == "build-contents")
+                    await CheckBuildResize(shell, frame, panel, tag, heights);
                 shell.QueueFree();
                 rig.Viewport.QueueFree();
                 await Frames(2);
@@ -96,6 +100,66 @@ public partial class TestRender
             GD.Print("FAIL " + f);
         GD.Print($"build tabs: {_failures.Count} failures");
         return _failures.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>The face's picture is shown, and takes a texture dragged from the inventory and nothing else.</summary>
+    private async Task CheckSwatch(EditPanel panel, string tag)
+    {
+        (panel.FindChild("tab_texture", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+        (panel.FindChild("texmode_textures", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+        await Frames(6);
+        static Variant Drag(int n) => Variant.From($"00000000-0000-4000-8000-{n:D12}");
+        var texture = panel.FindChild("texture_choose", true, false) as AssetSwatch;
+        var material = panel.FindChild("material_choose", true, false) as AssetSwatch;
+        if (texture is null || material is null)
+        {
+            _failures.Add($"{tag}: the Texture tab has no picture for the texture or the material");
+            return;
+        }
+        if (!texture.HasPicture)
+            _failures.Add($"{tag}: the face's texture shows no picture");
+        var taken = Guid.Empty;
+        void Took(Guid asset) => taken = asset;
+        texture.Dropped += Took;
+        if (!texture._CanDropData(Vector2.Zero, Drag(20)))
+            _failures.Add($"{tag}: the texture picture refuses a dragged texture");
+        else
+            texture._DropData(Vector2.Zero, Drag(20));
+        texture.Dropped -= Took;
+        if (taken != new Guid("00000000-0000-4000-8000-000000000030"))
+            _failures.Add($"{tag}: the dropped texture's asset was {taken}");
+        if (texture._CanDropData(Vector2.Zero, Drag(10)) || material._CanDropData(Vector2.Zero, Drag(20)))
+            _failures.Add($"{tag}: a picture takes a drag that is not of its kind");
+    }
+
+    /// <summary>The window made larger: the fields get wider and the Contents list taller, and everything stays in view.</summary>
+    private async Task CheckBuildResize(ShellRoot shell, FloaterFrame frame, EditPanel panel, string tag, Dictionary<string, float> heights)
+    {
+        async Task<(float Field, float List)> Measure()
+        {
+            (panel.FindChild("tab_general", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(6);
+            float field = (panel.FindChild("name", true, false) as Control)!.Size.X;
+            (panel.FindChild("tab_content", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(6);
+            return (field, (panel.FindChild("contents", true, false) as Control)!.Size.Y);
+        }
+        var small = await Measure();
+        shell.Shell.Floaters.Resize(EditPanel.FloaterId, 700, 900);
+        await Frames(8);
+        var large = await Measure();
+        if (frame.Size.X < 699 || frame.Size.Y < 899)
+            _failures.Add($"{tag}: resized to 700x900 the window is {frame.Size.X:F0}x{frame.Size.Y:F0}");
+        if (large.Field < small.Field + 300)
+            _failures.Add($"{tag}: the name field grew from {small.Field:F0} to {large.Field:F0} units");
+        if (large.List < small.List + 200)
+            _failures.Add($"{tag}: the Contents list grew from {small.List:F0} to {large.List:F0} units");
+        foreach (var tab in BuildTabNames)
+        {
+            (panel.FindChild("tab_" + tab, true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(6);
+            CheckAllInView(frame, panel, $"{tag} large {tab}", heights);
+        }
     }
 
     private void CheckAllInView(FloaterFrame frame, EditPanel panel, string tag, Dictionary<string, float> heights)

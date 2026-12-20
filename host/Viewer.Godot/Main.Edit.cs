@@ -65,6 +65,8 @@ public partial class Main
         // people on the card and in the Contents section are named through the session's name cache (asked for in the next name request)
         _editPanel = new EditPanel(shell.Strings, () => _edit, () => _interactFor?.Inventory, _settings,
             () => _interactFor?.AgentId ?? Guid.Empty, id => _interactFor is { IsEnded: false } named ? named.Names.Get(id) : null);
+        _editPanel.TextureTab.AttachPictures(FetchSwatchImageAsync, id =>
+            _materials is null ? (false, null) : (_materials.TryGet(id, out var m) != Viewer.Shell.MeshAvailability.Pending, m));
         _editPanel.ContentTab.OpenRequested = OpenContentItem;
         _editPanel.ContentTab.Deleted = ContentItemDeleted;
         _editPanel.ContentTab.ScriptRegionOf = () => _interactFor is { IsEnded: false } s ? s.Scripts?.Region ?? Viewer.Core.Inventory.ScriptRegion.None : Viewer.Core.Inventory.ScriptRegion.None;

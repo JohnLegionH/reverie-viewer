@@ -11,11 +11,11 @@ public enum BuildTab { General, Object, Features, Texture, Content, Arrange }
 /// <summary>The groups of the Texture tab, of which one shows at a time, as the official selector's (panel_tools_texture.xml).</summary>
 public enum TextureMode { Textures, Pbr, Media }
 
-/// <summary>The Build window's fixed size: it opens at it whatever was saved, and is not resized; in a main view too small for it,
-/// the tab's own area scrolls.</summary>
+/// <summary>The Build window's size: it first opens at the size its contents need, which is also the smallest it can be made; a
+/// larger size is remembered. In a main view too small for it, the tab's own area scrolls.</summary>
 public static class BuildWindow
 {
-    public static FloaterSpec Spec { get; } = new("build", "edit.title", new UiSize(360, 660), new UiSize(360, 420), Resizable: false, FixedSize: true);
+    public static FloaterSpec Spec { get; } = new("build", "edit.title", new UiSize(360, 660), new UiSize(360, 660), OpensAtDefault: true, GripRow: false);
 
     /// <summary>The controls of a tab (null: the tool area above the tabs), in on-screen order.</summary>
     public static IReadOnlyList<string> ControlsOf(BuildTab? tab) => BuildLayout.Rows.Where(r => r.Tab == tab).Select(r => r.Id).ToArray();
@@ -51,7 +51,7 @@ public static class BuildLayout
     /// <summary>The Texture tab's group that holds a row (null: it shows in every group, or is not on that tab).</summary>
     public static TextureMode? TextureModeOf(string id) => id switch
     {
-        "texture_row" or "mapping" or "scale_u" or "scale_v" or "per_metre" or "texture_rotation" or "offset_u" or "offset_v" or "align_row" or "face_clipboard" => TextureMode.Textures,
+        "texture_row" or "upload_image" or "mapping" or "shininess" or "bumpiness" or "scale_u" or "scale_v" or "per_metre" or "texture_rotation" or "offset_u" or "offset_v" or "align_row" or "face_clipboard" => TextureMode.Textures,
         "material_row" or "pbr_scale_u" or "pbr_scale_v" or "pbr_rotation" or "pbr_offset_u" or "pbr_offset_v" => TextureMode.Pbr,
         "media_row" => TextureMode.Media,
         _ => null,
@@ -147,11 +147,14 @@ public static class BuildLayout
         R("restitution_row", BuildTab.Features, "edit.feat.restitution", "Restitution", "Bounciness", "physics"),
         // Texture
         R("colour", BuildTab.Texture, "edit.tex.colour", "Color", "colour", "tint"),
+        R("fullbright", BuildTab.Texture, "edit.tex.fullbright", "Full Bright", "fullbright"),
         R("transparency", BuildTab.Texture, "edit.tex.transparency", "Transparency %", "alpha", "opacity"),
         R("glow", BuildTab.Texture, "edit.tex.glow", "Glow"),
-        R("fullbright", BuildTab.Texture, "edit.tex.fullbright", "Full Bright", "fullbright"),
         R("texture_row", BuildTab.Texture, "edit.tex.texture", "Texture", "image", "diffuse"),
+        R("upload_image", BuildTab.Texture, "edit.tex.upload", "upload", "upload image", "picture"),
         R("mapping", BuildTab.Texture, "edit.tex.mapping", "Mapping", "planar"),
+        R("shininess", BuildTab.Texture, "edit.tex.shininess", "shine", "shiny"),
+        R("bumpiness", BuildTab.Texture, "edit.tex.bumpiness", "bump", "bump map"),
         R("scale_u", BuildTab.Texture, "edit.tex.scale_u", "Horizontal scale", "repeats"),
         R("scale_v", BuildTab.Texture, "edit.tex.scale_v", "Vertical scale", "repeats"),
         R("per_metre", BuildTab.Texture, "edit.tex.per_metre", "Repeats per meter"),
