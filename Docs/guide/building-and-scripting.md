@@ -175,7 +175,7 @@ If **Edit linked** is on, turn it off first. Reverie tells you if you may not ch
 
 **Build > Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) work on what is selected. The Undo and Redo buttons in the Build window do the same.
 
-Ctrl+Z undoes what you changed in the Build window: moves, turns and sizes, and the name, description, shape, texture, features, flags, permissions, click action and sale settings. It does not undo linking, deleting, media on a face, or changes to an object's contents. One Ctrl+Z takes back one change, and a whole drag of a handle is one change. A new change clears Redo.
+Ctrl+Z undoes what you changed in the Build window: moves, turns and sizes, and the name, description, shape, texture, features, flags, permissions, click action and sale settings. It does not undo linking, deleting, media on a face, or changes to an object's contents. One Ctrl+Z takes back one change, and a whole drag of a handle is one change. A new change clears Redo. Once every change to an object has been taken back, Ctrl+Z does nothing more to it, and Ctrl+Y does nothing past the last change.
 
 ## Grid snapping
 

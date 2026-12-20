@@ -706,7 +706,8 @@ public sealed partial class EditController
     /// <summary>Redo is on when a selected object can be modified (llselectmgr.cpp canRedo).</summary>
     public bool CanRedo => UndoTargets().Any(t => t.Access.CanModify);
 
-    /// <summary>Undo (Ctrl+Z): the last change's old values are sent again; with none kept for the selection the region steps each object back.</summary>
+    /// <summary>Undo (Ctrl+Z): the last change's old values are sent again. With none left, nothing is sent for an object the window has kept
+    /// a step for; the region steps any other selected object back.</summary>
     public bool Undo()
     {
         if (Take(_done) is { } step)
@@ -721,11 +722,12 @@ public sealed partial class EditController
 
     private bool SendUndo()
     {
-        var ids = UndoTargets().Where(t => t.Access.CanModify || t.Access.CanMove).Select(t => t.Id).ToArray();
+        var ids = UndoTargets().Where(t => (t.Access.CanModify || t.Access.CanMove) && !_kept.Contains(t.Id)).Select(t => t.Id).ToArray();
         return ids.Length > 0 && Send(new UndoObjectsIntent(ids));
     }
 
-    /// <summary>Redo (Ctrl+Y): the region repeats a change it undid on each selected object.</summary>
+    /// <summary>Redo (Ctrl+Y): the last change undone is sent again. With none left, nothing is sent for an object the window has kept a step
+    /// for; the region repeats a change it undid on any other selected object.</summary>
     public bool Redo()
     {
         if (Take(_undone) is { } step)
@@ -741,7 +743,7 @@ public sealed partial class EditController
 
     private bool SendRedo()
     {
-        var ids = UndoTargets().Where(t => t.Access.CanModify).Select(t => t.Id).ToArray();
+        var ids = UndoTargets().Where(t => t.Access.CanModify && !_kept.Contains(t.Id)).Select(t => t.Id).ToArray();
         return ids.Length > 0 && Send(new RedoObjectsIntent(ids));
     }
 

@@ -12,8 +12,8 @@ namespace Viewer.Shell.Build;
 /// What Ctrl+Z steps back through. For every change the Build window sends, place, turn and size among them, the value the object had is
 /// kept here and sent again. Stock OpenSim's own undo is not used for these: it keeps no state for a second change of size or turn at one
 /// place (UndoState.Compare), so one step back would skip a change. Changes sent close together (one button press, one color drag) are one
-/// step, and so is a whole handle drag. A step for an object that is not selected waits; with no step for the selection the region is
-/// asked, as before.
+/// step, and so is a whole handle drag. A step for an object that is not selected waits. The region is asked only about an object the
+/// window has kept no step for: its undo of any other would take back a value the window itself sent again.
 /// </summary>
 public sealed partial class EditController
 {
@@ -32,6 +32,9 @@ public sealed partial class EditController
     private readonly List<Step> _done = new(), _undone = new();
 
     private Step? _dragStep;   // the step the handle drag under way adds to
+
+    // every object a step was ever kept for, and its linkset's root: the region's undo and redo are not asked about these again
+    private readonly HashSet<Guid> _kept = new();
 
     private void Record(ActionIntent sent, IReadOnlyList<ActionIntent>? back, IReadOnlyList<uint> locals)
     {
@@ -54,6 +57,8 @@ public sealed partial class EditController
             {
                 step.Objects[local] = o.FullId;
                 step.Roots.Add(root.FullId);
+                _kept.Add(o.FullId);
+                _kept.Add(root.FullId);
             }
         foreach (var b in back)
             Keep(step.Back, b, oldest: true);

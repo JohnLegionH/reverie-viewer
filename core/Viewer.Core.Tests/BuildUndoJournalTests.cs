@@ -187,6 +187,112 @@ public class BuildUndoJournalTests
         Assert.IsType<SetObjectMaterialIntent>(r.Sent[before + 1]);
     }
 
+    [Theory]
+    [InlineData("position")]
+    [InlineData("rotation")]
+    [InlineData("size")]
+    public void Past_the_last_kept_step_Undo_and_Redo_send_nothing(string field)
+    {
+        var r = One();
+        Vector3 pos = new(10, 10, 30), size = new(2, 2, 2);
+        Assert.True(field switch
+        {
+            "position" => r.C.SetPosition(new Vector3(12, 10, 30)),
+            "rotation" => r.C.SetRotation(new Vector3(0, 0, 90)),
+            _ => r.C.SetSize(new Vector3(3, 3, 3)),
+        });
+        var sent = Assert.IsType<UpdateObjectIntent>(r.Sent[^1]);
+        Answer(r, sent.Position ?? pos, sent.Rotation ?? Quaternion.Identity, sent.Scale ?? size);
+        r.Later();
+        int before = r.Sent.Count;
+        Assert.False(r.C.Redo());   // nothing was undone yet
+        Assert.Equal(before, r.Sent.Count);
+        Assert.True(r.C.Undo());
+        Answer(r, pos, Quaternion.Identity, size);
+        r.Later();
+        before = r.Sent.Count;
+        Assert.False(r.C.Undo());
+        Assert.False(r.C.Undo());
+        Assert.Equal(before, r.Sent.Count);
+        Assert.True(r.C.Redo());
+        Answer(r, sent.Position ?? pos, sent.Rotation ?? Quaternion.Identity, sent.Scale ?? size);
+        r.Later();
+        before = r.Sent.Count;
+        Assert.False(r.C.Redo());
+        Assert.Equal(before, r.Sent.Count);
+    }
+
+    // a change to another object clears what could be redone; the first object's steps are still used up, not the region's to take
+    [Fact]
+    public void A_used_up_object_stays_with_the_window_after_another_object_changes()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        r.Prim(3, new Vector3(20, 10, 30));
+        r.Select(1);
+        r.Later();
+        r.C.SetFlags(false, false, true);
+        r.Later();
+        Assert.True(r.C.Undo());
+        r.Later();
+        r.C.SelectMany([3], shift: false);
+        r.C.SetFlags(false, false, true);
+        r.Later();
+        r.C.SelectMany([1], shift: false);
+        int before = r.Sent.Count;
+        Assert.False(r.C.Undo());
+        Assert.False(r.C.Redo());
+        Assert.Equal(before, r.Sent.Count);
+    }
+
+    [Fact]
+    public void A_drag_the_region_answers_between_moves_is_one_step()
+    {
+        var r = One();
+        r.C.SnapEnabled = false;
+        Assert.True(r.C.BeginManip());
+        Assert.True(r.C.ManipMove(new Vector3(1, 0, 0), letGo: false));
+        r.Later();
+        Answer(r, new Vector3(11, 10, 30), Quaternion.Identity, new Vector3(2, 2, 2));
+        Assert.True(r.C.ManipMove(new Vector3(2, 0, 0), letGo: true));
+        r.C.EndManip();
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(10, 10, 30), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Position);
+    }
+
+    [Fact]
+    public void Redo_of_a_drag_goes_to_its_end()
+    {
+        var r = One();
+        r.C.SnapEnabled = false;
+        Assert.True(r.C.BeginManip());
+        Assert.True(r.C.ManipMove(new Vector3(1, 0, 0), letGo: false));
+        Assert.True(r.C.ManipMove(new Vector3(2, 0, 0), letGo: true));
+        r.C.EndManip();
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.True(r.C.Redo());
+        Assert.Equal(new Vector3(12, 10, 30), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Position);
+    }
+
+    [Fact]
+    public void One_replaced_local_id_of_two_stops_the_step()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        r.Prim(2, new Vector3(20, 10, 30));
+        r.Select(1, 2);
+        r.Later();
+        r.C.SetLocked(true);
+        r.Later();
+        r.World.ApplyObject(Sim, new PrimData(1, G(9), 0, 0, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(2, 2, 2), Interaction: new PrimInteraction(0, Own)));
+        r.C.SelectMany([1, 2], shift: false);
+        int before = r.Sent.Count;
+        r.C.Undo();
+        Assert.DoesNotContain(r.Sent.Skip(before), i => i is SetObjectLockedIntent);
+    }
+
     [Fact]
     public void A_change_to_another_object_is_left_alone()
     {
