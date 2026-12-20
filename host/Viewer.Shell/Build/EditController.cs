@@ -507,6 +507,7 @@ public sealed partial class EditController
         if (starts.Count == 0)
             return false;
         _manip = starts;
+        _dragStep = null;
         _held = null;
         _turned = null;
         _manipPivot = Pivot ?? starts[0].Position;
@@ -705,15 +706,13 @@ public sealed partial class EditController
     /// <summary>Redo is on when a selected object can be modified (llselectmgr.cpp canRedo).</summary>
     public bool CanRedo => UndoTargets().Any(t => t.Access.CanModify);
 
-    /// <summary>Undo (Ctrl+Z): the region steps each selected object back to the state it kept before its last change.</summary>
+    /// <summary>Undo (Ctrl+Z): the last change's old values are sent again; with none kept for the selection the region steps each object back.</summary>
     public bool Undo()
     {
         if (Take(_done) is { } step)
         {
             _undone.Add(step);
             bool sent = Replay(Enumerable.Reverse(step.Back));
-            if (step.Region)
-                sent |= SendUndo();
             Changed?.Invoke();
             return sent;
         }
@@ -734,8 +733,6 @@ public sealed partial class EditController
             _done.Add(step);
             step.At = long.MinValue / 2;   // a later change starts its own step
             bool sent = Replay(step.Forward);
-            if (step.Region)
-                sent |= SendRedo();
             Changed?.Invoke();
             return sent;
         }

@@ -9,41 +9,45 @@ using Viewer.Core.World;
 namespace Viewer.Shell.Build;
 
 /// <summary>
-/// What Ctrl+Z steps back through. A region keeps only an object's place, turn and size for its own Undo, so for every other change the
-/// Build window sends, the value the object had is kept here and sent again. Changes sent close together (one button press, one color
-/// drag) are one step. A step for an object that is not selected waits; with no step for the selection the region is asked, as before.
+/// What Ctrl+Z steps back through. For every change the Build window sends, place, turn and size among them, the value the object had is
+/// kept here and sent again. Stock OpenSim's own undo is not used for these: it keeps no state for a second change of size or turn at one
+/// place (UndoState.Compare), so one step back would skip a change. Changes sent close together (one button press, one color drag) are one
+/// step, and so is a whole handle drag. A step for an object that is not selected waits; with no step for the selection the region is
+/// asked, as before.
 /// </summary>
 public sealed partial class EditController
 {
     private const int UndoDepth = 64;
     private const long OneActionMs = 250;
 
-    /// <param name="Back">The messages that put the old values back; empty for a change the region's own Undo takes back.</param>
     private sealed class Step
     {
         // each object the step names, by the local id its messages carry and the id that stays its own: a local id is only the region's
         public readonly Dictionary<uint, Guid> Objects = new();
         public readonly HashSet<Guid> Roots = new();
         public readonly List<ActionIntent> Back = new(), Forward = new();
-        public bool Region;
         public long At;
     }
 
     private readonly List<Step> _done = new(), _undone = new();
 
+    private Step? _dragStep;   // the step the handle drag under way adds to
+
     private void Record(ActionIntent sent, IReadOnlyList<ActionIntent>? back, IReadOnlyList<uint> locals)
     {
-        bool region = sent is UpdateObjectIntent or MoveLinksetsIntent;
-        if (!region && back is not { Count: > 0 })
+        if (back is not { Count: > 0 })
             return;
         long now = _clock();
-        var step = _done.Count > 0 && now - _done[^1].At <= OneActionMs ? _done[^1] : null;
+        var step = _manip is not null && _dragStep is not null && _done.Contains(_dragStep) ? _dragStep
+            : _done.Count > 0 && now - _done[^1].At <= OneActionMs ? _done[^1] : null;
         if (step is null)
         {
             _done.Add(step = new Step());
             if (_done.Count > UndoDepth)
                 _done.RemoveAt(0);
         }
+        if (_manip is not null)
+            _dragStep = step;
         step.At = now;
         foreach (var local in locals)
             if (Find(local) is { } o && Find(RootOf(local)) is { } root)
@@ -51,14 +55,29 @@ public sealed partial class EditController
                 step.Objects[local] = o.FullId;
                 step.Roots.Add(root.FullId);
             }
-        if (region)
-            step.Region = true;
-        else
-        {
-            step.Back.AddRange(back!);
-            step.Forward.Add(sent);
-        }
+        foreach (var b in back)
+            Keep(step.Back, b, oldest: true);
+        Keep(step.Forward, sent, oldest: false);
         _undone.Clear();
+    }
+
+    /// <summary>Adds a message to a step's list. Places, turns and sizes of one object are kept as one message: the oldest value of each
+    /// to go back to, the newest to go forward to, so a long drag is not replayed message by message.</summary>
+    private static void Keep(List<ActionIntent> list, ActionIntent intent, bool oldest)
+    {
+        if (intent is UpdateObjectIntent u)
+        {
+            int at = list.FindIndex(i => i is UpdateObjectIntent x && x.LocalId == u.LocalId && x.Linkset == u.Linkset);
+            if (at >= 0)
+            {
+                var had = (UpdateObjectIntent)list[at];
+                var (first, then) = oldest ? (had, u) : (u, had);
+                list[at] = first with { Position = first.Position ?? then.Position, Rotation = first.Rotation ?? then.Rotation,
+                    Scale = first.Scale ?? then.Scale, Uniform = had.Uniform || u.Uniform };
+                return;
+            }
+        }
+        list.Add(intent);
     }
 
     private Step? Take(List<Step> from)
@@ -86,10 +105,12 @@ public sealed partial class EditController
     {
         switch (intent)
         {
-            case UpdateObjectIntent u:
-                return ([u.LocalId], null);
+            case UpdateObjectIntent u when Find(u.LocalId) is { } o:
+                return ([u.LocalId], [u with { Position = u.Position is null ? null : o.Position,
+                    Rotation = u.Rotation is null ? null : o.Rotation, Scale = u.Scale is null ? null : o.Scale }]);
             case MoveLinksetsIntent m:
-                return ([.. m.Moves.Select(x => x.LocalId)], null);
+                return ([.. m.Moves.Select(x => x.LocalId)], [.. m.Moves.Where(x => Find(x.LocalId) is not null)
+                    .Select(x => new UpdateObjectIntent(x.LocalId, Find(x.LocalId)!.Position, null, null, true))]);
             case SetObjectFlagsIntent f when Find(f.LocalId) is { } o:
             {
                 uint flags = o.Interaction?.Flags ?? 0;

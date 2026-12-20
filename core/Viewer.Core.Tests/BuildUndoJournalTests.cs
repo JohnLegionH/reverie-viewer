@@ -14,8 +14,8 @@ using Xunit;
 namespace Viewer.Core.Tests;
 
 /// <summary>
-/// Ctrl+Z after a change made in the Build window puts that change back, one step per action: place, turn and size by the region's own
-/// undo, everything the region does not keep by sending the old value again. Also shininess and bumpiness, and a texture or material
+/// Ctrl+Z after a change made in the Build window puts that change back, one step per action: place, turn, size and every
+/// other change by sending the old value again (stock OpenSim's own undo skips a repeated size or turn). Also shininess and bumpiness, and a texture or material
 /// dropped on a face. In-memory world and a test clock; each test builds its own.
 /// </summary>
 public class BuildUndoJournalTests
@@ -66,16 +66,73 @@ public class BuildUndoJournalTests
         return r;
     }
 
+    // what the region's answer to a change leaves in the world
+    private static void Answer(Rig r, Vector3 pos, Quaternion turn, Vector3 size) =>
+        r.World.ApplyObject(Sim, new PrimData(1, G(1), 0, 0, pos, turn, size, Interaction: new PrimInteraction(0, Own)));
+
     [Fact]
-    public void A_size_change_is_undone_and_redone_by_the_region()
+    public void A_size_change_is_undone_by_sending_the_old_size_and_redone()
     {
         var r = One();
         Assert.True(r.C.SetSize(new Vector3(3, 3, 3)));
+        var sent = r.Sent[^1];
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(3, 3, 3));
         r.Later();
         Assert.True(r.C.Undo());
-        Assert.Equal([G(1)], Assert.IsType<UndoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
+        var back = Assert.IsType<UpdateObjectIntent>(r.Sent[^1]);
+        Assert.Equal((new Vector3(10, 10, 30), (Quaternion?)null, new Vector3(2, 2, 2)), (back.Position, back.Rotation, back.Scale));
         Assert.True(r.C.Redo());
-        Assert.Equal([G(1)], Assert.IsType<RedoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
+        Assert.Equal(sent, r.Sent[^1]);
+    }
+
+    // stock OpenSim keeps no state for a second change of size or turn at one place, so each step's old value is the window's to keep
+    [Fact]
+    public void Each_of_two_size_changes_is_one_undo()
+    {
+        var r = One();
+        Assert.True(r.C.SetSize(new Vector3(3, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(3, 2, 2));
+        r.Later();
+        Assert.True(r.C.SetSize(new Vector3(4, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(4, 2, 2));
+        r.Later();
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(3, 2, 2), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Scale);
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(2, 2, 2), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Scale);
+    }
+
+    [Fact]
+    public void A_place_and_a_turn_are_each_one_undo()
+    {
+        var r = One();
+        Assert.True(r.C.SetPosition(new Vector3(12, 10, 30)));
+        Answer(r, new Vector3(12, 10, 30), Quaternion.Identity, new Vector3(2, 2, 2));
+        r.Later();
+        Assert.True(r.C.SetRotation(new Vector3(0, 0, 90)));
+        r.Later();
+        Assert.True(r.C.Undo());
+        var turn = Assert.IsType<UpdateObjectIntent>(r.Sent[^1]);
+        Assert.Equal((Quaternion.Identity, (Vector3?)null), (turn.Rotation, turn.Scale));
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(10, 10, 30), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Position);
+    }
+
+    [Fact]
+    public void A_handle_drag_with_a_pause_in_it_is_one_undo()
+    {
+        var r = One();
+        r.C.SnapEnabled = false;
+        Assert.True(r.C.BeginManip());
+        Assert.True(r.C.ManipMove(new Vector3(1, 0, 0), letGo: false));
+        r.Later();
+        Assert.True(r.C.ManipMove(new Vector3(2, 0, 0), letGo: true));
+        r.C.EndManip();
+        r.Later();
+        int before = r.Sent.Count;
+        Assert.True(r.C.Undo());
+        Assert.Equal(1, r.Sent.Count - before);
+        Assert.Equal(new Vector3(10, 10, 30), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Position);
     }
 
     [Fact]
@@ -111,7 +168,7 @@ public class BuildUndoJournalTests
         Assert.True(r.C.SetSize(new Vector3(3, 3, 3)));
         r.Later();
         Assert.True(r.C.Undo());
-        Assert.IsType<UndoObjectsIntent>(r.Sent[^1]);
+        Assert.IsType<UpdateObjectIntent>(r.Sent[^1]);
         Assert.True(r.C.Undo());
         Assert.IsType<SetObjectFlagsIntent>(r.Sent[^1]);
     }
