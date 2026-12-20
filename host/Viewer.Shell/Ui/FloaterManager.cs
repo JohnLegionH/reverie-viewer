@@ -148,6 +148,10 @@ public sealed class FloaterManager
         return new UiSize(MathF.Round(w), MathF.Round(h));
     }
 
+    /// <summary>The tallest a window grows to fit its content: the main view's height, or the space above the dock while it shows, so a
+    /// window made for its content does not cover the dock's buttons.</summary>
+    public float FitHeight => Math.Clamp(_dockTop ?? _bounds.Bottom, _bounds.Y, _bounds.Bottom) - _bounds.Y;
+
     /// <summary>Raised after any change a view must redraw for (open, close, move, resize, focus, bounds).</summary>
     public event Action? Changed;
 
@@ -414,7 +418,7 @@ public sealed class FloaterManager
     public bool OpenedAtFirstSize(string id) => IndexOf(id) >= 0 && _firstOpening.Contains(id);
 
     /// <summary>
-    /// Makes an open window at least as large as its content needs, in width and in height, up to the whole main view (never smaller than
+    /// Makes an open window at least as large as its content needs, in width and in height, up to the whole main view, or the space above the dock while it shows (never smaller than
     /// it was); true when that changed it. The shell asks each time a window opens, whether it opened at its first-open size or at a
     /// remembered one, so a remembered size that is too small for what the window holds now (a newer version's added controls, a page
     /// that is larger than the one it was last closed on) is grown. A later drag can still make the window smaller than its content
@@ -428,9 +432,13 @@ public sealed class FloaterManager
             return false;
         var r = _open[at].Rect;
         float w = Math.Max(r.W, Math.Min(width, _bounds.W));
-        float h = Math.Max(r.H, Math.Min(height, _bounds.H));
+        float h = Math.Max(r.H, Math.Min(height, FitHeight));
         // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
         var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
+        // a window that grew down past the dock moves up, so it ends where the dock begins (as far up as the main view allows)
+        float dockFloor = _bounds.Y + FitHeight;
+        if (h > r.H && grown.Bottom > dockFloor)
+            grown = grown with { Y = Math.Max(_bounds.Y, dockFloor - grown.H) };
         var fitted = Clamp(_specs[id], grown);
         if (fitted == r)
             return false;

@@ -328,7 +328,10 @@ public partial class FloaterFrame : PanelContainer
             }
             else
                 more = ScrolledAway(c);
-            extra = new Vector2(Math.Max(extra.X, more.X), extra.Y + more.Y);
+            // children side by side share the height (their widths add); children one under another share the width (their heights add)
+            extra = node is HBoxContainer
+                ? new Vector2(extra.X + more.X, Math.Max(extra.Y, more.Y))
+                : new Vector2(Math.Max(extra.X, more.X), extra.Y + more.Y);
         }
         return extra;
     }

@@ -128,13 +128,13 @@ public partial class TestRender
                 var r = frame.GetGlobalRect();
                 var hid = FitHidden(frame);
                 // the room the view has: the largest a window can be is the main view itself
-                bool room = need.X <= floaters.Bounds.W + 0.5f && need.Y <= floaters.Bounds.H + 0.5f;
+                bool room = need.X <= floaters.Bounds.W + 0.5f && need.Y <= floaters.FitHeight + 0.5f;
                 string hint = frame.ScrollHintText();
-                rows.AppendLine(string.Join('\t', name, label, F(r.Size.X), F(r.Size.Y), F(need.X), F(need.Y), F(floaters.Bounds.W), F(floaters.Bounds.H), F(hid.X), F(hid.Y), room ? 1 : 0, hint.Length > 0 ? 1 : 0));
+                rows.AppendLine(string.Join('\t', name, label, F(r.Size.X), F(r.Size.Y), F(need.X), F(need.Y), F(floaters.Bounds.W), F(floaters.FitHeight), F(hid.X), F(hid.Y), room ? 1 : 0, hint.Length > 0 ? 1 : 0));
                 if (room && (hid.X > 1 || hid.Y > 1))
-                    problems.Add($"{name} {label}: the view has room ({need.X:0}x{need.Y:0} needed, {floaters.Bounds.W:0}x{floaters.Bounds.H:0} view) but {hid.X:0} wide and {hid.Y:0} high is hidden in a window of {r.Size.X:0}x{r.Size.Y:0}");
+                    problems.Add($"{name} {label}: the view has room ({need.X:0}x{need.Y:0} needed, {floaters.Bounds.W:0}x{floaters.FitHeight:0} view) but {hid.X:0} wide and {hid.Y:0} high is hidden in a window of {r.Size.X:0}x{r.Size.Y:0}");
                 if (!room)
-                    overs.Add($"{name} {label}: needs {need.X:0}x{need.Y:0}, view {floaters.Bounds.W:0}x{floaters.Bounds.H:0}");
+                    overs.Add($"{name} {label}: needs {need.X:0}x{need.Y:0}, view {floaters.Bounds.W:0}x{floaters.FitHeight:0}");
                 if ((hid.X > 1 || hid.Y > 1) && hint.Length == 0)
                     problems.Add($"{name} {label}: content scrolls ({hid.X:0} wide, {hid.Y:0} high hidden) and the window does not say so");
             }

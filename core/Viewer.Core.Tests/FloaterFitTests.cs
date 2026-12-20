@@ -101,4 +101,17 @@ public class FloaterFitTests
         m.Close("panel");
         Assert.Equal(new UiRect(0, 0, 300, 250), places.Get("panel"));
     }
+
+    [Fact]
+    public void With_the_dock_shown_a_window_grows_only_to_the_space_above_it()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.SetDockTop(1000);
+        m.Open("panel");
+        Assert.Equal(1000, m.FitHeight);
+        Assert.True(m.FitToContent("panel", 500, 5000));
+        Assert.Equal(1000, m.RectOf("panel")!.Value.Bottom);
+        m.SetDockTop(null);
+        Assert.Equal(1080, m.FitHeight);
+    }
 }
