@@ -100,7 +100,7 @@ The card at the top shows how many objects are selected and their **land impact*
 
 ### Position, size and rotation
 
-Type exact numbers for **Position**, **Size** and **Rotation**, then press Enter. There are **Copy** and **Paste** buttons for position, size, rotation, all three, or the object's shape settings. **Snap to grid** is a tick here too.
+These are on the **Object** tab, under the ticks **Locked**, **Physical**, **Temporary** and **Phantom**. Type exact numbers for **Position**, **Size** and **Rotation**, then press Enter. There are **Copy** and **Paste** buttons for position, size, rotation, all three, or the object's shape settings. **Snap to grid** is a tick here too.
 
 ### Shape
 
@@ -138,14 +138,13 @@ Every colour box in Reverie opens the same **Color Picker**.
 
 ![The colour picker](../../fixtures/ui/golden-ui-colourpicker-classic-vulkan.png)
 
-### Object
+### General tab
 
 - **Name** and **Description**.
 - **Creator** and **Owner**.
 - Permissions: **Share with group**, **Anyone can move**, **Anyone can copy**, and what the **Next owner can** do (Modify, Copy, Transfer).
 - **For sale**: tick it, choose the sale type (**Copy**, **Contents** or **Original**) and set the price in L$. A price of 0 is allowed. The controls are greyed for an object that is not yours or that you cannot transfer, and show nothing definite when the selected objects differ. When every selected object was still on Touch or Buy, putting it up for sale also sets **Buy**, and taking it off sale sets **Touch**.
 - **When left-clicked**: what a left click on the object does: **Touch (default)**, **Sit on object**, **Buy object**, **Pay object**, **Open**, **Zoom** or **Ignore object**, or **None** (the click does nothing). It goes to every part of the selected object. **Buy object** is refused for an object that is not for sale. **Pay object** is set with a warning when no script takes money. **Zoom** moves the camera to frame the object. **Ignore object** lets clicks pass through the object while the Build window is closed. The play and open-media actions that media controls set are not run, because Reverie shows no media on a prim yet.
-- **Locked**, **Physical**, **Temporary** and **Phantom**.
 - **Edit linked**, **Select Only My Objects**, and the **Link** and **Unlink** buttons.
 
 ### Features tab
