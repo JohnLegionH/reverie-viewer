@@ -158,6 +158,18 @@ public class BuildUndoJournalTests
         Assert.Equal([G(9)], Assert.IsType<UndoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
     }
 
+    // the official viewer's face byte: shininess in the top two bits, bumpiness in the low five, full bright between them
+    [Fact]
+    public void Shininess_and_bumpiness_share_the_face_byte_as_the_official_viewer_packs_them()
+    {
+        var current = new LibreMetaverse.Primitive.TextureEntry(LibreMetaverse.UUID.Zero);
+        var face = new FaceSettings(Guid.Empty, new Rgba(1, 1, 1, 1), 1, 1, 0, 0, 0, default, false, 0) { Shiny = 2, Bump = 5 };
+        var packet = Viewer.Core.Protocol.LmvEdit.Image(LibreMetaverse.UUID.Zero, LibreMetaverse.UUID.Zero, 1, current, [new FaceEdit(0, face)]);
+        var bytes = packet!.ObjectData[0].TextureEntry;
+        var sent = new LibreMetaverse.Primitive.TextureEntry(bytes, 0, bytes.Length).FaceTextures[0]!;
+        Assert.Equal(0x85, (byte)sent.Shiny | (byte)sent.Bump | (sent.Fullbright ? 0x20 : 0));
+    }
+
     [Fact]
     public void Shininess_and_bumpiness_go_to_the_faces_and_are_undone()
     {
