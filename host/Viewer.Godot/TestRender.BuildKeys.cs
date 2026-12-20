@@ -153,7 +153,7 @@ public partial class TestRender
         await TypeInto(Find<LineEdit>("build_search"), "size", Key.Enter);
         var search = Find<LineEdit>("build_search");
         await Check("search box, Enter", mayHold: !search.IsEditing());
-        search.Text = "";
+        search.Text = string.Empty;
         search.ReleaseFocus();
         // Enter once more after a value opens the chat bar: it holds the keyboard with nothing typed and nothing to undo
         shell.SetConnected(true);
