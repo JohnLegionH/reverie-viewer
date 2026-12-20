@@ -363,7 +363,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
     private byte _lastState, _lastFlags;   // the render state and flag bytes of the last update, for a send that only changes the far distance (under _movementLock)
 
     /// <summary>
-    /// The settings every session's client gets (map section 9, item 1):
+    /// The settings every session's client gets:
     /// APPEARANCE-PASSIVE (hazard 3): SendAppearance off, so LibreMetaverse never fetches
     /// wearables at login and never sends AgentSetAppearance (the gateway saw it persist a partial look once).
     /// No library asset cache (the content store is ours). StoreLandPatches off: LibreMetaverse's fixed 16x16
