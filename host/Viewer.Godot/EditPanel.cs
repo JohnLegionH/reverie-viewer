@@ -290,7 +290,9 @@ public partial class EditPanel : VBoxContainer
             var chosen = tab;
             button.Pressed += () => ShowTab(chosen);
             tabRow.AddChild(button);
-            var page = new ScrollContainer { Name = "tabpage_" + name, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, Visible = false };
+            var page = new ScrollContainer { Name = "tabpage_" + name, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, Visible = false,
+                // never squeezed to nothing: in a view too small even for the tool area the whole window scrolls and the tab keeps this much
+                CustomMinimumSize = new Vector2(0, 120) };
             var body = new VBoxContainer { Name = name + "_page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             body.AddThemeConstantOverride("separation", 1);
             page.AddChild(body);
