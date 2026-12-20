@@ -510,11 +510,22 @@ public partial class ShellRoot : Control
     {
         if (ChordOf(k) is not { } chord)
             return false;
-        bool typing = GetViewport().GuiGetFocusOwner() is LineEdit { Editable: true } or TextEdit { Editable: true };
+        // typing is a box being edited: a line box keeps the keyboard after Enter without being edited any more
+        bool typing = GetViewport().GuiGetFocusOwner() switch
+        {
+            LineEdit line => line.Editable && line.IsEditing(),
+            TextEdit text => text.Editable && !NothingToUndo(text, chord),
+            _ => false,
+        };
         if (MenuShortcuts.Route(MenuViews(), chord, typing) is not { CommandId: { } command })
             return false;
         return Shell.Commands.Execute(command);
     }
+
+    /// <summary>Ctrl+Z or Ctrl+Y over an empty field with nothing typed to take back or bring back (the chat bar an Enter opened): the
+    /// field has no use for the key, so it goes to the menus' Undo and Redo.</summary>
+    private static bool NothingToUndo(TextEdit text, KeyChord chord) =>
+        chord is { Control: true, Alt: false, Key: "Z" or "Y" } && text.Text.Length == 0 && !text.HasUndo() && !text.HasRedo();
 
     /// <summary>A key event as a menu shortcut's chord: a letter, a digit, a full stop or a comma with its modifier keys; null for any other key.</summary>
     public static KeyChord? ChordOf(InputEventKey k)

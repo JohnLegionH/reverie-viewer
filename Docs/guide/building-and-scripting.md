@@ -24,7 +24,7 @@ You build in a region that lets you. On land you do not own, you can often still
 | F2, Delete (in the Content list) | Rename, delete the chosen item |
 | Ctrl+S, Ctrl+F (in a script or notecard window) | Save, find |
 
-In a text field, Ctrl+Z and Ctrl+Y undo and redo the typing, not the object.
+While you are typing in a text field, Ctrl+Z and Ctrl+Y undo and redo the typing, not the object. After Enter, or in an empty chat bar with nothing to take back, they work on the object again.
 
 ## Build mode and the four tools
 
