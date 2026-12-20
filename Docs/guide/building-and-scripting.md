@@ -110,11 +110,16 @@ Choose a **Building block type**: Box, Cylinder, Prism, Sphere, Torus, Tube or R
 
 This is where you change the object's surface. It is the Texture tab of other viewers. If you picked faces, the change goes to those faces. Otherwise it goes to the whole object.
 
-- **Texture**: press **Choose from inventory**, or **Local file...** to try a file from your own computer. A local texture shows only on your computer until you upload it.
+- **Texture**: the face's texture is shown as a picture. Click it to open the chooser (from your inventory, or **Local file...** to try a file from your own computer, which shows only on your computer until you upload it), or drag a texture from Inventory onto it. **Upload image...** opens the image upload.
+- **Shine** (None, Low, Medium, High) and **Bump** (the usual list of bump patterns) for prim faces without a material.
 - **Color**: click the swatch to open the colour picker. See below.
 - **Transparency %**, **Glow** and **Full Bright**.
 - **Mapping**, **Horizontal scale** and **Vertical scale**, **Rotation degrees**, **Horizontal offset** and **Vertical offset**, and **Align** for planar faces.
-- **Material**: press **Choose material from inventory** to give the face a PBR material. **Remove** takes it off again. Scale, offset and rotation of the material have their own boxes. If your inventory has no material, the window says "No materials in your inventory".
+- **Material** (PBR): click its picture, or drag a material from Inventory onto it. **Remove** takes it off again. Scale, offset and rotation of the material have their own boxes. If your inventory has no material, the window says "No materials in your inventory".
+
+You can also drag a texture or a material from Inventory straight onto an object in the world: it goes on the face under the pointer, or on every face if you hold Shift. This works only on objects you may modify.
+
+The Build window can be made larger by dragging an edge or a corner, and it remembers the size. The extra room widens the boxes and lengthens the Content list.
 
 ### The colour picker
 
@@ -170,7 +175,7 @@ If **Edit linked** is on, turn it off first. Reverie tells you if you may not ch
 
 **Build > Undo** (Ctrl+Z) and **Redo** (Ctrl+Y) work on what is selected. The Undo and Redo buttons in the Build window do the same.
 
-Undo covers moves, turns and resizes. It does not cover shape, texture, name, linking or deleting. On an OpenSimulator grid, the region remembers only the last few steps for a few minutes. A new change clears Redo.
+Ctrl+Z undoes what you changed in the Build window: moves, turns and sizes, and the name, description, shape, texture, features, flags, permissions, click action and sale settings. It does not undo linking, deleting, media on a face, or changes to an object's contents. On an OpenSimulator grid, the region remembers moves, turns and sizes for only a few steps and a few minutes. A new change clears Redo.
 
 ## Grid snapping
 
@@ -383,6 +388,6 @@ Reverie does not upload rigged (skinned) models yet. A model with more than 8 ma
 
 - The Land tool (shaping and selecting land).
 - Rigged mesh upload.
-- Undo for changes other than moves, turns and resizes.
+- Undo for linking, deleting, media and contents.
 
 See also [Keyboard shortcuts](keyboard-shortcuts.md) and [Fixing problems](fixing-problems.md).
