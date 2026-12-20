@@ -168,7 +168,7 @@ $ready = Wait-Until { $r = @(0..3 | ForEach-Object { OwnObj $locals[$_] }); if (
 Check "0 four upright boxes of 1, 1.5, 2 and 2.5 m stand in a row" ([bool]$ready) (($ready | ConvertTo-Json -Compress -Depth 4))
 if (-not $ready) { Finish 1 }
 [void](Interact @{ action = "aim"; x = $baseX; y = [double]$me[1]; z = $z; distance = 24 }); Start-Sleep -Milliseconds 1500
-if (-not (ClickCtl "section_arrange")) { Check "0b the Arrange section header is on screen" $false "not shown"; Finish 1 }
+if (-not (ClickCtl "tab:arrange")) { Check "0b the Arrange tab is on screen" $false "not shown"; Finish 1 }
 $opened = EditUntil { param($s) $true }
 function LoY($o) { [double]$o.y - [double]$o.sx / 2 }
 function HiY($o) { [double]$o.y + [double]$o.sx / 2 }

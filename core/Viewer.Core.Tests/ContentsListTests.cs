@@ -88,18 +88,6 @@ public class ContentsListTests
         Assert.DoesNotContain(locked.Sent, i => i is RemoveObjectItemIntent);
     }
 
-    // ---------------- the Contents section ----------------
-
-    [Fact]
-    public void Contents_is_the_first_section_of_the_Build_window_and_opens_for_an_object_that_holds_something()
-    {
-        Assert.Equal(BuildSection.Contents, BuildLayout.Sections[0]);
-        Assert.True(BuildLayout.ContentsOpenFor(1));
-        Assert.True(BuildLayout.ContentsOpenFor(12));
-        Assert.False(BuildLayout.ContentsOpenFor(0));
-        Assert.False(BuildLayout.ContentsOpenFor(null));   // not read yet
-    }
-
     // ---------------- the handles after a drag ----------------
 
     private static (BuildFeaturesTabTests.Rig R, EditController C, Func<long> Clock, Action<long> Advance) Dragged()

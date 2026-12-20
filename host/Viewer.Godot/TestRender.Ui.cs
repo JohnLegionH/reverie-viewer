@@ -72,7 +72,7 @@ public partial class TestRender
         "inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
         "permission", "inspect", "land", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview",
         "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "build",
-        "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
+        "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
@@ -330,21 +330,6 @@ public partial class TestRender
         return window;
     }
 
-    /// <summary>Scrolls the Build window so the section's card is at the top of its view (the section comes after others and may be below the fold).</summary>
-    private async Task ScrollSectionToTop(ShellRoot shell, string section)
-    {
-        if (shell.FindChild("section_box_" + section, true, false) is not Control box)
-            return;
-        ScrollContainer? scroll = null;
-        for (Node? n = box.GetParent(); n is not null && scroll is null; n = n.GetParent())
-            scroll = n as ScrollContainer;
-        if (scroll is not null && box.GetParent() is Control card)
-        {
-            scroll.ScrollVertical = (int)(card.GetGlobalRect().Position.Y - scroll.GetGlobalRect().Position.Y + scroll.ScrollVertical);
-            await Frames(4);
-        }
-    }
-
 
     /// <summary>The Build window with an example box selected (the Edit tool; a hollowed, twisted box), on an in-memory world with no
     /// session or grid. <paramref name="scene"/>: "build" every section closed (each shows its summary); "build-look" only Look open;
@@ -357,7 +342,13 @@ public partial class TestRender
         world.BeginRegion(sim, new Viewer.Core.Session.RegionInfo("Example", 1000, 1000, 256, 256, false));
         const uint own = Viewer.Core.Interaction.ObjectFlagBits.YouOwner | Viewer.Core.Interaction.ObjectFlagBits.Modify | Viewer.Core.Interaction.ObjectFlagBits.Move
             | Viewer.Core.Interaction.ObjectFlagBits.Copy | Viewer.Core.Interaction.ObjectFlagBits.Transfer;
-        var shape = Viewer.Core.Meshing.PrimShape.Box with { ProfileHollow = 0.5, PathTwist = 0.5 };
+        // the sphere and the torus show the building block rows the box does not
+        var shape = scene switch
+        {
+            "build-sphere" => Viewer.Core.Building.ShapeRules.OfKind(Viewer.Core.Building.PrimKind.Sphere),
+            "build-torus" => Viewer.Core.Building.ShapeRules.OfKind(Viewer.Core.Building.PrimKind.Torus),
+            _ => Viewer.Core.Meshing.PrimShape.Box with { ProfileHollow = 0.5, PathTwist = 0.5 },
+        };
         world.ApplyObject(sim, new Viewer.Core.World.PrimData(1, G(31), 0, 0, new System.Numerics.Vector3(128.5f, 64.25f, 22.1f),
             Viewer.Core.Building.EditNumbers.FromEulerDegrees(new System.Numerics.Vector3(0, 0, 30)), new System.Numerics.Vector3(10f, 10f, 0.2f), Interaction: new Viewer.Core.World.PrimInteraction(scene == "build-object" ? Viewer.Core.Interaction.ClickAction.Buy : (byte)0, own), Shape: shape));
         var edit = new Viewer.Shell.Build.EditController(world, _ => new ActionResult(ActionStatus.Sent));
@@ -384,12 +375,19 @@ public partial class TestRender
             edit.Receive(new TaskInventoryReceived(G(31), [.. ExampleTaskItems(), ExampleLongTaskItem()]));   // one name too long for the list: it must end in an ellipsis
         // the owner and creator are named as the session's name cache would name them (a neutral example name)
         var panel = new EditPanel(strings, () => edit, null, new SettingsService(null), () => G(32), id => id == G(32) ? "Test User" : null);
-        shell.AddFloater(new FloaterSpec(EditPanel.FloaterId, "edit.title", new UiSize(460, 680), new UiSize(400, 520)), panel);
-        foreach (var section in Viewer.Shell.Build.BuildLayout.Sections)
-            panel.SetOpen(section, scene is "build-look" or "build-media" && section == Viewer.Shell.Build.BuildSection.Look
-                || scene == "build-contents" && section == Viewer.Shell.Build.BuildSection.Contents
-                || scene == "build-object" && section == Viewer.Shell.Build.BuildSection.Object
-                || scene == "build-placement" && section is Viewer.Shell.Build.BuildSection.Placement or Viewer.Shell.Build.BuildSection.Shape);
+        var spec = Viewer.Shell.Build.BuildWindow.Spec;
+        shell.AddFloater(spec, panel);
+        panel.ShowTab(scene switch
+        {
+            "build-placement" or "build-torus" or "build-sphere" => Viewer.Shell.Build.BuildTab.Object,
+            "build-features" => Viewer.Shell.Build.BuildTab.Features,
+            "build-look" or "build-media" => Viewer.Shell.Build.BuildTab.Texture,
+            "build-contents" => Viewer.Shell.Build.BuildTab.Content,
+            "build-arrange" => Viewer.Shell.Build.BuildTab.Arrange,
+            _ => Viewer.Shell.Build.BuildTab.General,
+        });
+        if (scene == "build-media")
+            panel.TextureTab.ShowMode(Viewer.Shell.Build.TextureMode.Media);
         if (scene == "build-search")
             panel.SearchText = "hollow";
         panel.Refresh();
@@ -446,7 +444,9 @@ public partial class TestRender
         // --tr-ui-small-window: not a larger picture but the same one, the window staying the smallest supported size on screen, so at
         // 150 and 200 percent the layout has that much less room (a by-hand look, not a case of the render set: it has no golden)
         bool smallWindow = OS.GetCmdlineUserArgs().Contains("--tr-ui-small-window");
-        int picW = smallWindow ? 1152 : UiWidth * pct / 100, picH = smallWindow ? 648 : UiHeight * pct / 100;
+        // the Build scenes are drawn in a taller view (720 units), one the whole window fits
+        int viewH = scene.StartsWith("build", StringComparison.Ordinal) ? 720 : UiHeight;
+        int picW = smallWindow ? 1152 : UiWidth * pct / 100, picH = smallWindow ? 648 : viewH * pct / 100;
         var strings = StringTable.English();
         // NV_UI_NORESTYLE=1: the windows as the classic look built them, for the before list of controls (NV_UI_CONTROLS=1)
         ReverieRestyle.Enabled = System.Environment.GetEnvironmentVariable("NV_UI_NORESTYLE") != "1";
@@ -730,7 +730,7 @@ public partial class TestRender
                     "land" => InteractFeature.LandId,
                     "personal" => PersonalLightingFeature.FloaterId,
                     "media-settings" => MediaSettingsWindow.FloaterId,
-                    "build" or "build-look" or "build-media" or "build-placement" or "build-search" or "build-contents" or "build-create" or "build-object" => EditPanel.FloaterId,
+                    "build" or "build-look" or "build-media" or "build-placement" or "build-search" or "build-contents" or "build-create" or "build-object" or "build-features" or "build-arrange" => EditPanel.FloaterId,
                     "colourpicker" or "texturepicker" or "gridoptions" or "takefolder" or "objectcontents" or "buy" or "objectinfo" or "addons" or "addon-ao" or "addon-rlv" => "",
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
@@ -847,107 +847,12 @@ public partial class TestRender
             contentsPanel.ContentTab.CloseMenu();   // the picture shows the list without the menu over the row ends, where a long name must end in an ellipsis
             await Frames(4);
         }
-        if (scene == "build-object" && shell.FindChild("section_box_object", true, false) is Control objectBox)
-        {
-            // the Object section is below the fold: the window is scrolled so its card is at the top, and its controls must be in view
-            await Frames(4);
-            ScrollContainer? objectScroll = null;
-            for (Node? n = objectBox.GetParent(); n is not null && objectScroll is null; n = n.GetParent())
-                objectScroll = n as ScrollContainer;
-            if (objectScroll is not null && objectBox.GetParent() is Control objectCard)
-            {
-                objectScroll.ScrollVertical = (int)(objectCard.GetGlobalRect().Position.Y - objectScroll.GetGlobalRect().Position.Y + objectScroll.ScrollVertical);
-                await Frames(4);
-                // then to the sale and click rows, which the case exists to show: their top a little below the top of the view
-                if (shell.FindChild("sale_row", true, false) is Control saleRow)
-                {
-                    objectScroll.ScrollVertical = (int)(saleRow.GetGlobalRect().Position.Y - objectScroll.GetGlobalRect().Position.Y + objectScroll.ScrollVertical - 60);
-                    await Frames(4);
-                    var sv = objectScroll.GetGlobalRect();
-                    var clickBottom = (shell.FindChild("click_row", true, false) as Control)?.GetGlobalRect().End.Y ?? float.MaxValue;
-                    if (clickBottom > sv.End.Y)
-                        _failures.Add($"build-object: the click action row ({clickBottom:F0}) is below the Build window's view ({sv.End.Y:F0})");
-                }
-                else
-                    _failures.Add("build-object: the For sale row was not found");
-            }
-            else
-                _failures.Add("build-object: the Object section's scroll area was not found");
-        }
-        if (scene == "build-placement" && shell.FindChild("rotation_line", true, false) is Control rotationLine)
-        {
-            // the Placement section is open above the Shape section: the window is scrolled to the Rotation row, so the last three-value row, the
-            // copy and paste buttons and the first Shape rows are in the picture (Position and Size stand above it, checked by the layout check)
-            await Frames(4);
-            ScrollContainer? placeScroll = null;
-            for (Node? n = rotationLine.GetParent(); n is not null && placeScroll is null; n = n.GetParent())
-                placeScroll = n as ScrollContainer;
-            if (placeScroll is not null)
-            {
-                placeScroll.ScrollVertical = (int)(rotationLine.GetGlobalRect().Position.Y - placeScroll.GetGlobalRect().Position.Y + placeScroll.ScrollVertical - 8);
-                await Frames(4);
-            }
-        }
-        if (scene is "build-look" or "build-media" && shell.FindChild("section_box_look", true, false) is Control lookBox)
-        {
-            // the case shows the open Look section: its body must be in the Build window's view, not below the fold
-            await Frames(4);
-            ScrollContainer? lookScroll = null;
-            for (Node? n = lookBox.GetParent(); n is not null && lookScroll is null; n = n.GetParent())
-                lookScroll = n as ScrollContainer;
-            var body = lookBox.FindChild("look_page", false, false) as Control;
-            if (lookScroll is not null && lookBox.GetParent() is Control lookCard)
-            {
-                // Contents comes first and Look is below the fold: the window is scrolled so the Look section's card is at the top
-                lookScroll.ScrollVertical = (int)(lookCard.GetGlobalRect().Position.Y - lookScroll.GetGlobalRect().Position.Y + lookScroll.ScrollVertical);
-                await Frames(4);
-                if (scene == "build-media" && lookBox.FindChild("media_row", true, false) is Control mediaRow)
-                {
-                    // the Media row is low in the Texture tab: the window is scrolled so the row and its three buttons are in view
-                    lookScroll.ScrollVertical = (int)(mediaRow.GetGlobalRect().Position.Y - lookScroll.GetGlobalRect().Position.Y + lookScroll.ScrollVertical - 120);
-                    await Frames(4);
-                }
-            }
-            if (lookScroll is null || body is null)
-                _failures.Add("build-look: the Look section's body or its scroll area was not found");
-            else
-            {
-                var view = lookScroll.GetGlobalRect();
-                var b = body.GetGlobalRect();
-                _result["look_in_view"] = new { view = new[] { view.Position.Y, view.End.Y }, body = new[] { b.Position.Y, b.End.Y } };
-                var target = scene == "build-media" && lookBox.FindChild("media_row", true, false) is Control mr ? mr.GetGlobalRect() : b;   // the media scene shows the Media row, the look scene the section body
-                if (target.Position.Y < view.Position.Y - 0.5f || target.Position.Y + 24 > view.End.Y)
-                    _failures.Add($"build-look: the Look section's body ({b.Position.Y:F0}) is not in the Build window's view ({view.Position.Y:F0} to {view.End.Y:F0})");
-            }
-        }
         if (scene == "build-contents")
         {
-            CheckBuildLayout(shell, scene, pct, contentsPanel, " as opened");   // the window as it opens: the Contents buttons must be whole there too
-            await ScrollSectionToTop(shell, "contents");   // the Contents card at the top of the window: its buttons are checked there, and the picture shows them
-        }
-        if (scene.StartsWith("build", StringComparison.Ordinal))
-        {
             CheckBuildLayout(shell, scene, pct, contentsPanel);
-            // and again in the Build window's smallest size (400 x 520), where the same layout rules hold
-            FloaterFrame? buildFrame = null;
-            for (Node? n = shell.FindChild("edit_panel", true, false); n is not null && buildFrame is null; n = n.GetParent())
-                buildFrame = n as FloaterFrame;
-            if (buildFrame is not null)
-            {
-                var keepSize = buildFrame.Size;
-                buildFrame.Size = new Vector2(400, 520);
-                await Frames(6);
-                if (scene == "build-contents")
-                    await ScrollSectionToTop(shell, "contents");
-                CheckBuildLayout(shell, scene, pct, contentsPanel, " smallest");
-                buildFrame.Size = keepSize;   // the picture is of the window at its usual size
-                await Frames(6);
-                if (scene == "build-contents")
-                    await ScrollSectionToTop(shell, "contents");
-            }
-            else
-                _failures.Add($"{scene}@{pct}: the Build window's frame was not found, so its smallest size was not checked");
         }
+        if (scene.StartsWith("build", StringComparison.Ordinal) && scene != "build-contents")
+            CheckBuildLayout(shell, scene, pct, contentsPanel);
         if (loginShown is not null && loginShown.ById["password"] is LineEdit field && loginShown.ById["reveal"] is Control eye)
         {
             // the field's text area ends where its face's right margin begins; the show button must start at or after it

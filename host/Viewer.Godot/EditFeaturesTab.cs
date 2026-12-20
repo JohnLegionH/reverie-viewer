@@ -42,17 +42,18 @@ public sealed class EditFeaturesTab
         _inventory = inventory;
         _owner = owner;
 
+        page.AddThemeConstantOverride("separation", 1);
         _flexible = Check(page, "flexible", "edit.feat.flexible", on => _edit()?.SetFlexible(on));
-        _softness = Spin(page, _flexControls, "softness", "edit.feat.softness", 0, 3, 1, SendFlex);
-        _flexGravity = Spin(page, _flexControls, "flex_gravity", "edit.feat.gravity", -10, 10, 0.5, SendFlex);
-        _drag = Spin(page, _flexControls, "drag", "edit.feat.drag", 0, 10, 0.5, SendFlex);
-        _wind = Spin(page, _flexControls, "wind", "edit.feat.wind", 0, 10, 0.5, SendFlex);
-        _tension = Spin(page, _flexControls, "tension", "edit.feat.tension", 0, 10, 0.5, SendFlex);
-        _forceX = Spin(page, _flexControls, "force_x", "edit.feat.force_x", -10, 10, 0.01, SendFlex);
-        _forceY = Spin(page, _flexControls, "force_y", "edit.feat.force_y", -10, 10, 0.01, SendFlex);
-        _forceZ = Spin(page, _flexControls, "force_z", "edit.feat.force_z", -10, 10, 0.01, SendFlex);
+        var flexGrid = Pairs(page, "flex_grid");
+        _softness = Spin(flexGrid, _flexControls, "softness", "edit.feat.softness", 0, 3, 1, SendFlex);
+        _flexGravity = Spin(flexGrid, _flexControls, "flex_gravity", "edit.feat.gravity", -10, 10, 0.5, SendFlex);
+        _drag = Spin(flexGrid, _flexControls, "drag", "edit.feat.drag", 0, 10, 0.5, SendFlex);
+        _wind = Spin(flexGrid, _flexControls, "wind", "edit.feat.wind", 0, 10, 0.5, SendFlex);
+        _tension = Spin(flexGrid, _flexControls, "tension", "edit.feat.tension", 0, 10, 0.5, SendFlex);
+        _forceX = Spin(flexGrid, _flexControls, "force_x", "edit.feat.force_x", -10, 10, 0.01, SendFlex);
+        _forceY = Spin(flexGrid, _flexControls, "force_y", "edit.feat.force_y", -10, 10, 0.01, SendFlex);
+        _forceZ = Spin(flexGrid, _flexControls, "force_z", "edit.feat.force_z", -10, 10, 0.01, SendFlex);
 
-        page.AddChild(new HSeparator());
         _light = Check(page, "light", "edit.feat.light", on => _edit()?.SetLight(on));
         var colourRow = new HBoxContainer { Name = "light_colour_row" };
         // the light's colour opens the shared colour picker; its changes are sent as they are made and Cancel sends the old colour again
@@ -71,35 +72,51 @@ public sealed class EditFeaturesTab
         _lightControls.Add(choose);
         _lightControls.Add(clear);
         page.AddChild(colourRow);
-        _intensity = Spin(page, _lightControls, "intensity", "edit.feat.intensity", 0, 1, 0.05, SendLight);
-        _fov = Spin(page, _lightControls, "fov", "edit.feat.fov", 0, 3, 0.1, SendLight);
-        _radius = Spin(page, _lightControls, "light_radius", "edit.feat.radius", 0, 20, 0.5, SendLight);
-        _focus = Spin(page, _lightControls, "focus", "edit.feat.focus", -20, 20, 0.5, SendLight);
-        _falloff = Spin(page, _lightControls, "falloff", "edit.feat.falloff", 0, 2, 0.25, SendLight);
-        _ambiance = Spin(page, _lightControls, "ambiance", "edit.feat.ambiance", 0, 1, 0.05, SendLight);
+        var lightGrid = Pairs(page, "light_grid");
+        _intensity = Spin(lightGrid, _lightControls, "intensity", "edit.feat.intensity", 0, 1, 0.05, SendLight);
+        _fov = Spin(lightGrid, _lightControls, "fov", "edit.feat.fov", 0, 3, 0.1, SendLight);
+        _radius = Spin(lightGrid, _lightControls, "light_radius", "edit.feat.radius", 0, 20, 0.5, SendLight);
+        _focus = Spin(lightGrid, _lightControls, "focus", "edit.feat.focus", -20, 20, 0.5, SendLight);
+        _falloff = Spin(lightGrid, _lightControls, "falloff", "edit.feat.falloff", 0, 2, 0.25, SendLight);
+        _ambiance = Spin(lightGrid, _lightControls, "ambiance", "edit.feat.ambiance", 0, 1, 0.05, SendLight);
 
-        page.AddChild(new HSeparator());
-        page.AddChild(new Label { Name = "shape_type_label", Text = strings.Get("edit.feat.shape_type") });
+        var shapeLine = new HBoxContainer { Name = "shape_type_line" };
+        shapeLine.AddChild(new Label { Name = "shape_type_label", Text = strings.Get("edit.feat.shape_type"), CustomMinimumSize = new Vector2(EditPanel.LabelColumn, 0) });
         _shape = new OptionButton { Name = "shape_type" };
         _shape.AccessibilityName = strings.Get("edit.feat.shape_type");
         _shape.AddItem(strings.Get("edit.feat.shape_type.prim"), FeatureRules.ShapePrim);
         _shape.AddItem(strings.Get("edit.feat.shape_type.none"), FeatureRules.ShapeNone);
         _shape.AddItem(strings.Get("edit.feat.shape_type.convex"), FeatureRules.ShapeConvex);
         _shape.ItemSelected += _ => SendPhysics();
-        page.AddChild(_shape);
+        _shape.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        shapeLine.AddChild(_shape);
+        page.AddChild(shapeLine);
         _physicsControls.Add(_shape);
-        page.AddChild(new Label { Name = "feat_material_label", Text = strings.Get("edit.feat.material") });
+        var materialLine = new HBoxContainer { Name = "feat_material_line" };
+        materialLine.AddChild(new Label { Name = "feat_material_label", Text = strings.Get("edit.feat.material"), CustomMinimumSize = new Vector2(EditPanel.LabelColumn, 0) });
         _material = new OptionButton { Name = "feat_material" };
         _material.AccessibilityName = strings.Get("edit.feat.material");
         for (int i = 0; i < FeatureRules.Materials.Count; i++)
             _material.AddItem(strings.Get("edit.feat.material." + FeatureRules.Materials[i]), i);
         _material.ItemSelected += i => { if (!_filling) _edit()?.SetMaterial(_material.GetItemId((int)i)); };
-        page.AddChild(_material);
+        _material.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        materialLine.AddChild(_material);
+        page.AddChild(materialLine);
         _physicsControls.Add(_material);
-        _gravity = Spin(page, _physicsControls, "physics_gravity", "edit.feat.physics_gravity", -1, 28, 1, SendPhysics);
-        _friction = Spin(page, _physicsControls, "friction", "edit.feat.friction", 0, 255, 0.1, SendPhysics);
-        _density = Spin(page, _physicsControls, "density", "edit.feat.density", 1, 22587, 0.1, SendPhysics);
-        _restitution = Spin(page, _physicsControls, "restitution", "edit.feat.restitution", 0, 1, 0.01, SendPhysics);
+        var physicsGrid = Pairs(page, "physics_grid");
+        _gravity = Spin(physicsGrid, _physicsControls, "physics_gravity", "edit.feat.physics_gravity", -1, 28, 1, SendPhysics);
+        _friction = Spin(physicsGrid, _physicsControls, "friction", "edit.feat.friction", 0, 255, 0.1, SendPhysics);
+        _density = Spin(physicsGrid, _physicsControls, "density", "edit.feat.density", 1, 22587, 0.1, SendPhysics);
+        _restitution = Spin(physicsGrid, _physicsControls, "restitution", "edit.feat.restitution", 0, 1, 0.01, SendPhysics);
+    }
+
+    /// <summary>Two columns of name and number, as the official panel pairs them.</summary>
+    private static GridContainer Pairs(Container page, string name)
+    {
+        var grid = new GridContainer { Name = name, Columns = 2 };
+        grid.AddThemeConstantOverride("v_separation", 1);
+        page.AddChild(grid);
+        return grid;
     }
 
     private Button Btn(string name, string key, Action pressed)
@@ -121,14 +138,16 @@ public sealed class EditFeaturesTab
 
     private SpinBox Spin(Container page, List<Control> group, string name, string key, double min, double max, double step, Action changed)
     {
-        var row = new HBoxContainer { Name = name + "_row" };
-        row.AddChild(new Label { Name = name + "_label", Text = _s.Get(key), CustomMinimumSize = new Vector2(150, 0) });
+        var row = new HBoxContainer { Name = name + "_row", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        row.AddChild(new Label { Name = name + "_label", Text = _s.Get(key), CustomMinimumSize = new Vector2(EditPanel.PairLabelColumn, 0), ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, TooltipText = _s.Get(key), MouseFilter = Control.MouseFilterEnum.Stop });
         // the arrows move by the official increment; a value shown or typed keeps its own decimals (a step of 0.5 would round gravity 0.3)
         var s = new SpinBox
         {
             Name = name, MinValue = min, MaxValue = max, Step = step >= 1 ? step : 0.001, CustomArrowStep = step, AllowGreater = false, AllowLesser = false,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AccessibilityName = _s.Get(key),
         };
+        s.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 2);
         s.ValueChanged += _ => { if (!_filling) changed(); };
         row.AddChild(s);
         page.AddChild(row);

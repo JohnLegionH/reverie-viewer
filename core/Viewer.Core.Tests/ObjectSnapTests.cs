@@ -309,13 +309,10 @@ public class ObjectSnapTests
     // ---------------- the Build window ----------------
 
     [Fact]
-    public void The_window_has_a_findable_row_and_the_closed_placement_line_says_when_it_is_on()
+    public void The_window_has_a_findable_row()
     {
+        // it is in the tool area, above the tabs, beside Snap
         var s = StringTable.English();
-        Assert.Contains(BuildLayout.Search("snap to objects", s), r => r.Id == "snap_objects" && r.Section == BuildSection.Placement);
-        var facts = new BuildFacts(Position: new(1, 2, 3), Size: Vector3.One);
-        string off = BuildLayout.Summary(BuildSection.Placement, facts, s);
-        Assert.Equal(off + ", snaps to objects", BuildLayout.Summary(BuildSection.Placement, facts with { SnapToObjects = true }, s));
-        Assert.DoesNotContain("objects", off);
+        Assert.Contains(BuildLayout.Search("snap to objects", s), r => r.Id == "snap_objects" && r.Tab is null);
     }
 }

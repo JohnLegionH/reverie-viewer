@@ -182,7 +182,7 @@ if (-not $linkedOk) { Finish 1 }
 $root = [uint32](@($linkedOk | Where-Object { [uint32]$_.parent -eq 0 })[0].local)
 $kids = @($locals | Where-Object { $_ -ne $root })
 [void](Interact @{ action = "aim"; x = ($baseX + 1.0); y = ($baseY + 3); z = $z; distance = 24 }); Start-Sleep -Milliseconds 1500
-if (-not (ClickCtl "section_arrange")) { Check "0c the Arrange section header is on screen" $false "not shown"; Finish 1 }
+if (-not (ClickCtl "tab:arrange")) { Check "0c the Arrange tab is on screen" $false "not shown"; Finish 1 }
 function World($list) { @($list | Sort-Object { [uint32]$_.local }) }
 function AngleDeg($a, $b) {
     $d = [math]::Abs($a[0] * $b[0] + $a[1] * $b[1] + $a[2] * $b[2] + $a[3] * $b[3])

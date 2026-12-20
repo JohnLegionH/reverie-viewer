@@ -131,14 +131,6 @@ public class PluralStringTests
         Assert.Equal(expected, S.Get("gesture.step.wait_time", new Counted("count.seconds", seconds, seconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
 
     [Fact]
-    public void The_Build_window_summary_says_one_item_for_one_in_the_contents()
-    {
-        // BuildLayout draws "{n} items" for a count that is not 0; 1 must read "1 item"
-        string src = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Shell", "Build", "BuildLayout.cs"));
-        Assert.Contains("new Counted(\"count.items\", c)", src);
-    }
-
-    [Fact]
     public void Every_noun_has_a_one_and_an_other_form_with_the_number_in_it_and_the_pseudo_table_does_not_bracket_twice()
     {
         var nouns = S.Keys.Where(k => k.StartsWith("count.", StringComparison.Ordinal) && k.EndsWith(".one", StringComparison.Ordinal))
@@ -225,7 +217,7 @@ public class PluralStringTests
         "chat.typing.many",                  // three or more are typing: "{1} others" is 2 or more
         "edit.selected",                     // shown only for 2 or more objects
         "upload.notice.many.textures", "upload.notice.many.objects",   // the notice for one upload has its own string
-        "edit.summary.faces", "edit.card.prims", "edit.card.faces",   // the callers use the "_one" strings for 1
+        "edit.card.prims", "edit.card.faces",   // the callers use the "_one" strings for 1
         "texture.preview.size",              // "{0}" is "width x height"
         "notecard.count",                    // "{1}" is the fixed byte limit
         "appearance.group.more",             // "{0}" is a group's name, not a count

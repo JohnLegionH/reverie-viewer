@@ -422,6 +422,8 @@ public partial class TestRender : Node
             return await LoginScreenRun(loginTable, Arg(args, "--tr-golden="));   // the login screen against its golden (TestRender.LoginScreen.cs)
         if (Arg(args, "--tr-logincard=") is { } loginCard)
             return await LoginCardRun(loginCard, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=") == "unbounded");   // the login card at the test window's size (TestRender.LoginCard.cs)
+        if (Array.IndexOf(args, "--tr-buildtabs") >= 0)
+            return await BuildTabsRun();   // the Build window's tabs: every control in view (TestRender.BuildTabs.cs)
         if (Arg(args, "--tr-ui=") is { } uiScene)
             return await UiSceneRun(uiScene, Arg(args, "--tr-theme=") ?? ThemePresets.Classic, Arg(args, "--tr-alter=") == "wrongtoken", Arg(args, "--tr-golden="));   // one interface scene against its golden (TestRender.Ui.cs)
         if (Arg(args, "--tr-handles=") is { } handles)

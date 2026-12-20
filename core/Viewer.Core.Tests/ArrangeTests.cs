@@ -367,29 +367,13 @@ public class ArrangeTests
     private static readonly StringTable S = StringTable.English();
 
     [Fact]
-    public void The_arrange_section_sits_between_placement_and_shape_and_its_rows_are_found_by_search()
+    public void The_Arrange_tab_is_last_and_its_rows_are_found_by_search()
     {
-        var sections = BuildLayout.Sections.ToList();
-        Assert.Equal(sections.IndexOf(BuildSection.Placement) + 1, sections.IndexOf(BuildSection.Arrange));
-        Assert.Equal(sections.IndexOf(BuildSection.Arrange) + 1, sections.IndexOf(BuildSection.Shape));
-        Assert.Contains(BuildLayout.Rows, r => r.Section == BuildSection.Arrange && r.Id == "align_axis");
+        Assert.Equal(BuildTab.Arrange, Enum.GetValues<BuildTab>()[^1]);
+        Assert.Contains(BuildLayout.Rows, r => r.Tab == BuildTab.Arrange && r.Id == "align_axis");
         var hits = BuildLayout.Search("align", S);
         Assert.Contains(hits, h => h.Id == "align_axis");
-        Assert.Contains(BuildSection.Arrange, BuildLayout.SectionsOf(hits));
-    }
-
-    [Fact]
-    public void The_arrange_summary_counts_the_linksets_and_says_when_align_needs_more()
-    {
-        Assert.Equal("3 linksets: align, distribute, mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 3), S));
-        Assert.Equal("1 linkset: mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 1), S));
-        Assert.Equal("Nothing selected", BuildLayout.Summary(BuildSection.Arrange, null, S));
-    }
-
-    [Fact]
-    public void The_arrange_section_starts_closed()
-    {
-        Assert.DoesNotContain(BuildSection.Arrange, BuildLayout.OpenByDefault);
+        Assert.Contains(BuildTab.Arrange, BuildLayout.TabsOf(hits));
     }
 
     // ---------------- distribute ----------------
@@ -545,12 +529,10 @@ public class ArrangeTests
     }
 
     [Fact]
-    public void Distribute_has_its_row_in_the_arrange_section_and_is_found_by_search()
+    public void Distribute_has_its_row_on_the_Arrange_tab_and_is_found_by_search()
     {
-        Assert.Contains(BuildLayout.Rows, r => r.Section == BuildSection.Arrange && r.Id == "distribute_axis");
-        Assert.Contains(BuildLayout.Rows, r => r.Section == BuildSection.Arrange && r.Id == "distribute_mode");
+        Assert.Contains(BuildLayout.Rows, r => r.Tab == BuildTab.Arrange && r.Id == "distribute_axis");
+        Assert.Contains(BuildLayout.Rows, r => r.Tab == BuildTab.Arrange && r.Id == "distribute_mode");
         Assert.Contains(BuildLayout.Search("distribute", S), h => h.Id == "distribute_mode");
-        Assert.Equal("4 linksets: align, distribute, mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 4), S));
-        Assert.Equal("2 linksets: align, mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 2), S));
     }
 }

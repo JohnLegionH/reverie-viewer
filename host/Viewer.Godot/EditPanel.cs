@@ -14,13 +14,12 @@ using Viewer.Shell.Build;
 namespace Viewer.Godot;
 
 /// <summary>
-/// The Build window, one column top to bottom: a settings search; the tools as one segmented row (Focus, Grab, Edit, Create, Land); the
-/// Edit modes as a second row (Move, Rotate, Stretch, Face) with Undo and Redo beside it; a hint line saying what the tool does and what
-/// Ctrl and Ctrl+Shift change; a card naming the selection; and collapsible sections (Placement, Shape, Look, Object, Behaviour,
-/// Contents) that each show a one-line summary while closed and are remembered open or closed. The controls and their behaviour are the
-/// official build floater's (floater_tools.xml, read as behaviour), as before; only the layout changed. What the layout decides (rows,
-/// summaries, the hint, the search, the remembered sections) is in <see cref="BuildLayout"/>, tested without the engine. It only shows what
-/// <see cref="EditController"/> holds and hands every change to it. Main thread only.
+/// The Build window, laid out as the official build floater (floater_tools.xml, read as behaviour): a settings search; the tool area
+/// (Focus, Grab, Edit, Create with Undo and Redo; Move, Rotate, Stretch, Select Face; Stretch Both Sides, Stretch Textures, Snap;
+/// Edit linked, Link, Unlink; the Create shapes while Create is the tool); a hint line; one line naming the selection; and the tabs
+/// General, Object, Features, Texture, Content and our Arrange, the last one shown remembered. Each tab scrolls on its own in a view
+/// too small for the window. What the layout decides (which tab holds what, the hint, the search) is in <see cref="BuildLayout"/>,
+/// tested without the engine. It only shows what <see cref="EditController"/> holds and hands every change to it. Main thread only.
 /// </summary>
 public partial class EditPanel : VBoxContainer
 {
@@ -30,9 +29,12 @@ public partial class EditPanel : VBoxContainer
     /// absent, not shown greyed). Set when the land tools are built.</summary>
     private static bool LandToolBuilt => EditController.LandToolBuilt;
 
-    /// <summary>The width of the label column: every label of Placement, Shape, Look and Object stands in a column this wide with its control
-    /// beside it (UI-STANDARD U1).</summary>
-    internal const float LabelColumn = 150;
+    /// <summary>The width of the label column: every label of a one-column tab stands in a column this wide with its control beside it
+    /// (UI-STANDARD U1).</summary>
+    internal const float LabelColumn = 112;
+
+    /// <summary>The narrower label columns of the two-column tabs (Object and Features).</summary>
+    internal const float ShapeLabelColumn = 72, PairLabelColumn = 74;
 
     private static Label LabelCell(string name, string text) => new() { Name = name, Text = text, CustomMinimumSize = new Vector2(LabelColumn, 0), VerticalAlignment = VerticalAlignment.Center };
 
@@ -46,22 +48,22 @@ public partial class EditPanel : VBoxContainer
         return line;
     }
 
-    private sealed record SectionParts(BuildSection Id, Button Header, Label Summary, VBoxContainer Body, Control Card);
+    private sealed record TabParts(Button Button, ScrollContainer Page, VBoxContainer Body);
 
     private readonly StringTable _s;
     private readonly Func<EditController?> _edit;
     private readonly Dictionary<BuildTool, Button> _tools = new();
     private readonly Dictionary<ManipMode, Button> _manips = new();
-    private readonly HFlowContainer _manipRow;
     private readonly PanelContainer _manipTrack;
-    private readonly RvCard _card;
+    private readonly HBoxContainer _card, _linkRow;
+    private readonly GridContainer _editOptions;
     private readonly Button _faceMode, _undo, _redo;
     private readonly CheckBox _linked, _snap, _snapObjects, _both, _stretchTex, _ownedOnly;
     private readonly Label _counts;
     private readonly Label _status, _hint, _cardName, _cardPicked, _cardOwner, _searchStatus;
     private readonly LineEdit _search;
-    private readonly Dictionary<BuildSection, SectionParts> _sections = new();
-    private readonly BuildSectionMemory _memory;
+    private readonly Dictionary<BuildTab, TabParts> _tabs = new();
+    private readonly BuildTabMemory _memory;
     private readonly HashSet<Control> _hiddenBySearch = new();
     private bool _ctrlHeld, _shiftHeld;
     public Button Link { get; }
@@ -116,10 +118,12 @@ public partial class EditPanel : VBoxContainer
         _s = strings;
         _edit = edit;
         _names = names;
-        _memory = new BuildSectionMemory(settings ?? new SettingsService(null));
+        _memory = new BuildTabMemory(settings ?? new SettingsService(null));
         Name = "edit_panel";
         SizeFlagsVertical = SizeFlags.ExpandFill;
-        AddThemeConstantOverride("separation", 6);
+        AddThemeConstantOverride("separation", 2);
+        // the window is as narrow as the official one, so its controls are drawn with the caption size
+        Theme = new Theme { DefaultFontSize = UiTheme.Tokens.FontCaption };
 
         // ---------------- the settings search ----------------
         _search = new LineEdit
@@ -141,8 +145,9 @@ public partial class EditPanel : VBoxContainer
         _searchStatus = new Label { Name = "search_status", Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart, ThemeTypeVariation = ReverieStyle.Caption };
         AddChild(_searchStatus);
 
-        // ---------------- the tools: one segmented row ----------------
-        var toolTrack = new PanelContainer { Name = "tools_track", ThemeTypeVariation = ReverieStyle.Track };
+        // ---------------- the tools: one segmented row, with Undo and Redo beside it ----------------
+        var toolRow = new HBoxContainer { Name = "tool_row" };
+        var toolTrack = new PanelContainer { Name = "tools_track", ThemeTypeVariation = ReverieStyle.Track, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var tools = new HBoxContainer { Name = "tools" };
         tools.AddThemeConstantOverride("separation", 2);
         foreach (var (tool, key) in new[] { (BuildTool.Focus, "edit.tool.focus"), (BuildTool.Move, "edit.tool.move"), (BuildTool.Edit, "edit.tool.edit"),
@@ -160,15 +165,23 @@ public partial class EditPanel : VBoxContainer
             _tools[tool] = b;
         }
         toolTrack.AddChild(tools);
-        AddChild(toolTrack);
+        toolRow.AddChild(toolTrack);
+        _undo = new Button { Name = "undo", Text = strings.Get("edit.undo"), TooltipText = strings.Get("edit.undo.tip") };
+        _undo.AccessibilityName = strings.Get("edit.undo.tip");
+        _undo.Pressed += () => { _edit()?.Undo(); Refresh(); };
+        _redo = new Button { Name = "redo", Text = strings.Get("edit.redo"), TooltipText = strings.Get("edit.redo.tip") };
+        _redo.AccessibilityName = strings.Get("edit.redo.tip");
+        _redo.Pressed += () => { _edit()?.Redo(); Refresh(); };
+        toolRow.AddChild(_undo);
+        toolRow.AddChild(_redo);
+        AddChild(toolRow);
 
-        // ---------------- the Edit modes, with Undo and Redo beside them ----------------
+        // ---------------- the Edit modes ----------------
         // Move, Rotate, Stretch or Face: which handles the Edit and Grab tools show (floater_tools.xml's radio group; Ctrl and Ctrl+Shift
         // switch while held); Face is the official Select Face
-        _manipRow = new HFlowContainer { Name = "manip" };   // Undo and Redo wrap under the modes when the window is at its narrowest
-        _manipTrack = new PanelContainer { Name = "manip_track", ThemeTypeVariation = ReverieStyle.Track, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _manipTrack = new PanelContainer { Name = "manip_track", ThemeTypeVariation = ReverieStyle.Track };
         _manipTrack.AccessibilityName = strings.Get("edit.modes");
-        var manips = new HBoxContainer();
+        var manips = new HBoxContainer { Name = "manip" };
         manips.AddThemeConstantOverride("separation", 2);
         foreach (var (mode, key) in new[] { (ManipMode.Move, "edit.manip.move"), (ManipMode.Rotate, "edit.manip.rotate"), (ManipMode.Scale, "edit.manip.scale") })
         {
@@ -181,29 +194,46 @@ public partial class EditPanel : VBoxContainer
         _faceMode.Pressed += () => { if (_edit() is { } e) e.SelectFaces = true; Refresh(); };
         manips.AddChild(_faceMode);
         _manipTrack.AddChild(manips);
-        _manipRow.AddChild(_manipTrack);
-        _undo = new Button { Name = "undo", Text = strings.Get("edit.undo"), TooltipText = strings.Get("edit.undo.tip"), Icon = ReverieIcons.Get(LucideIcons.Return) };
-        _undo.AccessibilityName = strings.Get("edit.undo.tip");
-        _undo.Pressed += () => { _edit()?.Undo(); Refresh(); };
-        _redo = new Button { Name = "redo", Text = strings.Get("edit.redo"), TooltipText = strings.Get("edit.redo.tip") };
-        _redo.AccessibilityName = strings.Get("edit.redo.tip");
-        _redo.Pressed += () => { _edit()?.Redo(); Refresh(); };
-        AddChild(_manipRow);
-        // Undo and Redo stay beside the modes, and stay shown with every tool (the modes row hides for Focus and Create)
-        _manipRow.AddChild(_undo);
-        _manipRow.AddChild(_redo);
+        AddChild(_manipTrack);
+
+        // ---------------- stretching and snapping, then linking ----------------
+        _editOptions = new GridContainer { Name = "edit_options", Columns = 2 };
+        _editOptions.AddThemeConstantOverride("v_separation", 0);
+        _both = Tick(_editOptions, "stretch_both", "edit.stretch_both", on => { if (_edit() is { } e) e.StretchBothSides = on; });
+        _stretchTex = Tick(_editOptions, "stretch_textures", "edit.stretch_textures", on => { if (_edit() is { } e) e.StretchTextures = on; });
+        _snap = Tick(_editOptions, "snap", "edit.snap", on => { if (_edit() is { } e) e.SnapEnabled = on; });
+        _snapObjects = Tick(_editOptions, "snap_objects", "edit.snap_objects", on => { if (_edit() is { } e) e.SnapToObjects = on; });
+        _snapObjects.TooltipText = _s.Get("edit.snap_objects.tip");
+        foreach (var c in _editOptions.GetChildren().OfType<Control>())
+            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        AddChild(_editOptions);
+        _linkRow = new HBoxContainer { Name = "link_row" };
+        _linked = Tick(_linkRow, "linked", "edit.linked", on => { if (_edit() is { } e) e.EditLinked = on; });
+        _linked.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Link = new Button { Name = "link", Text = strings.Get("edit.link") };
+        Link.AccessibilityName = Link.Text;
+        Link.Pressed += () => DoLink();
+        Unlink = new Button { Name = "unlink", Text = strings.Get("edit.unlink") };
+        Unlink.AccessibilityName = Unlink.Text;
+        Unlink.Pressed += () => _edit()?.Unlink();
+        _linkRow.AddChild(Link);
+        _linkRow.AddChild(Unlink);
+        AddChild(_linkRow);
 
         // the Create tool's option: after a placement the tool stays Create instead of handing back to Edit (floater_tools.xml "checkbox sticky",
         // CreateToolKeepSelected); shown only while Create is the tool, as the official window shows it
         _createRow = new VBoxContainer { Name = "create_options" };
+        _createRow.AddThemeConstantOverride("separation", 1);
         // the fifteen shape buttons in the official order (floater_tools.xml ToolCube to ToolGrass); pressing one also turns Copy selection off
-        // three equal columns, so the rows line up (the names are up to twelve letters; the window's smallest width holds three)
-        var shapeRow = new GridContainer { Name = "create_shapes", Columns = 3 };
+        // four equal columns, so the rows line up (the names are up to twelve letters)
+        var shapeRow = new GridContainer { Name = "create_shapes", Columns = 4 };
+        shapeRow.AddThemeConstantOverride("v_separation", 1);
+        shapeRow.AddThemeConstantOverride("h_separation", 2);
         foreach (var kind in Viewer.Core.Building.CreateShapes.All)
         {
             string key = "edit.shape." + kind.ToString().ToLowerInvariant();
-            var b = new Button { Name = "shape_" + kind.ToString().ToLowerInvariant(), Text = strings.Get(key), TooltipText = strings.Get(key), ToggleMode = true, ThemeTypeVariation = ReverieStyle.Segment, CustomMinimumSize = new Vector2(112, 0),
-                SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var b = new Button { Name = "shape_" + kind.ToString().ToLowerInvariant(), Text = strings.Get(key), TooltipText = strings.Get(key), ToggleMode = true, ThemeTypeVariation = ReverieStyle.NarrowSegment,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(82, 0) };
             b.AccessibilityName = strings.Get(key);
             var chosen = kind;
             b.Pressed += () => { _edit()?.ChooseShape(chosen); Refresh(); };
@@ -211,7 +241,8 @@ public partial class EditPanel : VBoxContainer
             _shapeButtons[kind] = b;
         }
         _createRow.AddChild(shapeRow);
-        var createChecks = new HFlowContainer { Name = "create_checks" };
+        var createChecks = new GridContainer { Name = "create_checks", Columns = 2 };
+        createChecks.AddThemeConstantOverride("v_separation", 0);
         _keepTool = Tick(createChecks, "keep_tool", "edit.keep_tool", on => { if (_edit() is { } e) e.KeepToolSelected = on; KeepToolChanged?.Invoke(on); });
         _copySelection = Tick(createChecks, "copy_selection", "edit.copy_selection", on => { if (_edit() is { } e) e.CopySelection = on; Refresh(); });
         _copyCenters = Tick(createChecks, "copy_centers", "edit.copy_centers", on => { if (_edit() is { } e) e.CopyCenters = on; });
@@ -220,97 +251,118 @@ public partial class EditPanel : VBoxContainer
         AddChild(_createRow);
 
         // ---------------- the hint line: what the tool does, and its keys ----------------
-        _hint = new Label { Name = "hint", AutowrapMode = TextServer.AutowrapMode.WordSmart, ThemeTypeVariation = ReverieStyle.Caption };
+        _hint = new Label
+        {
+            Name = "hint", ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            ThemeTypeVariation = ReverieStyle.Caption, MouseFilter = MouseFilterEnum.Stop,
+        };
         AddChild(_hint);
 
-        // ---------------- the selection card ----------------
-        // the card is the first thing in the scrolled column, so the sections get the height below the tools (it is not shown for Create)
-        var card = _card = new RvCard(null, null) { Name = "selection_card" };
-        _cardName = new Label { Name = "card_name", ThemeTypeVariation = ReverieStyle.CardHeading, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        // ---------------- the selection line ----------------
+        // the object's name, what is picked and the land impact, on one line (not shown for Create); the owner is in its tooltip
+        _card = new HBoxContainer { Name = "selection_card", MouseFilter = MouseFilterEnum.Stop };
+        _card.AddThemeConstantOverride("separation", 8);
+        _cardName = Trimmed("card_name", ReverieStyle.CardHeading);
         _cardPicked = new Label { Name = "card_picked", ThemeTypeVariation = ReverieStyle.Caption };
-        _cardOwner = new Label { Name = "card_owner", ThemeTypeVariation = ReverieStyle.Caption };
-        card.Body.AddChild(_cardName);
-        // what is picked and who owns it share a line (they wrap only when the window is at its narrowest)
-        var cardFacts = new HFlowContainer { Name = "card_facts" };
-        cardFacts.AddThemeConstantOverride("h_separation", 16);
-        cardFacts.AddChild(_cardPicked);
-        cardFacts.AddChild(_cardOwner);
-        card.Body.AddChild(cardFacts);
-        // "N objects selected, land impact X" (the official status line), from the region's GetObjectCost answer
-        _impact = new Label { Name = "land_impact", ThemeTypeVariation = ReverieStyle.Caption };
+        _cardOwner = new Label { Name = "card_owner", Visible = false };
+        _impact = Trimmed("land_impact", ReverieStyle.Caption);
         _impact.AccessibilityName = strings.Get("edit.card.land_impact");
-        card.Body.AddChild(_impact);
+        _impact.SizeFlagsStretchRatio = 1.6f;
+        _card.AddChild(_cardName);
+        _card.AddChild(_cardPicked);
+        _card.AddChild(_impact);
+        _card.AddChild(_cardOwner);
+        AddChild(_card);
         _status = new Label { Name = "status", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _status.AccessibilityName = strings.Get("edit.title");
-        card.Body.AddChild(_status);
+        AddChild(_status);
 
-        // ---------------- the sections, in one scrolled column ----------------
-        var scroll = new ScrollContainer { Name = "sections_scroll", SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        // the cards stop a little before the scroll bar, so they do not touch it
-        var gutter = new MarginContainer { Name = "sections_gutter", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        gutter.AddThemeConstantOverride("margin_right", 10);
-        var column = new VBoxContainer { Name = "sections", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        column.AddThemeConstantOverride("separation", 4);
-        gutter.AddChild(column);
-        scroll.AddChild(gutter);
-        AddChild(scroll);
-        column.AddChild(card);
-        foreach (var section in BuildLayout.Sections)
-            _sections[section] = MakeSection(column, section);
-
-        // ---------------- Placement ----------------
-        var place = Body(BuildSection.Placement);
-        Triple(place, "position", "edit.position", _pos, -256, 8192, 0.001, v => _edit()?.SetPosition(v));
-        Triple(place, "size", "edit.size", _size, 0.001, 256, 0.001, v => _edit()?.SetSize(v));
-        Triple(place, "rotation", "edit.rotation", _rot, -9999, 9999, 0.05, v => _edit()?.SetRotation(v));
-        // copy and paste (llpanelobject.cpp: position, size, rotation, all three, and the object's parameters)
-        var clip = new HFlowContainer { Name = "object_clipboard" };
-        foreach (var (what, name) in new[] { (ObjectClip.Position, "position"), (ObjectClip.Size, "size"), (ObjectClip.Rotation, "rotation"), (ObjectClip.All, "all"), (ObjectClip.Parameters, "params") })
+        // ---------------- the tabs, each scrolling on its own ----------------
+        var tabTrack = new PanelContainer { Name = "tabs_track", ThemeTypeVariation = ReverieStyle.Track };
+        var tabRow = new HBoxContainer { Name = "tabs" };
+        tabRow.AddThemeConstantOverride("separation", 0);
+        tabTrack.AddChild(tabRow);
+        AddChild(tabTrack);
+        foreach (var tab in Enum.GetValues<BuildTab>())
         {
-            var c = new Button { Name = "copy_" + name, Text = strings.Get("edit.copy_" + name) };
-            c.AccessibilityName = c.Text;
-            c.Pressed += () => { if (_edit()?.Copy(what) is { } text) DisplayServer.ClipboardSet(text); Refresh(); };
-            clip.AddChild(c);
-            var p = new Button { Name = "paste_" + name, Text = strings.Get("edit.paste_" + name) };
-            p.AccessibilityName = p.Text;
-            p.Pressed += () => _edit()?.Paste(what);
-            clip.AddChild(p);
-            _pasteButtons[what] = p;
+            string name = BuildLayout.NameOf(tab);
+            var button = Segment("tab_" + name, BuildLayout.TitleKey(tab), tip: false);
+            var chosen = tab;
+            button.Pressed += () => ShowTab(chosen);
+            tabRow.AddChild(button);
+            var page = new ScrollContainer { Name = "tabpage_" + name, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, Visible = false };
+            var body = new VBoxContainer { Name = name + "_page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            body.AddThemeConstantOverride("separation", 1);
+            page.AddChild(body);
+            AddChild(page);
+            _tabs[tab] = new TabParts(button, page, body);
         }
-        place.AddChild(clip);
-        var placeTicks = new HFlowContainer { Name = "placement_options" };
-        _snap = Tick(placeTicks, "snap", "edit.snap", on => { if (_edit() is { } e) e.SnapEnabled = on; });
-        _snapObjects = Tick(placeTicks, "snap_objects", "edit.snap_objects", on => { if (_edit() is { } e) e.SnapToObjects = on; });
-        _snapObjects.TooltipText = _s.Get("edit.snap_objects.tip");
-        _both = Tick(placeTicks, "stretch_both", "edit.stretch_both", on => { if (_edit() is { } e) e.StretchBothSides = on; });
-        _stretchTex = Tick(placeTicks, "stretch_textures", "edit.stretch_textures", on => { if (_edit() is { } e) e.StretchTextures = on; });
-        place.AddChild(placeTicks);
-        // the pivot the handles turn and stretch about (Firestorm's pivot settings: Actual Root, and an offset in percent or metres from
-        // the box's minimum corner); the numbers are open to typing only while Custom is chosen
-        _pivotMode = new OptionButton { Name = "pivot_mode", AccessibilityName = _s.Get("edit.pivot") };
-        foreach (var (mode, key) in new[] { (PivotMode.Centre, "edit.pivot.centre"), (PivotMode.Root, "edit.pivot.root"), (PivotMode.Custom, "edit.pivot.custom") })
-            _pivotMode.AddItem(_s.Get(key), (int)mode);
-        _pivotMode.ItemSelected += i =>
-        {
-            if (_filling || _edit() is not { } e)
-                return;
-            var mode = (PivotMode)_pivotMode.GetItemId((int)i);
-            if (mode == PivotMode.Custom)
-                e.SetCustomPivot(PivotNumbers(), PivotUnitNow());
-            else
-                e.SetPivot(mode);
-        };
-        place.AddChild(Line("pivot", "edit.pivot", _pivotMode));
-        Triple(place, "pivot_offset", "edit.pivot.custom", _pivotOffset, -1000, 1000, 0.1, v => _edit()?.SetCustomPivot(v, PivotUnitNow()));
-        _pivotUnit = new OptionButton { Name = "pivot_unit", AccessibilityName = _s.Get("edit.pivot.unit") };
-        _pivotUnit.AddItem(_s.Get("edit.pivot.percent"), (int)PivotUnit.Percent);
-        _pivotUnit.AddItem(_s.Get("edit.pivot.metres"), (int)PivotUnit.Metres);
-        _pivotUnit.ItemSelected += _ => { if (!_filling) _edit()?.SetCustomPivot(PivotNumbers(), PivotUnitNow()); };
-        place.AddChild(Line("pivot_unit", "edit.pivot.unit", _pivotUnit));
+
+        // ---------------- Object: the flags and the place, size and rotation on the left; the building block on the right ----------------
+        // 8 units under the window's width, so the tab's scroll bar in a small view never widens the window
+        var objectPage = Body(BuildTab.Object);
+        var columns = new HBoxContainer { Name = "object_columns" };
+        columns.AddThemeConstantOverride("separation", 4);
+        var left = new VBoxContainer { Name = "object_left", CustomMinimumSize = new Vector2(136, 0) };
+        var shape = new VBoxContainer { Name = "object_right", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        left.AddThemeConstantOverride("separation", 1);
+        shape.AddThemeConstantOverride("separation", 1);
+        columns.AddChild(left);
+        columns.AddChild(shape);
+        objectPage.AddChild(columns);
+        // the four flags in one row across both columns: their names do not fit beside each other in the left one
+        var flags = new HFlowContainer { Name = "flags" };
+        _locked = Tick(flags, "locked", "edit.locked", on => _edit()?.SetLocked(on));
+        _physical = Tick(flags, "physical", "edit.physical", _ => SendFlags());
+        _temporary = Tick(flags, "temporary", "edit.temporary", _ => SendFlags());
+        _phantom = Tick(flags, "phantom", "edit.phantom", _ => SendFlags());
+        objectPage.AddChild(flags);
+        objectPage.MoveChild(flags, 0);
+        Column(left, "position", "edit.position", _pos, -256, 8192, 0.001, ObjectClip.Position, v => _edit()?.SetPosition(v));
+        Column(left, "size", "edit.size", _size, 0.001, 256, 0.001, ObjectClip.Size, v => _edit()?.SetSize(v));
+        Column(left, "rotation", "edit.rotation", _rot, -9999, 9999, 0.05, ObjectClip.Rotation, v => _edit()?.SetRotation(v));
+        // copy and paste all three, and the object's parameters (llpanelobject.cpp)
+        var clip = new HBoxContainer { Name = "object_clipboard" };
+        clip.AddChild(ClipButton("copy_all", "edit.copy_all", "edit.copy_all", ObjectClip.All, paste: false));
+        clip.AddChild(ClipButton("paste_all", "edit.paste_all", "edit.paste_all", ObjectClip.All, paste: true));
+        clip.AddChild(ClipButton("copy_params", "edit.short.copy_params", "edit.copy_params", ObjectClip.Parameters, paste: false));
+        clip.AddChild(ClipButton("paste_params", "edit.short.paste_params", "edit.paste_params", ObjectClip.Parameters, paste: true));
+        foreach (var c in clip.GetChildren().OfType<Control>())
+            c.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        objectPage.AddChild(clip);
+
+        // ---------------- the building block, in the official order (floater_tools.xml) ----------------
+        _type = new OptionButton { Name = "prim_type", ClipText = true, TooltipText = strings.Get("edit.prim_type") };
+        _type.AccessibilityName = strings.Get("edit.prim_type");
+        foreach (var k in Enum.GetValues<PrimKind>())
+            _type.AddItem(strings.Get("edit.type." + k.ToString().ToLowerInvariant()), (int)k);
+        _type.ItemSelected += i => { if (!_filling && (PrimKind)_type.GetItemId((int)i) is var k && k != PrimKind.Sculpt) _edit()?.SetShape(ShapeRules.OfKind(k)); };
+        shape.AddChild(_type);
+        ShapeRow(shape, "path_cut", "edit.path_cut", 0, 1, 0.025, true);
+        ShapeRow(shape, "hollow", "edit.hollow", 0, 95, 5, false);
+        ShapeRow(shape, "skew", "edit.skew", -0.95, 0.95, 0.05, false);
+        _hole = new OptionButton { Name = "hollow_shape", ClipText = true };
+        _hole.AccessibilityName = strings.Get("edit.hollow_shape");
+        foreach (var (key, id) in new[] { ("same", 0x00), ("circle", 0x10), ("square", 0x20), ("triangle", 0x30) })
+            _hole.AddItem(strings.Get("edit.hole." + key), id);
+        _hole.ItemSelected += _ => SendShape();
+        var holeLine = Line("hollow_shape", "edit.hollow_shape", _hole);
+        if (holeLine.GetChild(0) is Label holeLabel)
+            holeLabel.CustomMinimumSize = new Vector2(ShapeLabelColumn, 0);
+        shape.AddChild(holeLine);
+        ShapeRow(shape, "twist", "edit.twist", -360, 360, 1, true);
+        ShapeRow(shape, "taper", "edit.taper", -1, 1, 0.01, true);
+        ShapeRow(shape, "hole_size", "edit.hole_size", 0.05, 1, 0.01, true);
+        ShapeRow(shape, "top_shear", "edit.top_shear", -0.5, 0.5, 0.01, true);
+        ShapeRow(shape, "profile_cut", "edit.profile_cut", 0, 1, 0.02, true);
+        ShapeRow(shape, "dimple", "edit.dimple", 0, 1, 0.02, true);
+        ShapeRow(shape, "slice", "edit.slice", 0, 1, 0.02, true);
+        ShapeRow(shape, "radius", "edit.radius", -1, 1, 0.01, false);
+        ShapeRow(shape, "revolutions", "edit.revolutions", 1, 4, 0.1, false);
 
         // ---------------- Arrange ----------------
         // Align: pick the axis (of the grid's frame) and what to line up to, then press the edge to line up: Min, Centre or Max
-        var arrange = Body(BuildSection.Arrange);
+        var arrange = Body(BuildTab.Arrange);
         _alignAxis = new OptionButton { Name = "align_axis", AccessibilityName = _s.Get("edit.align") };
         foreach (var (axis, key) in new[] { (ArrangeAxis.X, "edit.align.x"), (ArrangeAxis.Y, "edit.align.y"), (ArrangeAxis.Z, "edit.align.z") })
             _alignAxis.AddItem(_s.Get(key), (int)axis);
@@ -372,38 +424,34 @@ public partial class EditPanel : VBoxContainer
         _mirrorNotice.AddChild(_mirrorNoticeOk);
         arrange.AddChild(_mirrorNotice);
 
-        // ---------------- Shape ----------------
-        var shape = Body(BuildSection.Shape);
-        _type = new OptionButton { Name = "prim_type" };
-        _type.AccessibilityName = strings.Get("edit.prim_type");
-        foreach (var k in Enum.GetValues<PrimKind>())
-            _type.AddItem(strings.Get("edit.type." + k.ToString().ToLowerInvariant()), (int)k);
-        _type.ItemSelected += i => { if (!_filling && (PrimKind)_type.GetItemId((int)i) is var k && k != PrimKind.Sculpt) _edit()?.SetShape(ShapeRules.OfKind(k)); };
-        shape.AddChild(Line("prim_type", "edit.prim_type", _type));
-        ShapeRow(shape, "path_cut", "edit.path_cut", 0, 1, 0.025, true);
-        ShapeRow(shape, "hollow", "edit.hollow", 0, 95, 5, false);
-        _hole = new OptionButton { Name = "hollow_shape" };
-        _hole.AccessibilityName = strings.Get("edit.hollow_shape");
-        foreach (var (key, id) in new[] { ("same", 0x00), ("circle", 0x10), ("square", 0x20), ("triangle", 0x30) })
-            _hole.AddItem(strings.Get("edit.hole." + key), id);
-        _hole.ItemSelected += _ => SendShape();
-        shape.AddChild(Line("hollow_shape", "edit.hollow_shape", _hole));
-        ShapeRow(shape, "twist", "edit.twist", -360, 360, 1, true);
-        ShapeRow(shape, "taper", "edit.taper", -1, 1, 0.01, true);
-        ShapeRow(shape, "top_shear", "edit.top_shear", -0.5, 0.5, 0.01, true);
-        ShapeRow(shape, "slice", "edit.slice", 0, 1, 0.02, true);
-        ShapeRow(shape, "dimple", "edit.dimple", 0, 1, 0.02, true);
-        ShapeRow(shape, "profile_cut", "edit.profile_cut", 0, 1, 0.02, true);
-        ShapeRow(shape, "hole_size", "edit.hole_size", 0.05, 1, 0.01, true);
-        ShapeRow(shape, "radius", "edit.radius", -1, 1, 0.01, false);
-        ShapeRow(shape, "revolutions", "edit.revolutions", 1, 4, 0.1, false);
-        ShapeRow(shape, "skew", "edit.skew", -0.95, 0.95, 0.05, false);
+        // the pivot the handles turn and stretch about (Firestorm's pivot settings: Actual Root, and an offset in percent or metres from
+        // the box's minimum corner); the numbers are open to typing only while Custom is chosen
+        _pivotMode = new OptionButton { Name = "pivot_mode", AccessibilityName = _s.Get("edit.pivot") };
+        foreach (var (mode, key) in new[] { (PivotMode.Centre, "edit.pivot.centre"), (PivotMode.Root, "edit.pivot.root"), (PivotMode.Custom, "edit.pivot.custom") })
+            _pivotMode.AddItem(_s.Get(key), (int)mode);
+        _pivotMode.ItemSelected += i =>
+        {
+            if (_filling || _edit() is not { } e)
+                return;
+            var mode = (PivotMode)_pivotMode.GetItemId((int)i);
+            if (mode == PivotMode.Custom)
+                e.SetCustomPivot(PivotNumbers(), PivotUnitNow());
+            else
+                e.SetPivot(mode);
+        };
+        arrange.AddChild(Line("pivot", "edit.pivot", _pivotMode));
+        Triple(arrange, "pivot_offset", "edit.pivot.custom", _pivotOffset, -1000, 1000, 0.1, v => _edit()?.SetCustomPivot(v, PivotUnitNow()));
+        _pivotUnit = new OptionButton { Name = "pivot_unit", AccessibilityName = _s.Get("edit.pivot.unit") };
+        _pivotUnit.AddItem(_s.Get("edit.pivot.percent"), (int)PivotUnit.Percent);
+        _pivotUnit.AddItem(_s.Get("edit.pivot.metres"), (int)PivotUnit.Metres);
+        _pivotUnit.ItemSelected += _ => { if (!_filling) _edit()?.SetCustomPivot(PivotNumbers(), PivotUnitNow()); };
+        arrange.AddChild(Line("pivot_unit", "edit.pivot.unit", _pivotUnit));
 
         // ---------------- Look (the official Texture tab) ----------------
-        _textureTab = new EditTextureTab(strings, edit, inventory ?? (() => null), Body(BuildSection.Look), this);
+        _textureTab = new EditTextureTab(strings, edit, inventory ?? (() => null), Body(BuildTab.Texture), this);
 
-        // ---------------- Object (the official General tab, the object's flags and its links) ----------------
-        var general = Body(BuildSection.Object);
+        // ---------------- General ----------------
+        var general = Body(BuildTab.General);
         _name = Field(general, "name", "edit.name", t => _edit()?.SetName(t));
         _name.MaxLength = Viewer.Core.Actions.EditText.MaxName;
         _desc = Field(general, "description", "edit.description", t => _edit()?.SetDescription(t));
@@ -412,15 +460,15 @@ public partial class EditPanel : VBoxContainer
         _owner = Info(general, "owner", "edit.owner");
         const uint copy = 1u << 15, modify = 1u << 14, transfer = 1u << 13, move = 1u << 19;
         _shareGroup = Tick(general, "share_group", "edit.share_group", on => _edit()?.SetPermission(0x04, modify | move | copy, on));
-        _anyMove = Tick(general, "anyone_move", "edit.anyone_move", on => _edit()?.SetPermission(0x08, move, on));
-        _anyCopy = Tick(general, "anyone_copy", "edit.anyone_copy", on => _edit()?.SetPermission(0x08, copy, on));
-        // the label stands in the label column like its neighbours; the three ticks wrap as whole controls in a narrow window
-        var nextRow = new HFlowContainer { Name = "next_row" };
-        nextRow.AddChild(LabelCell("next_owner", strings.Get("edit.next_owner")));
-        _nextModify = Tick(nextRow, "next_modify", "edit.perm.modify", on => _edit()?.SetPermission(0x10, modify, on));
-        _nextCopy = Tick(nextRow, "next_copy", "edit.perm.copy", on => _edit()?.SetPermission(0x10, copy, on));
-        _nextTransfer = Tick(nextRow, "next_transfer", "edit.perm.transfer", on => _edit()?.SetPermission(0x10, transfer, on));
-        general.AddChild(nextRow);
+        var clickRow = new HBoxContainer { Name = "click_row" };
+        clickRow.AddChild(LabelCell("click_action_label", strings.Get("edit.click_action")));
+        _clickAction = new OptionButton { Name = "click_action", TooltipText = strings.Get("edit.click_action.tip"), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _clickAction.AccessibilityName = strings.Get("edit.click_action");
+        foreach (var choice in Viewer.Core.Interaction.ClickChoices.All)
+            _clickAction.AddItem(strings.Get("edit.click." + choice.ToString().ToLowerInvariant()), (int)choice);
+        _clickAction.ItemSelected += i => ClickChosen((Viewer.Core.Interaction.ClickChoice)_clickAction.GetItemId((int)i));
+        clickRow.AddChild(_clickAction);
+        general.AddChild(clickRow);
         var saleRow = new HBoxContainer { Name = "sale_row" };
         saleRow.AddThemeConstantOverride("h_separation", 8);   // the price unit and the price box do not touch
         // "For sale": its label in the label column, the tick box (no text of its own) beside it, then the price; the sale type has its own
@@ -432,7 +480,8 @@ public partial class EditPanel : VBoxContainer
         saleLabel.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } && !_forSale.Disabled) _forSale.ButtonPressed = !_forSale.ButtonPressed; };
         _priceLabel = new Label { Name = "sale_price_unit", Text = strings.Get("edit.sale_price") };
         saleRow.AddChild(_priceLabel);
-        _price = new SpinBox { Name = "sale_price", MinValue = 0, MaxValue = 999999999, Step = 1, Rounded = true, AllowGreater = false, CustomMinimumSize = new Vector2(120, 0) };
+        _price = new SpinBox { Name = "sale_price", MinValue = 0, MaxValue = 999999999, Step = 1, Rounded = true, AllowGreater = false, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        _price.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 3);
         _price.AccessibilityName = strings.Get("edit.sale_price");
         _price.ValueChanged += _ => { if (!_filling && _forSale.ButtonPressed) SendSale(false); };
         saleRow.AddChild(_price);
@@ -443,107 +492,65 @@ public partial class EditPanel : VBoxContainer
         _saleType.ItemSelected += _ => { if (!_filling) SendSale(false); };
         general.AddChild(saleRow);
         general.AddChild(Line("sale_type", "edit.sale_type", _saleType));
-        var clickRow = new HBoxContainer { Name = "click_row" };
-        clickRow.AddChild(LabelCell("click_action_label", strings.Get("edit.click_action")));
-        _clickAction = new OptionButton { Name = "click_action", TooltipText = strings.Get("edit.click_action.tip") };
-        _clickAction.AccessibilityName = strings.Get("edit.click_action");
-        foreach (var choice in Viewer.Core.Interaction.ClickChoices.All)
-            _clickAction.AddItem(strings.Get("edit.click." + choice.ToString().ToLowerInvariant()), (int)choice);
-        _clickAction.ItemSelected += i => ClickChosen((Viewer.Core.Interaction.ClickChoice)_clickAction.GetItemId((int)i));
-        clickRow.AddChild(_clickAction);
-        general.AddChild(clickRow);
-        var flags = new HFlowContainer { Name = "flags" };
-        _locked = Tick(flags, "locked", "edit.locked", on => _edit()?.SetLocked(on));
-        _physical = Tick(flags, "physical", "edit.physical", _ => SendFlags());
-        _temporary = Tick(flags, "temporary", "edit.temporary", _ => SendFlags());
-        _phantom = Tick(flags, "phantom", "edit.phantom", _ => SendFlags());
-        general.AddChild(flags);
-        var links = new HFlowContainer { Name = "link_options" };
-        _linked = Tick(links, "linked", "edit.linked", on => { if (_edit() is { } e) e.EditLinked = on; });
+        var anyRow = new HFlowContainer { Name = "anyone_row" };
+        _anyMove = Tick(anyRow, "anyone_move", "edit.anyone_move", on => _edit()?.SetPermission(0x08, move, on));
+        _anyCopy = Tick(anyRow, "anyone_copy", "edit.anyone_copy", on => _edit()?.SetPermission(0x08, copy, on));
+        general.AddChild(anyRow);
+        // the label stands in the label column like its neighbours; the three ticks wrap as whole controls
+        var nextRow = new HFlowContainer { Name = "next_row" };
+        nextRow.AddChild(LabelCell("next_owner", strings.Get("edit.next_owner")));
+        _nextModify = Tick(nextRow, "next_modify", "edit.perm.modify", on => _edit()?.SetPermission(0x10, modify, on));
+        _nextCopy = Tick(nextRow, "next_copy", "edit.perm.copy", on => _edit()?.SetPermission(0x10, copy, on));
+        _nextTransfer = Tick(nextRow, "next_transfer", "edit.perm.transfer", on => _edit()?.SetPermission(0x10, transfer, on));
+        general.AddChild(nextRow);
         // Select Only My Objects, the official Build > Options item (SelectOwnedOnly), as a tick here too
-        _ownedOnly = Tick(links, "owned_only", "edit.owned_only", on => { if (_edit() is { } e) e.SelectOwnedOnly = on; });
-        general.AddChild(links);
-        var linkRow = new HBoxContainer { Name = "link_row" };
-        Link = new Button { Name = "link", Text = strings.Get("edit.link") };
-        Link.AccessibilityName = Link.Text;
-        Link.Pressed += () => DoLink();
-        Unlink = new Button { Name = "unlink", Text = strings.Get("edit.unlink") };
-        Unlink.AccessibilityName = Unlink.Text;
-        Unlink.Pressed += () => _edit()?.Unlink();
-        linkRow.AddChild(Link);
-        linkRow.AddChild(Unlink);
-        general.AddChild(linkRow);
+        _ownedOnly = Tick(general, "owned_only", "edit.owned_only", on => { if (_edit() is { } e) e.SelectOwnedOnly = on; });
 
-        // ---------------- Behaviour (the official Features tab) and Contents (the Content tab) ----------------
-        _featuresTab = new EditFeaturesTab(strings, edit, inventory ?? (() => null), Body(BuildSection.Behaviour), this);
-        _contentTab = new EditContentTab(strings, edit, inventory ?? (() => null), Body(BuildSection.Contents), agent, names);
+        // ---------------- Features and Content ----------------
+        _featuresTab = new EditFeaturesTab(strings, edit, inventory ?? (() => null), Body(BuildTab.Features), this);
+        _contentTab = new EditContentTab(strings, edit, inventory ?? (() => null), Body(BuildTab.Content), agent, names);
 
-        foreach (var section in BuildLayout.Sections)
-            ShowSection(section, _memory.IsOpen(section));
+        ShowPage(_memory.Tab);
     }
 
     /// <summary>A tool button was pressed.</summary>
     public event Action<BuildTool>? ToolChosen;
 
-    private Button Segment(string name, string key)
+    private Button Segment(string name, string key, bool tip = true)
     {
-        var b = new Button { Name = name, Text = _s.Get(key), TooltipText = _s.Get(key + ".tip"), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, ThemeTypeVariation = ReverieStyle.Segment };
+        var b = new Button { Name = name, Text = _s.Get(key), TooltipText = _s.Get(tip ? key + ".tip" : key), ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, ThemeTypeVariation = ReverieStyle.Segment };
         b.AccessibilityName = b.Text;
         return b;
     }
 
-    private SectionParts MakeSection(VBoxContainer column, BuildSection id)
+    private static Label Trimmed(string name, string style) => new()
     {
-        string name = BuildLayout.NameOf(id);
-        string title = _s.Get(BuildLayout.TitleKey(id));
-        var card = new PanelContainer { Name = "section_card_" + name, ThemeTypeVariation = ReverieStyle.Card };
-        var box = new VBoxContainer { Name = "section_box_" + name };
-        // the name and, while the section is closed, its one-line summary share one line (a header of fixed width keeps the summaries in a column)
-        var line = new HBoxContainer { Name = "section_line_" + name };
-        var header = new Button
+        Name = name, ThemeTypeVariation = style, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+    };
+
+    private VBoxContainer Body(BuildTab t) => _tabs[t].Body;
+
+    private void ShowPage(BuildTab tab)
+    {
+        ShownTab = tab;
+        foreach (var (id, p) in _tabs)
         {
-            Name = "section_" + name, Text = title, ToggleMode = true, Flat = true, Alignment = HorizontalAlignment.Left,
-            TooltipText = _s.Get("edit.section.toggle.tip", title), CustomMinimumSize = new Vector2(112, 0),
-        };
-        header.AccessibilityName = title;
-        header.Toggled += open =>
-        {
-            ShowSection(id, open);
-            _memory.Set(id, open);
-        };
-        line.AddChild(header);
-        var summary = new Label { Name = "summary_" + name, ThemeTypeVariation = ReverieStyle.Caption, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
-        line.AddChild(summary);
-        box.AddChild(line);
-        var body = new VBoxContainer { Name = name + "_page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        box.AddChild(body);
-        card.AddChild(box);
-        column.AddChild(card);
-        return new SectionParts(id, header, summary, body, card);
+            p.Page.Visible = id == tab;
+            p.Button.SetPressedNoSignal(id == tab);
+            p.Button.ThemeTypeVariation = id == tab ? ReverieStyle.NarrowSegmentSelected : ReverieStyle.NarrowSegment;
+        }
     }
 
-    private VBoxContainer Body(BuildSection s) => _sections[s].Body;
+    /// <summary>The tab shown.</summary>
+    public BuildTab ShownTab { get; private set; }
 
-    private void ShowSection(BuildSection id, bool open)
+    /// <summary>Shows a tab as its button does (the choice is kept, except while a search shows).</summary>
+    public void ShowTab(BuildTab tab)
     {
-        var p = _sections[id];
-        p.Header.SetPressedNoSignal(open);
-        p.Header.Icon = ReverieIcons.Get(open ? LucideIcons.Down : LucideIcons.Submenu);
-        p.Body.Visible = open;
-        p.Summary.Visible = !open;
-    }
-
-    private Guid _contentsSeenFor;   // the object whose contents last decided whether the Contents section opens
-
-    /// <summary>Whether a section is open.</summary>
-    public bool IsOpen(BuildSection section) => _sections[section].Body.Visible;
-
-    /// <summary>Opens or closes a section as its header does (the choice is kept).</summary>
-    public void SetOpen(BuildSection section, bool open)
-    {
-        ShowSection(section, open);
-        _memory.Set(section, open);
+        ShowPage(tab);
+        if (_search.Text.Trim().Length == 0)
+            _memory.Tab = tab;
+        Refresh();
     }
 
     /// <summary>The settings search's text (for the automation and the render cases).</summary>
@@ -557,50 +564,47 @@ public partial class EditPanel : VBoxContainer
         }
     }
 
-    /// <summary>Filters the sections to the rows the search finds, opens their sections (for this search only: the kept choice does not
-    /// change), and lights the tools it found. An empty search shows everything again as it was.</summary>
+    /// <summary>Filters every tab to the rows the search finds, shows a tab (and a group of the Texture tab) that holds one (for this
+    /// search only: the kept tab does not change), and lights the tools it found. An empty search shows everything again as it was.</summary>
     private void ApplySearch(string query)
     {
         foreach (var c in _hiddenBySearch)
             if (IsInstanceValid(c)) c.Visible = true;
         _hiddenBySearch.Clear();
-        foreach (var b in _tools.Values.Concat(_manips.Values).Append(_faceMode).Append(_undo).Append(_redo))
+        var toolButtons = _tools.Select(kv => (Id: "tool_" + kv.Key.ToString().ToLowerInvariant(), Button: (BaseButton)kv.Value))
+            .Concat(_manips.Select(kv => (Id: "manip_" + kv.Key.ToString().ToLowerInvariant(), Button: (BaseButton)kv.Value)))
+            .Concat(new (string Id, BaseButton Button)[] { ("manip_face", _faceMode), ("undo", _undo), ("redo", _redo), ("stretch_both", _both), ("stretch_textures", _stretchTex),
+                ("snap", _snap), ("snap_objects", _snapObjects), ("linked", _linked), ("link_row", Link), ("link_row", Unlink) })
+            .ToList();
+        foreach (var b in toolButtons.Select(t => t.Button).Concat(_tabs.Values.Select(p => (BaseButton)p.Button)))
             b.Modulate = b.Modulate with { A = 1f };
         var hits = BuildLayout.Search(query, _s);
         if (query.Trim().Length == 0)
         {
             _searchStatus.Visible = false;
-            foreach (var section in BuildLayout.Sections)
-                ShowSection(section, _memory.IsOpen(section));
+            ShowPage(_memory.Tab);
             Refresh();
             return;
         }
         var found = hits.Select(h => h.Id).ToHashSet();
-        var open = BuildLayout.SectionsOf(hits);
-        foreach (var section in BuildLayout.Sections)
+        var tabs = BuildLayout.TabsOf(hits);
+        foreach (var row in BuildLayout.Rows.Where(r => r.Tab is not null && !found.Contains(r.Id)))
+            foreach (var n in NodesOf(row.Id, _tabs[row.Tab!.Value].Body))
+                HideIf(n, true);
+        if (tabs.Count > 0)
         {
-            bool show = open.Contains(section);
-            var p = _sections[section];
-            HideIf(p.Card, !show);
-            if (!show) continue;
-            // shown open for this search only; the kept choice is not changed
-            p.Header.SetPressedNoSignal(true);
-            p.Header.Icon = ReverieIcons.Get(LucideIcons.Down);
-            p.Body.Visible = true;
-            p.Summary.Visible = false;
-            foreach (var row in BuildLayout.Rows.Where(r => r.Section == section))
-            {
-                bool match = found.Contains(row.Id);
-                foreach (var n in NodesOf(row.Id, p.Body))
-                    HideIf(n, !match);
-            }
+            if (!tabs.Contains(ShownTab))
+                ShowPage(tabs[0]);
+            foreach (var (id, p) in _tabs)
+                p.Button.Modulate = p.Button.Modulate with { A = tabs.Contains(id) ? 1f : 0.45f };
+            var modes = hits.Where(h => h.Tab == BuildTab.Texture).Select(h => BuildLayout.TextureModeOf(h.Id)).OfType<TextureMode>().ToList();
+            if (modes.Count > 0 && !modes.Contains(_textureTab.Mode))
+                _textureTab.ShowMode(modes[0]);
         }
         // the tools a search found are lit, the others dimmed while it shows
-        var toolHits = hits.Where(h => h.Section is null).ToList();
-        foreach (var (id, b) in _tools.Select(kv => ("tool_" + kv.Key.ToString().ToLowerInvariant(), kv.Value))
-                     .Concat(_manips.Select(kv => ("manip_" + kv.Key.ToString().ToLowerInvariant(), kv.Value)))
-                     .Append(("manip_face", _faceMode)).Append(("undo", _undo)).Append(("redo", _redo)))
-            b.Modulate = b.Modulate with { A = toolHits.Count > 0 && !found.Contains(id) ? 0.45f : 1f };
+        bool toolHit = hits.Any(h => h.Tab is null);
+        foreach (var (id, b) in toolButtons)
+            b.Modulate = b.Modulate with { A = toolHit && !found.Contains(id) ? 0.45f : 1f };
         _searchStatus.Text = BuildLayout.SearchLine(query, hits, _s);   // what the search found, or that it found nothing
         _searchStatus.Visible = _searchStatus.Text.Length > 0;
     }
@@ -627,7 +631,10 @@ public partial class EditPanel : VBoxContainer
             yield return l;
     }
 
-    /// <summary>The section rows a search shows now, by control name (for the automation and the render cases).</summary>
+    /// <summary>Whether the search's row is shown now.</summary>
+    public bool SearchFinds(string id) => NodesOf(id, this).Any(c => c.IsVisibleInTree());
+
+    /// <summary>The rows a search shows now, by control name (for the automation and the render cases).</summary>
     public IReadOnlyList<string> SearchShown() => BuildLayout.Search(_search.Text, _s).Select(r => r.Id).ToArray();
 
     /// <summary>A notice in the window's status line (a refusal from a menu entry, or a warning about a choice).</summary>
@@ -696,11 +703,16 @@ public partial class EditPanel : VBoxContainer
         return v;
     }
 
-    private static SpinBox Spin(string name, string accessible, double min, double max, double step) => new()
+    private static SpinBox Spin(string name, string accessible, double min, double max, double step)
     {
-        Name = name, MinValue = min, MaxValue = max, Step = step, AllowGreater = false, AllowLesser = false, SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        AccessibilityName = accessible,
-    };
+        var s = new SpinBox
+        {
+            Name = name, MinValue = min, MaxValue = max, Step = step, AllowGreater = false, AllowLesser = false, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            AccessibilityName = accessible,
+        };
+        s.GetLineEdit().AddThemeConstantOverride("minimum_character_width", 2);
+        return s;
+    }
 
     private void Triple(Container parent, string name, string key, SpinBox[] boxes, double min, double max, double step, Action<System.Numerics.Vector3> commit)
     {
@@ -709,24 +721,68 @@ public partial class EditPanel : VBoxContainer
         var line = new VBoxContainer { Name = name + "_line" };
         line.AddChild(LabelCell(name + "_label", _s.Get(key)));
         var row = new HBoxContainer { Name = name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        Axes(row, name, key, boxes, min, max, step, commit);
+        line.AddChild(row);
+        parent.AddChild(line);
+    }
+
+    private Button ClipButton(string name, string textKey, string nameKey, ObjectClip what, bool paste)
+    {
+        var b = new Button { Name = name, Text = _s.Get(textKey), TooltipText = _s.Get(nameKey), AccessibilityName = _s.Get(nameKey) };
+        if (paste)
+        {
+            b.Pressed += () => _edit()?.Paste(what);
+            _pasteButtons[what] = b;
+        }
+        else
+            b.Pressed += () => { if (_edit()?.Copy(what) is { } text) DisplayServer.ClipboardSet(text); Refresh(); };
+        return b;
+    }
+
+    /// <summary>X, Y and Z stacked under their name, with Copy and Paste beside the name (the official Object tab's left column).</summary>
+    private void Column(Container parent, string name, string key, SpinBox[] boxes, double min, double max, double step, ObjectClip what, Action<System.Numerics.Vector3> commit)
+    {
+        var line = new VBoxContainer { Name = name + "_line" };
+        line.AddThemeConstantOverride("separation", 1);
+        var head = new HBoxContainer();
+        head.AddThemeConstantOverride("separation", 2);
+        head.AddChild(new Label { Name = name + "_label", Text = _s.Get("edit.short." + name), ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            TooltipText = _s.Get(key), MouseFilter = MouseFilterEnum.Stop });
+        foreach (var button in new[] { ClipButton("copy_" + name, "edit.short.copy", "edit.copy_" + name, what, paste: false), ClipButton("paste_" + name, "edit.short.paste", "edit.paste_" + name, what, paste: true) })
+        {
+            button.ThemeTypeVariation = ReverieStyle.NarrowButton;
+            head.AddChild(button);
+        }
+        line.AddChild(head);
+        var column = new VBoxContainer { Name = name };
+        column.AddThemeConstantOverride("separation", 1);
+        Axes(column, name, key, boxes, min, max, step, commit);
+        line.AddChild(column);
+        parent.AddChild(line);
+    }
+
+    private void Axes(Container into, string name, string key, SpinBox[] boxes, double min, double max, double step, Action<System.Numerics.Vector3> commit)
+    {
         string[] axes = ["edit.x", "edit.y", "edit.z"];
         for (int i = 0; i < 3; i++)
         {
             var axis = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            axis.AddChild(new Label { Text = _s.Get(axes[i]), VerticalAlignment = VerticalAlignment.Center, CustomMinimumSize = new Vector2(16, 0) });   // one letter width, so the boxes are equal
+            axis.AddChild(new Label { Text = _s.Get(axes[i]), VerticalAlignment = VerticalAlignment.Center, CustomMinimumSize = new Vector2(12, 0) });   // one letter width, so the boxes are equal
             boxes[i] = Spin($"{name}_{"xyz"[i]}", _s.Get(key) + " " + _s.Get(axes[i]), min, max, step);
             boxes[i].ValueChanged += _ => { if (!_filling) commit(new System.Numerics.Vector3((float)boxes[0].Value, (float)boxes[1].Value, (float)boxes[2].Value)); };
             axis.AddChild(boxes[i]);
-            row.AddChild(axis);
+            into.AddChild(axis);
         }
-        line.AddChild(row);
-        parent.AddChild(line);
     }
 
     private void ShapeRow(Container parent, string name, string key, double min, double max, double step, bool pair)
     {
         var holder = new HBoxContainer { Name = name };
-        holder.AddChild(LabelCell(name + "_label", _s.Get(key)));
+        var label = LabelCell(name + "_label", _s.Get(key));
+        label.CustomMinimumSize = new Vector2(ShapeLabelColumn, 0);
+        if (label is Label text)
+            text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        holder.AddChild(label);
         var row = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var a = Spin(name + "_a", _s.Get(key), min, max, step);
         a.ValueChanged += _ => SendShape();
@@ -817,36 +873,11 @@ public partial class EditPanel : VBoxContainer
         _hint.Text = e is not null
             ? BuildLayout.Hint(e.Tool, e.Manip, e.SelectFaces, _ctrlHeld, _shiftHeld, _s)
             : BuildLayout.Hint(BuildTool.Edit, ManipMode.Move, false, _ctrlHeld, _shiftHeld, _s);
+        _hint.TooltipText = _hint.Text;
     }
 
     // the object's flags as the grid sends them (the official FLAGS_PHANTOM and FLAGS_TEMPORARY_ON_REZ)
     private const uint Phantom = 1u << 10, TemporaryOnRez = 1u << 29;
-
-    /// <summary>What the closed sections summarise, read from the controller.</summary>
-    private BuildFacts? Facts()
-    {
-        var e = _edit();
-        if (e?.Object() is not { } o)
-            return null;
-        var props = e.PropertiesOf(o.Id.LocalId);
-        var f = e.Features(o.Id.LocalId);
-        uint flags = o.Interaction?.Flags ?? 0;
-        var shown = e.FaceShown();
-        return new BuildFacts(
-            Position: o.Position, Size: o.Scale, RotationDegrees: EditNumbers.ToEulerDegrees(o.Rotation),
-            ShapeName: o.Shape is { } sh ? _s.Get("edit.type." + ShapeRules.KindOf(sh).ToString().ToLowerInvariant()) : null,
-            Hollow: (o.Shape?.ProfileHollow ?? 0) * 100, TwistDegrees: o.Shape is { } tw ? (tw.PathTwist - tw.PathTwistBegin) * ShapeRules.TwistDegreesRange(tw) : 0,
-            FacesPicked: e.SelectedFaces.Count, SelectFaces: e.SelectFaces,
-            // a texture is named only by its inventory name; one known only by its id is left out of the line
-            Texture: shown is not null && !Guid.TryParse(_textureTab.TextureName, out _) ? _textureTab.TextureName : null,
-            Name: props?.Name, Locked: e.Access(o.Id.LocalId).Locked, Physical: (flags & Viewer.Core.Interaction.ObjectFlagBits.Physics) != 0,
-            Temporary: (flags & TemporaryOnRez) != 0, Phantom: (flags & Phantom) != 0,
-            Flexible: f?.Flexible is not null, Light: f?.Light is not null,
-            PhysicsShape: f?.Physics is { ShapeType: var st } && st != FeatureRules.ShapePrim
-                ? _s.Get(st == FeatureRules.ShapeNone ? "edit.feat.shape_type.none" : "edit.feat.shape_type.convex") : null,
-            ContentCount: e.ContentsKnown ? e.Contents.Count : null, Pivot: e.PivotChoice, Linksets: e.ArrangeLinksets,
-            SnapToObjects: e.SnapToObjects);
-    }
 
     /// <summary>Shows the controller's state; a field being typed in keeps its text.</summary>
     public void Refresh()
@@ -861,11 +892,11 @@ public partial class EditPanel : VBoxContainer
             foreach (var (tool, b) in _tools)
                 b.SetPressedNoSignal(e is { BuildMode: true } && e.Tool == tool);
             foreach (var (tool, b) in _tools)
-                b.ThemeTypeVariation = b.ButtonPressed ? ReverieStyle.SegmentSelected : ReverieStyle.Segment;
+                b.ThemeTypeVariation = b.ButtonPressed ? ReverieStyle.NarrowSegmentSelected : ReverieStyle.NarrowSegment;
             foreach (var (mode, b) in _manips)
             {
                 b.SetPressedNoSignal(!(e?.SelectFaces ?? false) && (e?.Manip ?? ManipMode.Move) == mode);
-                b.ThemeTypeVariation = b.ButtonPressed ? ReverieStyle.SegmentSelected : ReverieStyle.Segment;
+                b.ThemeTypeVariation = b.ButtonPressed ? ReverieStyle.NarrowSegmentSelected : ReverieStyle.NarrowSegment;
             }
             _faceMode.SetPressedNoSignal(e?.SelectFaces ?? false);
             _faceMode.ThemeTypeVariation = _faceMode.ButtonPressed ? ReverieStyle.SegmentSelected : ReverieStyle.Segment;
@@ -876,12 +907,13 @@ public partial class EditPanel : VBoxContainer
             _manipTrack.Visible = e is null || e is { Tool: BuildTool.Edit or BuildTool.Move };
             _createRow.Visible = e is { BuildMode: true, Tool: BuildTool.Create };
             _card.Visible = !_createRow.Visible;   // Create has no selection to describe
+            _editOptions.Visible = _linkRow.Visible = !_createRow.Visible;   // nor anything to stretch or link
             _keepTool.SetPressedNoSignal(e?.KeepToolSelected ?? false);
             // with Copy selection on no shape button shows chosen, as in the official window
             foreach (var (shape, b) in _shapeButtons)
             {
                 b.SetPressedNoSignal(e is { CopySelection: false } && e.ShapeChoice == shape);
-                b.ThemeTypeVariation = b.ButtonPressed ? ReverieStyle.SegmentSelected : ReverieStyle.Segment;
+                b.ThemeTypeVariation = b.ButtonPressed ? ReverieStyle.NarrowSegmentSelected : ReverieStyle.NarrowSegment;
             }
             _copySelection.SetPressedNoSignal(e?.CopySelection ?? false);
             _copyCenters.SetPressedNoSignal(e?.CopyCenters ?? true);
@@ -942,7 +974,8 @@ public partial class EditPanel : VBoxContainer
             DisabledTip.Set(Unlink, count == 0, _s.Get("disabled.edit.unlink"));
             if (LastRefusal is null)
                 _status.Text = o is null ? _s.Get("edit.none") : access.ReadOnly ? _s.Get("edit.read_only") : count > 1 ? string.Format(CultureInfo.InvariantCulture, _s.Get("edit.selected"), count) : "";
-            _status.Visible = _status.Text.Length > 0;
+            // "nothing selected" and the count stand on the selection line already
+            _status.Visible = _status.Text.Length > 0 && (LastRefusal is not null || access.ReadOnly && o is not null);
             var props = o is null || e is null ? null : e.PropertiesOf(o.Id.LocalId);
             SetText(_name, props?.Name ?? "");
             SetText(_desc, props?.Description ?? "");
@@ -997,37 +1030,25 @@ public partial class EditPanel : VBoxContainer
                 : (count == 1 ? _s.Get("edit.card.prim_one") : _s.Get("edit.card.prims", count));
             _cardOwner.Text = props is null ? "" : _s.Get("edit.card.owner", BuildNames.Owner(_names, props.OwnerId, props.GroupId, false, _s));
             _cardPicked.Visible = _cardPicked.Text.Length > 0;
-            _cardOwner.Visible = _cardOwner.Text.Length > 0;
+            _card.TooltipText = string.Join("\n", new[] { _cardName.Text, _cardPicked.Text, _impact.Text, _cardOwner.Text, _counts.Text }.Where(t => t.Length > 0));
         }
         finally { _filling = false; }
         _textureTab.Refresh();
-        _featuresTab.Refresh(IsOpen(BuildSection.Behaviour) && IsVisibleInTree());
-        _contentTab.Refresh(IsVisibleInTree());   // read once for each selected object, whether the section is open or not, so it can open for an object that holds something
-        // the Contents section opens by itself, once for each selected object that holds something; the person can close it again
-        var seen = e?.Object()?.FullId ?? Guid.Empty;
-        if (seen != _contentsSeenFor && (seen == Guid.Empty || e!.ContentsKnown))
-        {
-            _contentsSeenFor = seen;
-            ShowSection(BuildSection.Contents, seen != Guid.Empty && BuildLayout.ContentsOpenFor(e!.Contents.Count) || _memory.IsOpen(BuildSection.Contents));
-        }
-        var facts = Facts();
-        foreach (var (id, p) in _sections)
-            p.Summary.Text = BuildLayout.Summary(id, facts, _s);
+        _featuresTab.Refresh(ShownTab == BuildTab.Features && IsVisibleInTree());
+        _contentTab.Refresh(IsVisibleInTree());   // read once for each selected object, whether its tab is shown or not
         ShowHint();
     }
 
     /// <summary>The middle of a control of the window on screen, by its name, for the live check's pointer; null when it is not shown.
-    /// "section:look" is a section's header; "tab:texture" (the official tab names the live checks were written with) is the header of the
-    /// section that tab's controls went to.</summary>
+    /// "tab:texture" (and the earlier "section:look") is that tab's button.</summary>
     public float[]? ControlPoint(string name)
     {
-        if ((name.StartsWith("tab:", StringComparison.Ordinal) || name.StartsWith("section:", StringComparison.Ordinal))
-            && BuildLayout.SectionOfTab(name[(name.IndexOf(':') + 1)..]) is { } section)
+        if (TabOfName(name) is { } tab)
         {
-            var header = _sections[section].Header;
-            if (!header.IsVisibleInTree())
+            var button = _tabs[tab].Button;
+            if (!button.IsVisibleInTree())
                 return null;
-            var c = header.GetGlobalRect().GetCenter();
+            var c = button.GetGlobalRect().GetCenter();
             return [c.X, c.Y];
         }
         // "popup:<dropdown>:<item>": an item of a dropdown's open list
@@ -1051,33 +1072,24 @@ public partial class EditPanel : VBoxContainer
         return null;
     }
 
-    /// <summary>Brings a control into view as a person would: "tab:texture" or "section:look" scrolls to that section's header and, when it
-    /// is closed, leaves it for the click to open; any other control opens the section that holds it and scrolls it into view.</summary>
+    private static BuildTab? TabOfName(string name) =>
+        name.StartsWith("tab:", StringComparison.Ordinal) || name.StartsWith("section:", StringComparison.Ordinal)
+            ? BuildLayout.TabNamed(name[(name.IndexOf(':') + 1)..]) : null;
+
+    /// <summary>Brings a control into view as a person would: it shows the tab (and the Texture tab's group) that holds it and scrolls
+    /// it into view. A tab's own button ("tab:texture") is always in view, and is left for the click to press.</summary>
     public void ScrollTo(string name)
     {
-        Control? ctl;
-        if ((name.StartsWith("tab:", StringComparison.Ordinal) || name.StartsWith("section:", StringComparison.Ordinal))
-            && BuildLayout.SectionOfTab(name[(name.IndexOf(':') + 1)..]) is { } section)
-        {
-            // the live checks click the header to show a section: an open one is closed first, so their click opens it
-            if (IsOpen(section))
-                SetOpen(section, false);
-            ctl = _sections[section].Header;
-        }
-        else
-        {
-            ctl = FindChild(name, true, false) as Control;
-            if (ctl is null)
-                return;
-            foreach (var (id, p) in _sections)
-                if (p.Body.IsAncestorOf(ctl) && !IsOpen(id))
-                    SetOpen(id, true);
-        }
-        for (Node? n = ctl.GetParent(); n is not null; n = n.GetParent())
-            if (n is ScrollContainer sc)
+        if (TabOfName(name) is not null || FindChild(name, true, false) is not Control ctl)
+            return;
+        foreach (var (id, p) in _tabs)
+            if (p.Body.IsAncestorOf(ctl))
             {
-                sc.EnsureControlVisible(ctl);
-                return;
+                if (ShownTab != id)
+                    ShowTab(id);
+                if (id == BuildTab.Texture && _textureTab.ModeHolding(ctl) is { } mode)
+                    _textureTab.ShowMode(mode);
+                p.Page.EnsureControlVisible(ctl);
             }
     }
 
@@ -1138,17 +1150,17 @@ public partial class EditPanel : VBoxContainer
         Set("skew", s.PathSkew, null, ringish);
     }
 
-    /// <summary>The window's texts for the automation: the status line, the sections (open or closed, with their summaries), the hint,
-    /// the search's hits, and which shape rows show. "tabs" keeps the official tab names the sections hold, for older checks.</summary>
+    /// <summary>The window's texts for the automation: the status line, the shown tab, the hint, the search's hits, and which shape
+    /// rows show.</summary>
     public object Texts() => new
     {
         status = _status.Text,
         hint = _hint.Text,
         card = new[] { _cardName.Text, _cardPicked.Text, _cardOwner.Text },
-        sections = BuildLayout.Sections.Select(s => new { name = BuildLayout.NameOf(s), open = IsOpen(s), summary = _sections[s].Summary.Text }).ToArray(),
+        tab = BuildLayout.NameOf(ShownTab),
         search = _search.Text,
         search_hits = SearchShown(),
-        tabs = BuildLayout.Sections.Select(s => _s.Get(BuildLayout.TitleKey(s))).ToArray(),
+        tabs = Enum.GetValues<BuildTab>().Select(t => _s.Get(BuildLayout.TitleKey(t))).ToArray(),
         shape_rows = _shape.Where(kv => kv.Value.Row.Visible).Select(kv => kv.Key).ToArray(),
         type = _type.Selected >= 0 ? _type.GetItemText(_type.Selected) : null,
         texture = _textureTab.Texts(),

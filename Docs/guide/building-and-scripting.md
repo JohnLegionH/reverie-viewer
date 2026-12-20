@@ -66,13 +66,22 @@ With the Grab or Edit tool and the move handles, hold **Shift** and drag an arro
 3. Shift+click another object to add it, or take it out again.
 4. Or drag a box around several objects.
 
-**Select Only My Objects** (Build > Options, or the tick in the Object section) skips objects that are not yours.
+**Select Only My Objects** (Build > Options, or the tick on the Build window's General tab) skips objects that are not yours.
 
 ## The Build window
 
-Under the tools, the Edit tool has four modes: **Move**, **Rotate**, **Stretch** and **Select Face**. **Undo** and **Redo** sit beside them.
+The top of the window holds the tools: **Focus**, **Grab**, **Edit** and **Create**, with **Undo** and **Redo**. Under them are the four modes **Move**, **Rotate**, **Stretch** and **Select Face**, then **Stretch Both Sides**, **Stretch Textures**, **Snap to grid**, **Snap to objects**, **Edit linked parts**, **Link** and **Unlink**. With **Create**, the shapes take that place.
 
-Below that, the window has folding sections: **Contents**, **Placement**, **Shape**, **Look**, **Object** and **Behaviour**. Click a heading to open or close it. Reverie remembers which ones you opened. A closed section shows a one-line summary. The **Search settings** line at the top finds a setting by name. It also knows the names other viewers use.
+One line names what is selected. Below it are six tabs:
+
+- **General**: name, description, creator, owner, sharing, what a click does, selling and permissions.
+- **Object**: locked, physical, temporary and phantom, position, size and rotation, and the shape.
+- **Features**: flexible path, light and physics.
+- **Texture**: color, transparency, glow and full bright, then one of **Textures**, **PBR** or **Media**.
+- **Content**: what the object holds.
+- **Arrange**: align, distribute, mirror and the pivot point.
+
+Reverie remembers the tab you were on and where the window was. The **Search settings** line at the top finds a setting by name and opens its tab. It also knows the names other viewers use.
 
 ### Handles
 
@@ -80,7 +89,7 @@ With the Edit tool, a selected object shows handles.
 
 1. **Move**: drag a coloured arrow to move the object along that axis.
 2. **Rotate**: hold Ctrl, then drag a ring to turn the object. Hold the pointer near the ring for a smooth turn. Hold it well away from the middle and the turn snaps in steps.
-3. **Stretch**: hold Ctrl+Shift, then drag a box to resize the object. **Stretch Both Sides** and **Stretch Textures** are in the Placement section.
+3. **Stretch**: hold Ctrl+Shift, then drag a box to resize the object. **Stretch Both Sides** and **Stretch Textures** are above the tabs.
 4. **Select Face**: click one face to pick it so you can texture it alone. Shift+click adds or removes faces.
 
 The object follows the pointer while you hold the button, and stays where you let go.
@@ -89,7 +98,7 @@ The object follows the pointer while you hold the button, and stays where you le
 
 The card at the top shows how many objects are selected and their **land impact**, for example "1 object selected, land impact 3". It is the region's figure for the whole linked object, added up for each selected object that is not worn. It reads 0 until the region answers, and shows nothing for a region that does not report it.
 
-### Placement
+### Position, size and rotation
 
 Type exact numbers for **Position**, **Size** and **Rotation**, then press Enter. There are **Copy** and **Paste** buttons for position, size, rotation, all three, or the object's shape settings. **Snap to grid** is a tick here too.
 
@@ -97,7 +106,7 @@ Type exact numbers for **Position**, **Size** and **Rotation**, then press Enter
 
 Choose a **Building block type**: Box, Cylinder, Prism, Sphere, Torus, Tube or Ring. The settings below it change with the type. They include Path cut, Hollow, Twist, Taper and Top shear. Sculpted shows as a type, but you cannot choose it here.
 
-### Look
+### Texture tab
 
 This is where you change the object's surface. It is the Texture tab of other viewers. If you picked faces, the change goes to those faces. Otherwise it goes to the whole object.
 
@@ -134,7 +143,7 @@ Every colour box in Reverie opens the same **Color Picker**.
 - **Locked**, **Physical**, **Temporary** and **Phantom**.
 - **Edit linked**, **Select Only My Objects**, and the **Link** and **Unlink** buttons.
 
-### Behaviour
+### Features tab
 
 - **Flexible Path**, with its Softness, Gravity, Drag, Wind, Tension and Force settings.
 - **Light**, with colour, intensity, radius and falloff, and a projector image with FOV, focus and ambiance.
@@ -145,7 +154,7 @@ Every colour box in Reverie opens the same **Color Picker**.
 **Link**
 
 1. Select two or more objects that are all yours. Click the first, Shift+click the others.
-2. Choose **Build > Link** (Ctrl+L), or press **Link** in the Object section.
+2. Choose **Build > Link** (Ctrl+L), or press **Link** above the tabs.
 
 If **Edit linked** is on, turn it off first. Reverie tells you if you may not change every object, if an object is not yours, or if there are too many parts.
 
@@ -167,7 +176,7 @@ Undo covers moves, turns and resizes. It does not cover shape, texture, name, li
 
 Snapping makes moves and turns land on even steps.
 
-- **Build > Options > Snap to Grid** (G) turns snapping on or off. The tick **Snap to grid** in the Placement section does the same.
+- **Build > Options > Snap to Grid** (G) turns snapping on or off. The tick **Snap to grid** above the tabs does the same.
 - **Snap Object XY to Grid** (Shift+X) moves the selected object's position to the nearest grid point now.
 - **Use Selection for Grid** (Shift+G) makes the grid follow the object you selected.
 - **Grid Options...** (Ctrl+Shift+B) opens a small window: **Ruler mode** (World, Local or Reference), **Units (meters)**, **Extents (meters)**, **Sub-units** and **Opacity**.
@@ -178,7 +187,7 @@ Snap Object XY to Grid and Use Selection for Grid are greyed until something is 
 
 ## Snap to objects
 
-Tick **Snap to objects** in the Placement section to make one object meet another. It is off until you tick it.
+Tick **Snap to objects** above the tabs to make one object meet another. It is off until you tick it.
 
 - Drag a Move arrow or plane handle towards another object. When the two come close (0.25 m, or 8 pixels on screen if that is less), your selection jumps flush against its face. Edges and middles line up the same way.
 - A pink frame with a dark edge, a little larger than the smaller of the two faces, shows what was caught. It goes when you let go of the mouse.
@@ -206,11 +215,11 @@ To take into a folder you choose:
 3. Pick a folder. A search line helps to find it.
 4. Press **Take**.
 
-## The Content section
+## The Content tab
 
-Every object can hold things: scripts, notecards, textures and other items. The **Contents** section of the Build window lists them for the selected object.
+Every object can hold things: scripts, notecards, textures and other items. The **Content** tab of the Build window lists them for the selected object.
 
-![The Contents section](../../fixtures/ui/golden-ui-build-contents-classic-vulkan.png)
+![The Content tab](../../fixtures/ui/golden-ui-build-contents-classic-vulkan.png)
 
 - **New Script** puts a new script into the object.
 - Select a row to use the buttons: **Open**, **Properties**, **Rename**, **Delete** and **Copy to inventory**. Right-click a row for the same choices.

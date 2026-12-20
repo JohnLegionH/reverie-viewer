@@ -32,7 +32,7 @@ public static class ReverieStyle
         Region = "RvRegion", Status = "RvStatus", Muted = "RvMuted", Primary = "RvPrimary", Secondary = "RvSecondary", Chip = "RvChip",
         Card = "RvCard", CardWarning = "RvCardWarning", WarnText = "RvWarnText", CardHeading = "RvCardHeading", ListRow = "RvListRow",
         ListRowSelected = "RvListRowSelected", Sidebar = "RvSidebar", Overline = "RvOverline", Track = "RvTrack", Segment = "RvSegment",
-        SegmentSelected = "RvSegmentSelected", Window = "RvWindow", TitleBar = "RvTitleBar", WindowTitle = "RvWindowTitle",
+        SegmentSelected = "RvSegmentSelected", NarrowSegment = "RvNarrowSegment", NarrowSegmentSelected = "RvNarrowSegmentSelected", NarrowButton = "RvNarrowButton", Window = "RvWindow", TitleBar = "RvTitleBar", WindowTitle = "RvWindowTitle",
         Popup = "RvPopup", Slider = "RvSlider", Switch = "RvSwitch", Stepper = "RvStepper", Caption = "RvCaption",
         Dock = "RvDock", DockButton = "RvDockButton", DockButtonOn = "RvDockButtonOn", DockButtonAttention = "RvDockButtonAttention",
         DockLabel = "RvDockLabel", DockDivider = "RvDockDivider", DockDot = "RvDockDot", Pill = "RvPill",
@@ -161,6 +161,10 @@ public static class ReverieStyle
         ButtonVariation(theme, ListRowSelected, r, normal: selected, selected, selected, border: rowSelectedBorder, rowBw, control, 8, 4, r["text.strong"], ReverieTheme.TypeBody, semibold);
         ButtonVariation(theme, Segment, r, normal: clear, hover, selected, border: rowBorder, rowBw, control, 12, 3, r["text.secondary"], ReverieTheme.TypeSmall, null);
         ButtonVariation(theme, SegmentSelected, r, normal: C(r["surface.selected.strong"]), C(r["surface.selected.strong"]), C(r["surface.selected.strong"]), border: rowSelectedBorder, rowBw, control, 12, 3, r["text.strong"], ReverieTheme.TypeSmall, semibold);
+        // the same two with little side room, for a row of many choices in a narrow window (the Build window's tabs)
+        ButtonVariation(theme, NarrowSegment, r, normal: clear, hover, selected, border: rowBorder, rowBw, control, 4, 3, r["text.secondary"], ReverieTheme.TypeSmall, null);
+        ButtonVariation(theme, NarrowSegmentSelected, r, normal: C(r["surface.selected.strong"]), C(r["surface.selected.strong"]), C(r["surface.selected.strong"]), border: rowSelectedBorder, rowBw, control, 4, 3, r["text.strong"], ReverieTheme.TypeSmall, semibold);
+        ButtonVariation(theme, NarrowButton, r, normal: clear, hover, selected, border: C(CheckColours.ButtonOutline(r)), bw, control, 4, 3, r["text.primary"], ReverieTheme.TypeSmall, null);
         foreach (var name in new[] { ListRow, ListRowSelected })
             theme.SetConstant("align_to_largest_stylebox", name, 0);
 

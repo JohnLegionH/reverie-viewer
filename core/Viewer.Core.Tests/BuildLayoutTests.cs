@@ -10,96 +10,12 @@ using Xunit;
 namespace Viewer.Core.Tests;
 
 /// <summary>
-/// The Build window laid out as one column of sections (Placement, Shape, Look, Object, Behaviour, Contents) under a tool row, a mode row
-/// and a hint line: each closed section's summary, the open sections kept across a restart, the settings search (it finds the official
-/// viewer's names too), the hint line, and in the sources that the window draws sections and no tabs. No engine; each test makes its own
-/// settings, so the class runs in parallel.
+/// The Build window's settings search (it finds the official viewer's names too), the hint line, the texture's name, and in the sources
+/// that the window draws the tool rows and tabs and makes every catalogued row. No engine, so the class runs in parallel.
 /// </summary>
 public class BuildLayoutTests
 {
     private static readonly StringTable S = StringTable.English();
-
-    private sealed class MemoryStore : ISettingsStore
-    {
-        public string? Text;
-        public string? Read() => Text;
-        public bool Write(string text) { Text = text; return true; }
-    }
-
-    private static readonly BuildFacts Floor = new(
-        Position: new Vector3(128.5f, 64.25f, 22.1f), Size: new Vector3(10f, 10f, 0.2f), RotationDegrees: new Vector3(0, 0, 30),
-        ShapeName: "Box", Hollow: 50, TwistDegrees: 90, FacesPicked: 2, SelectFaces: true, Texture: "Plywood",
-        Name: "Floor", Locked: true, Phantom: true, Light: true, PhysicsShape: "Prim", ContentCount: 3);
-
-    // ---------------- section summaries ----------------
-
-    [Fact]
-    public void Placement_summary_names_position_and_size()
-    {
-        string line = BuildLayout.Summary(BuildSection.Placement, Floor, S);
-        Assert.Contains("128.5, 64.25, 22.1", line);
-        Assert.Contains("10 × 10 × 0.2", line);
-    }
-
-    [Fact]
-    public void Look_summary_names_the_picked_faces_and_texture()
-    {
-        Assert.Equal("2 faces picked, Plywood", BuildLayout.Summary(BuildSection.Look, Floor, S));
-        Assert.Equal("1 face picked", BuildLayout.Summary(BuildSection.Look, Floor with { FacesPicked = 1, Texture = null }, S));
-        Assert.Equal("All faces", BuildLayout.Summary(BuildSection.Look, Floor with { SelectFaces = false, Texture = null }, S));
-    }
-
-    [Fact]
-    public void Shape_object_behaviour_and_contents_summaries_say_what_is_set()
-    {
-        Assert.Equal("Box, hollow 50 %, twisted", BuildLayout.Summary(BuildSection.Shape, Floor, S));
-        Assert.Equal("Floor, Locked, Phantom", BuildLayout.Summary(BuildSection.Object, Floor, S));
-        Assert.Equal("Light, Prim", BuildLayout.Summary(BuildSection.Behaviour, Floor, S));
-        Assert.Equal("3 items", BuildLayout.Summary(BuildSection.Contents, Floor, S));
-        // not asked for yet (the section has been closed): it says how to see them, not that they are loading
-        Assert.Equal(S.Get("edit.summary.contents_closed"), BuildLayout.Summary(BuildSection.Contents, Floor with { ContentCount = null }, S));
-        Assert.DoesNotContain("[[", S.Get("edit.summary.contents_closed"));
-    }
-
-    [Fact]
-    public void Every_summary_says_nothing_is_selected_without_a_selection()
-    {
-        foreach (var section in BuildLayout.Sections)
-            Assert.Equal(S.Get("edit.summary.none"), BuildLayout.Summary(section, null, S));
-    }
-
-    // ---------------- open sections remembered ----------------
-
-    [Fact]
-    public void Placement_look_and_object_are_open_the_first_time()
-    {
-        var memory = new BuildSectionMemory(new SettingsService(new MemoryStore()));
-        Assert.Equal([false, true, false, false, true, true, false], BuildLayout.Sections.Select(memory.IsOpen).ToArray());   // Contents, Placement, Arrange, Shape, Look, Object, Behaviour
-    }
-
-    [Fact]
-    public void Open_and_closed_sections_are_kept_across_a_restart()
-    {
-        var store = new MemoryStore();
-        var first = new BuildSectionMemory(new SettingsService(store));
-        first.Set(BuildSection.Placement, false);
-        first.Set(BuildSection.Contents, true);
-        var again = new BuildSectionMemory(new SettingsService(store));   // the viewer started again: the settings read from the file
-        Assert.False(again.IsOpen(BuildSection.Placement));
-        Assert.True(again.IsOpen(BuildSection.Contents));
-        Assert.True(again.IsOpen(BuildSection.Look));
-        Assert.False(again.IsOpen(BuildSection.Shape));
-    }
-
-    [Fact]
-    public void All_sections_closed_stays_closed_after_a_restart()
-    {
-        var store = new MemoryStore();
-        var memory = new BuildSectionMemory(new SettingsService(store));
-        foreach (var s in BuildLayout.Sections)
-            memory.Set(s, false);
-        Assert.All(BuildLayout.Sections, s => Assert.False(new BuildSectionMemory(new SettingsService(store)).IsOpen(s)));
-    }
 
     // ---------------- search ----------------
 
@@ -112,19 +28,18 @@ public class BuildLayoutTests
     }
 
     [Theory]
-    [InlineData("Building Block Type", "prim_type", BuildSection.Shape)]
-    [InlineData("full bright", "fullbright", BuildSection.Look)]
-    [InlineData("Color", "colour", BuildSection.Look)]
-    [InlineData("bounciness", "restitution_row", BuildSection.Behaviour)]
-    [InlineData("Select Only My Objects", "owned_only", BuildSection.Object)]
-    [InlineData("phantom", "phantom", BuildSection.Object)]
-    [InlineData("snap", "snap", BuildSection.Placement)]
-    [InlineData("new script", "new_script", BuildSection.Contents)]
-    public void Search_finds_a_row_by_our_name_or_the_official_one_and_opens_its_section(string query, string id, BuildSection section)
+    [InlineData("Building Block Type", "prim_type", BuildTab.Object)]
+    [InlineData("full bright", "fullbright", BuildTab.Texture)]
+    [InlineData("Color", "colour", BuildTab.Texture)]
+    [InlineData("bounciness", "restitution_row", BuildTab.Features)]
+    [InlineData("Select Only My Objects", "owned_only", BuildTab.General)]
+    [InlineData("phantom", "phantom", BuildTab.Object)]
+    [InlineData("new script", "new_script", BuildTab.Content)]
+    public void Search_finds_a_row_by_our_name_or_the_official_one_and_opens_its_tab(string query, string id, BuildTab tab)
     {
         var hits = BuildLayout.Search(query, S);
         Assert.Contains(hits, r => r.Id == id);
-        Assert.Contains(section, BuildLayout.SectionsOf(hits));
+        Assert.Contains(tab, BuildLayout.TabsOf(hits));
     }
 
     [Fact]
@@ -132,7 +47,7 @@ public class BuildLayoutTests
     {
         var hits = BuildLayout.Search("hollow", S);
         Assert.Equal(["hollow", "hollow_shape"], hits.Select(r => r.Id).ToArray());
-        Assert.Equal([BuildSection.Shape], BuildLayout.SectionsOf(hits));
+        Assert.Equal([BuildTab.Object], BuildLayout.TabsOf(hits));
         Assert.Empty(BuildLayout.Search("   ", S));
         Assert.Empty(BuildLayout.Search("no such setting", S));
     }
@@ -144,15 +59,15 @@ public class BuildLayoutTests
         // a missing key comes back as "[[key]]"
         foreach (var row in BuildLayout.Rows)
             Assert.DoesNotContain("[[", S.Get(row.LabelKey));
-        foreach (var section in BuildLayout.Sections)
-            Assert.DoesNotContain("[[", S.Get(BuildLayout.TitleKey(section)));
+        foreach (var tab in Enum.GetValues<BuildTab>())
+            Assert.DoesNotContain("[[", S.Get(BuildLayout.TitleKey(tab)));
     }
 
     [Fact]
     public void The_search_line_names_what_a_search_found_and_what_it_did_not()
     {
         string hollow = BuildLayout.SearchLine("hollow", BuildLayout.Search("hollow", S), S);
-        Assert.Contains("Shape", hollow);
+        Assert.Contains("Object", hollow);
         Assert.Contains("Hollow", hollow);
         Assert.Equal(S.Get("edit.search.none", "zzz"), BuildLayout.SearchLine("zzz", BuildLayout.Search("zzz", S), S));
         Assert.Contains("Grab", BuildLayout.SearchLine("Move Tool", BuildLayout.Search("Move Tool", S), S));
@@ -204,15 +119,14 @@ public class BuildLayoutTests
     private static string Host(string name) => File.ReadAllText(Path.Combine(RepoRoot(), "host", "Viewer.Godot", name));
 
     [Fact]
-    public void The_Build_window_draws_sections_not_tabs()
+    public void The_Build_window_draws_a_tool_area_and_tabs()
     {
         string panel = Host("EditPanel.cs");
         Assert.DoesNotContain("TabContainer", panel);
-        Assert.Contains("BuildSectionMemory", panel);
+        Assert.Contains("BuildTabMemory", panel);
         Assert.Contains("BuildLayout.Search", panel);
-        Assert.Contains("BuildLayout.Summary", panel);
         Assert.Contains("BuildLayout.Hint", panel);
-        // one segmented tool row with the four built tools (Land is not built, so it has no segment), and Undo and Redo beside the modes
+        // one segmented tool row with the four built tools (Land is not built, so it has no segment), and Undo and Redo beside them
         foreach (var tool in new[] { "Focus", "Move", "Edit", "Create" })
             Assert.Matches(new Regex(@"BuildTool\." + tool + @"\b"), panel);
         Assert.Contains("\"undo\"", panel);
