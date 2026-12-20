@@ -146,6 +146,19 @@ public class BuildUndoJournalTests
     }
 
     [Fact]
+    public void A_local_id_that_now_names_another_object_gets_none_of_the_old_values()
+    {
+        var r = One();
+        r.C.SetFlags(false, false, true);
+        r.Later();
+        // another object under the same local id, as after moving to another region
+        r.World.ApplyObject(Sim, new PrimData(1, G(9), 0, 0, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(2, 2, 2), Interaction: new PrimInteraction(0, Own)));
+        r.C.SelectMany([1], shift: false);
+        Assert.True(r.C.Undo());
+        Assert.Equal([G(9)], Assert.IsType<UndoObjectsIntent>(r.Sent[^1]).ObjectIds.ToArray());
+    }
+
+    [Fact]
     public void Shininess_and_bumpiness_go_to_the_faces_and_are_undone()
     {
         var r = One();

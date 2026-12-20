@@ -21,7 +21,9 @@ public sealed partial class EditController
     /// <param name="Back">The messages that put the old values back; empty for a change the region's own Undo takes back.</param>
     private sealed class Step
     {
-        public readonly HashSet<uint> Roots = new();
+        // each object the step names, by the local id its messages carry and the id that stays its own: a local id is only the region's
+        public readonly Dictionary<uint, Guid> Objects = new();
+        public readonly HashSet<Guid> Roots = new();
         public readonly List<ActionIntent> Back = new(), Forward = new();
         public bool Region;
         public long At;
@@ -43,7 +45,12 @@ public sealed partial class EditController
                 _done.RemoveAt(0);
         }
         step.At = now;
-        step.Roots.UnionWith(locals.Select(RootOf));
+        foreach (var local in locals)
+            if (Find(local) is { } o && Find(RootOf(local)) is { } root)
+            {
+                step.Objects[local] = o.FullId;
+                step.Roots.Add(root.FullId);
+            }
         if (region)
             step.Region = true;
         else
@@ -56,13 +63,22 @@ public sealed partial class EditController
 
     private Step? Take(List<Step> from)
     {
-        var selected = _selection.Select(RootOf).ToHashSet();
-        int at = from.FindLastIndex(s => s.Roots.Overlaps(selected));
+        var selected = _selection.Select(l => Find(RootOf(l))?.FullId ?? Guid.Empty).ToHashSet();
+        int at = from.FindLastIndex(s => s.Roots.Overlaps(selected) && s.Objects.All(o => Find(o.Key)?.FullId == o.Value));
         if (at < 0)
             return null;
         var step = from[at];
         from.RemoveAt(at);
         return step;
+    }
+
+    /// <summary>The region sends no properties back after a rename, so what the window shows follows the message sent.</summary>
+    private void Shown(ActionIntent sent)
+    {
+        if (sent is SetObjectNameIntent n && PropertiesOf(n.LocalId) is { } named)
+            _properties[named.ObjectId] = named with { Name = n.Name };
+        else if (sent is SetObjectDescriptionIntent d && PropertiesOf(d.LocalId) is { } described)
+            _properties[described.ObjectId] = described with { Description = d.Description };
     }
 
     /// <summary>The local ids a change names, and the messages that would put back what those objects have now.</summary>
@@ -81,10 +97,8 @@ public sealed partial class EditController
                     (flags & ObjectFlagBits.TemporaryOnRez) != 0, (flags & ObjectFlagBits.Phantom) != 0)]);
             }
             case SetObjectNameIntent n when PropertiesOf(n.LocalId) is { } p:
-                _properties[p.ObjectId] = p with { Name = n.Name };
                 return ([n.LocalId], [new SetObjectNameIntent(n.LocalId, p.Name)]);
             case SetObjectDescriptionIntent d when PropertiesOf(d.LocalId) is { } p:
-                _properties[p.ObjectId] = p with { Description = d.Description };
                 return ([d.LocalId], [new SetObjectDescriptionIntent(d.LocalId, p.Description)]);
             case SetObjectPermissionsIntent s:
             {
@@ -133,11 +147,14 @@ public sealed partial class EditController
         bool any = false;
         foreach (var i in intents)
         {
-            var (_, _) = Before(i);   // the shown name and description follow
             if (i is SetClickActionIntent c)
                 foreach (var l in c.LocalIds)
                     _clickAsked[l] = c.Action;
-            any |= _submit(i).Status == ActionStatus.Sent;
+            if (_submit(i).Status == ActionStatus.Sent)
+            {
+                Shown(i);
+                any = true;
+            }
         }
         return any;
     }

@@ -869,11 +869,11 @@ public partial class EditPanel : VBoxContainer
 
     /// <summary>A committed value lets go of the keyboard, so Ctrl+Z goes to the object again and not to the box's own text.
     /// Deferred: the box takes the value first.</summary>
-    private static void HandBackKeyboard(LineEdit box) => Callable.From(() =>
+    private static void HandBackKeyboard(LineEdit box) => EngineCalls.Post(() =>
     {
         if (IsInstanceValid(box) && box.HasFocus())
             box.ReleaseFocus();
-    }).CallDeferred();
+    });
 
     public override void _Process(double delta)
     {

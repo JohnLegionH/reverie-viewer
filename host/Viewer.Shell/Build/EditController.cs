@@ -292,6 +292,7 @@ public sealed partial class EditController
         if (_submit(i).Status != ActionStatus.Sent)
             return false;
         Record(i, back, locals);
+        Shown(i);
         return true;
     }
 
