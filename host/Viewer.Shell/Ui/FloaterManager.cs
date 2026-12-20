@@ -219,7 +219,9 @@ public sealed class FloaterManager
         else
             _firstOpening.Remove(id);
         _open.Add((id, rect));
-        _wanted[id] = rect;
+        // what the person last chose, not the fitted rectangle: a view too small for it shows less of it for now and gives it back later,
+        // and closing there does not save the smaller size for good
+        _wanted[id] = wanted;
         Changed?.Invoke();
         Opened?.Invoke(id);
         return true;
@@ -412,27 +414,32 @@ public sealed class FloaterManager
     public bool OpenedAtFirstSize(string id) => IndexOf(id) >= 0 && _firstOpening.Contains(id);
 
     /// <summary>
-    /// Makes a window opened at its first-open size at least as large as its content needs, up to <see cref="FirstOpenShare"/> of
-    /// the main view's height and up to the whole view's width (never smaller than it was); true when that changed it. A window that opened at a remembered place keeps the
-    /// size the person gave it. The shell asks once, when a window opens, so a later drag can make the window smaller than its
-    /// content (which then scrolls).
+    /// Makes an open window at least as large as its content needs, in width and in height, up to the whole main view (never smaller than
+    /// it was); true when that changed it. The shell asks each time a window opens, whether it opened at its first-open size or at a
+    /// remembered one, so a remembered size that is too small for what the window holds now (a newer version's added controls, a page
+    /// that is larger than the one it was last closed on) is grown. A later drag can still make the window smaller than its content
+    /// (which then scrolls) until it is closed. Where the content is larger than the main view, the window fills the view and scrolls.
+    /// The size the person last chose is kept as it was where it is larger than the fitted one (a small main view does not shrink it).
     /// </summary>
     public bool FitToContent(string id, float width, float height)
     {
         int at = IndexOf(id);
-        if (at < 0 || !_firstOpening.Contains(id) || IsMinimized(id))
+        if (at < 0 || IsMinimized(id))
             return false;
         var r = _open[at].Rect;
-        // a row of controls cannot scroll sideways, so content wider than the share takes its own width, up to the whole view (the
-        // clamp below moves the window left to keep it inside); taller content stops at the share and scrolls
-        float w = Math.Max(r.W, width > MathF.Round(_bounds.W * FirstOpenShare) ? width : Math.Min(width, MathF.Round(_bounds.W * FirstOpenShare)));
-        float h = Math.Max(r.H, Math.Min(height, MathF.Round(_bounds.H * FirstOpenShare)));
+        float w = Math.Max(r.W, Math.Min(width, _bounds.W));
+        float h = Math.Max(r.H, Math.Min(height, _bounds.H));
         // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
         var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
         var fitted = Clamp(_specs[id], grown);
         if (fitted == r)
             return false;
-        Replace(at, fitted);
+        var chosen = _wanted.GetValueOrDefault(id, r);
+        _open[at] = (id, fitted);
+        _wanted[id] = chosen.W > fitted.W || chosen.H > fitted.H
+            ? new UiRect(chosen.X, chosen.Y, Math.Max(chosen.W, fitted.W), Math.Max(chosen.H, fitted.H))
+            : fitted;
+        Changed?.Invoke();
         return true;
     }
 

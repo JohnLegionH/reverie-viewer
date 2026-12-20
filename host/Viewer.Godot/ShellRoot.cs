@@ -133,6 +133,8 @@ public partial class ShellRoot : Control
         foreach (var spec in shell.Floaters.Specs)
             AddFrame(spec);
         shell.Floaters.Changed += SyncFloaters;
+        // a window is made large enough for its content each time it opens, so a closed one is measured again at its next opening
+        shell.Floaters.Closed += id => { _fitted.Remove(id); _fitDue.Remove(id); };
 
         ModalLayer = new Control { Name = "modal_layer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 200 };
         ModalLayer.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -862,8 +864,8 @@ public partial class ShellRoot : Control
         {
             var f = _frames[open[i].Id];
             f.ThemeTypeVariation = open[i].Focused ? UiTheme.WindowPanelActive : UiTheme.WindowPanel;   // the focused window has its own opacity
-            // a window opens big enough for its content when the main view has room (once, measured once it has laid out); where it
-            // has not, or after a drag made it smaller, the content scrolls
+            // a window opens big enough for its content when the main view has room (every time it opens, measured once it has laid out);
+            // where it has not, or after a drag made it smaller, the content scrolls and the window says so
             if (_fitted.Add(open[i].Id))
                 _fitDue[open[i].Id] = Engine.GetProcessFrames() + FitAfterFrames;
             f.ShowMinimized();

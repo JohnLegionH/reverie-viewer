@@ -118,6 +118,67 @@ public partial class FloaterFrame : PanelContainer
         Body.AddChild(scroll);
         if (_foot is not null)
             Body.MoveChild(_foot, -1);   // the grip stays the last row
+        AddScrollHint(scroll);
+    }
+
+    private Label? _hint;
+    private Control? _hintRow;
+    private ScrollContainer? _hintScroll;
+    private bool _hintQueued;
+
+    /// <summary>Where the content is larger than the window, the window says so in words (a thin scroll bar alone is easy to miss):
+    /// "Scrolls: more below" while there is more under the view, "Scrolls: more above" at the end, "Scrolls sideways" for a wide page.
+    /// The words sit in the grip's row where the window has one, else in a row of their own that exists only while it scrolls.</summary>
+    private void AddScrollHint(ScrollContainer scroll)
+    {
+        _hintScroll = scroll;
+        _hint = new Label { Name = "scroll_hint", Visible = false, MouseFilter = MouseFilterEnum.Ignore, ThemeTypeVariation = UiTheme.CaptionLabel, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        if (_foot is not null)
+        {
+            _hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            _foot.AddChild(_hint);
+            _foot.MoveChild(_hint, 0);
+        }
+        else
+        {
+            var row = new HBoxContainer { Name = "scroll_hint_row", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+            row.AddChild(new Control { CustomMinimumSize = new Vector2(PanelPadding.Inner, 0), MouseFilter = MouseFilterEnum.Ignore });
+            _hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(_hint);
+            Body.AddChild(row);
+            _hintRow = row;
+        }
+        // asked after the layout has settled, so showing or hiding the words cannot start a layout loop
+        void Ask() { if (!_hintQueued) { _hintQueued = true; Callable.From(UpdateScrollHint).CallDeferred(); } }
+        scroll.GetVScrollBar().Changed += Ask;
+        scroll.GetVScrollBar().ValueChanged += _ => Ask();
+        scroll.GetHScrollBar().Changed += Ask;
+        scroll.Resized += Ask;
+    }
+
+    /// <summary>Which way the content scrolls now: "" when nothing scrolls.</summary>
+    internal string ScrollHintText()
+    {
+        if (_hintScroll is not { } s || !IsInsideTree() || Minimized)
+            return "";
+        var v = s.GetVScrollBar();
+        bool down = v.MaxValue - v.Page > 1, atEnd = v.Value >= v.MaxValue - v.Page - 1;
+        if (down)
+            return _strings.Get(atEnd ? "floater.scroll.above" : "floater.scroll.below");
+        var h = s.GetHScrollBar();
+        return h.MaxValue - h.Page > 1 ? _strings.Get("floater.scroll.sideways") : "";
+    }
+
+    private void UpdateScrollHint()
+    {
+        _hintQueued = false;
+        if (_hint is null)
+            return;
+        string text = ScrollHintText();
+        _hint.Text = text;
+        _hint.Visible = text.Length > 0;
+        if (_hintRow is not null)
+            _hintRow.Visible = text.Length > 0;
     }
 
     /// <summary>A row under the content that does not scroll with it (a dialog's OK and Cancel): it stays in view however small the
@@ -157,6 +218,11 @@ public partial class FloaterFrame : PanelContainer
             if (child is Control c && c != TitleBar)
                 c.Visible = !on;
         CustomMinimumSize = on ? new Vector2(CustomMinimumSize.X, TitleBarHeight) : _restoreMinimum;
+        if (_hintRow is not null)
+        {
+            _hintRow.Visible = false;   // set above with the rest of the body; the words come back when the content asks
+            if (!on && !_hintQueued) { _hintQueued = true; Callable.From(UpdateScrollHint).CallDeferred(); }
+        }
     }
 
     /// <summary>The button beside close shows what a press does now: minimize, or restore on a minimized window.</summary>
@@ -189,9 +255,29 @@ public partial class FloaterFrame : PanelContainer
         Vector2 pad;
         try
         {
-            pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
-            if (_pad is not null)
-                pad += ScrolledAway(_pad);
+            pad = MeasurePad();
+            // pages that take turns in one place (Preferences): the window is sized for the largest, not for the one showing now
+            foreach (var node in FindChildren("*", "Control", true, false))
+            {
+                if (node is not Control holder || !holder.HasMeta(SizedForLargestPage))
+                    continue;
+                var pages = holder.GetChildren().OfType<Control>().Where(p => p.HasMeta(PageAlternative)).ToList();
+                var shown = pages.Select(p => p.Visible).ToList();
+                try
+                {
+                    foreach (var page in pages)
+                    {
+                        foreach (var other in pages)
+                            other.Visible = other == page;
+                        pad = pad.Max(MeasurePad());
+                    }
+                }
+                finally
+                {
+                    for (int i = 0; i < pages.Count; i++)
+                        pages[i].Visible = shown[i];
+                }
+            }
         }
         finally
         {
@@ -200,6 +286,15 @@ public partial class FloaterFrame : PanelContainer
         }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }
+
+    private Vector2 MeasurePad() => _pad is null ? Vector2.Zero : _pad.GetCombinedMinimumSize() + ScrolledAway(_pad);
+
+    /// <summary>Node meta on a container whose children marked <see cref="PageAlternative"/> take turns being shown: the window is sized
+    /// for the largest of them.</summary>
+    public const string SizedForLargestPage = "sized_for_largest_page";
+
+    /// <summary>Node meta on one of the pages that take turns in a container marked <see cref="SizedForLargestPage"/>.</summary>
+    public const string PageAlternative = "page_alternative";
 
     /// <summary>The name of the node meta that marks content the window does not grow for: it is shown in full by scrolling inside the window.
     /// A window opens at the size the rest of its content needs.</summary>
