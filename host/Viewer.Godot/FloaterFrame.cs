@@ -124,7 +124,6 @@ public partial class FloaterFrame : PanelContainer
     private Label? _hint;
     private Control? _hintRow;
     private ScrollContainer? _hintScroll;
-    private bool _hintQueued;
 
     /// <summary>Where the content is larger than the window, the window says so in words (a thin scroll bar alone is easy to miss):
     /// "Scrolls: more below" while there is more under the view, "Scrolls: more above" at the end, "Scrolls sideways" for a wide page.
@@ -132,7 +131,7 @@ public partial class FloaterFrame : PanelContainer
     private void AddScrollHint(ScrollContainer scroll)
     {
         _hintScroll = scroll;
-        _hint = new Label { Name = "scroll_hint", Visible = false, MouseFilter = MouseFilterEnum.Ignore, ThemeTypeVariation = UiTheme.CaptionLabel, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        _hint = new Label { Name = "scroll_hint", Visible = false, AccessibilityName = _strings.Get("floater.scroll.below"), MouseFilter = MouseFilterEnum.Ignore, ThemeTypeVariation = UiTheme.CaptionLabel, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
         if (_foot is not null)
         {
             _hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -148,14 +147,10 @@ public partial class FloaterFrame : PanelContainer
             Body.AddChild(row);
             _hintRow = row;
         }
-        // asked a few times a second while the window shows (a scroll area in the content can come and go as pages and sections change),
-        // and at once when the window is resized; after the layout has settled, so showing or hiding the words cannot start a layout loop
-        void Ask() { if (!_hintQueued) { _hintQueued = true; Callable.From(UpdateScrollHint).CallDeferred(); } }
+        // asked a few times a second while the window shows (a scroll area in the content can come and go as pages and sections change)
         var poll = new global::Godot.Timer { Name = "scroll_hint_timer", WaitTime = 0.3, Autostart = true, OneShot = false };
         poll.Timeout += () => { if (IsVisibleInTree() && !Minimized) UpdateScrollHint(); };
         AddChild(poll);
-        Resized += Ask;
-        scroll.Resized += Ask;
     }
 
     /// <summary>The words for how the window's content scrolls now: "" when no scroll area in it has more than it shows.</summary>
@@ -166,14 +161,21 @@ public partial class FloaterFrame : PanelContainer
         bool down = false, notAtEnd = false, sideways = false;
         foreach (var s in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))
         {
-            var v = s.GetVScrollBar();
-            if (s.VerticalScrollMode != ScrollContainer.ScrollMode.Disabled && v.MaxValue - v.Page > 1)
+            // what the area's content holds beyond what the area shows: the same measure whether or not a scroll bar has been drawn yet
+            float moreX = 0, moreY = 0;
+            foreach (var c in s.GetChildren().OfType<Control>().Where(c => c.Visible && c is not ScrollBar))
+            {
+                var held = c.GetCombinedMinimumSize().Max(c.Size);
+                moreX = Math.Max(moreX, held.X - s.Size.X);
+                moreY = Math.Max(moreY, held.Y - s.Size.Y);
+            }
+            if (s.VerticalScrollMode != ScrollContainer.ScrollMode.Disabled && moreY > 1)
             {
                 down = true;
+                var v = s.GetVScrollBar();
                 notAtEnd |= v.Value < v.MaxValue - v.Page - 1;
             }
-            var h = s.GetHScrollBar();
-            sideways |= s.HorizontalScrollMode != ScrollContainer.ScrollMode.Disabled && h.MaxValue - h.Page > 1;
+            sideways |= s.HorizontalScrollMode != ScrollContainer.ScrollMode.Disabled && moreX > 1;
         }
         if (down)
             return _strings.Get(notAtEnd ? "floater.scroll.below" : "floater.scroll.above");
@@ -182,11 +184,11 @@ public partial class FloaterFrame : PanelContainer
 
     private void UpdateScrollHint()
     {
-        _hintQueued = false;
         if (_hint is null)
             return;
         string text = ScrollHintText();
         _hint.Text = text;
+        _hint.AccessibilityName = text.Length > 0 ? text : _strings.Get("floater.scroll.below");
         _hint.Visible = text.Length > 0;
         if (_hintRow is not null)
             _hintRow.Visible = text.Length > 0;
@@ -230,10 +232,7 @@ public partial class FloaterFrame : PanelContainer
                 c.Visible = !on;
         CustomMinimumSize = on ? new Vector2(CustomMinimumSize.X, TitleBarHeight) : _restoreMinimum;
         if (_hintRow is not null)
-        {
-            _hintRow.Visible = false;   // set above with the rest of the body; the words come back when the content asks
-            if (!on && !_hintQueued) { _hintQueued = true; Callable.From(UpdateScrollHint).CallDeferred(); }
-        }
+            _hintRow.Visible = false;   // set above with the rest of the body; the words come back when the next poll finds the content scrolling
     }
 
     /// <summary>The button beside close shows what a press does now: minimize, or restore on a minimized window.</summary>
@@ -266,7 +265,9 @@ public partial class FloaterFrame : PanelContainer
         Vector2 pad;
         try
         {
-            pad = MeasurePad();
+            pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
+            if (_pad is not null)
+                pad += ScrolledAway(_pad);
             // pages that take turns in one place (Preferences): the window is sized for the largest, not for the one showing now
             foreach (var node in FindChildren("*", "Control", true, false))
             {
