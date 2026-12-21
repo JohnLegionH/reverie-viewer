@@ -161,6 +161,7 @@ public partial class TestRender
             var reference = new FloaterManager();
             reference.Register(prefsSpec);
             reference.SetBounds(shell.Shell.Floaters.Bounds);
+            reference.SetDockTop(Rect("dock")?.Position.Y);
             reference.Open(PreferencesFeature.FloaterId);
             reference.FitToContent(PreferencesFeature.FloaterId, without.X, without.Y);
             var refRect = reference.RectOf(PreferencesFeature.FloaterId)!.Value;

@@ -140,4 +140,49 @@ public class FloaterFitTests
         m.SetDockTop(null);
         Assert.Equal(1080, m.FitHeight);
     }
+
+    [Fact]
+    public void With_the_dock_shown_a_first_place_that_would_reach_past_it_ends_at_it()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.SetDockTop(300);
+        m.Open("panel");
+        Assert.Equal(300, m.RectOf("panel")!.Value.Bottom);
+        Assert.Equal(300, m.RectOf("panel")!.Value.H);
+    }
+
+    [Fact]
+    public void A_window_whose_minimum_is_taller_than_the_space_above_the_dock_is_held_to_that_space()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Register(new FloaterSpec("tall", "tall.title", new UiSize(400, 500), new UiSize(200, 400)));
+        m.SetDockTop(250);   // less than the window's minimum height of 400
+        m.Open("tall");
+        Assert.Equal(0, m.RectOf("tall")!.Value.Y);
+        Assert.Equal(250, m.RectOf("tall")!.Value.H);
+        m.FitToContent("tall", 500, 700);
+        Assert.Equal(250, m.RectOf("tall")!.Value.H);
+    }
+
+    [Fact]
+    public void Where_hardly_anything_is_left_above_the_dock_a_window_keeps_a_usable_height()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.SetDockTop(76);
+        m.Open("panel");
+        Assert.Equal(new UiRect(40, 0, 400, 240), m.RectOf("panel"));
+    }
+
+    [Fact]
+    public void A_kept_window_taller_than_the_space_above_the_dock_is_held_to_it_and_its_kept_size_stays()
+    {
+        var places = new MemoryFloaterPlaces();
+        places.Set("panel", new UiRect(100, 100, 400, 900));
+        var m = Manager(places, Large);
+        m.SetDockTop(500);
+        m.Open("panel");
+        Assert.Equal(new UiRect(100, 0, 400, 500), m.RectOf("panel"));
+        m.Close("panel");
+        Assert.Equal(new UiRect(100, 100, 400, 900), places.Get("panel"));
+    }
 }

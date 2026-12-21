@@ -126,6 +126,8 @@ public partial class TestRender
                 var frame = shell.Frames[id];
                 var r = frame.GetGlobalRect();
                 var hid = FitHidden(frame);
+                if (shell.Dock.IsVisibleInTree() && r.Intersects(shell.Dock.GetGlobalRect()))
+                    problems.Add($"{name} {label}: the window {r} lies over the dock {shell.Dock.GetGlobalRect()}");
                 // what the contents need is measured from them, not taken from the window's own figure: a window that overstated its
                 // need would then be allowed to hide content
                 var need = r.Size + new Vector2(hid.X, hid.Y);

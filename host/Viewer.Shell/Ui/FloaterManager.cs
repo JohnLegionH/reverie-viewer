@@ -191,10 +191,26 @@ public sealed class FloaterManager
 
     /// <summary>The top of the dock while it shows over the main view (null: no dock). A first place measured from the bottom
     /// (<see cref="FloaterSpec.FromBottomRight"/>) is measured from there, as the official viewer measures it from the area above its
-    /// bottom toolbar (LLFloaterView::getSnapRect, indra/llui/llfloater.cpp; floater_snap_region in panel_toolbar_view.xml). Open
-    /// windows, kept places and drags still use the whole main view, as the official fit on screen uses its whole floater view
-    /// (LLFloaterView::adjustToFitScreen).</summary>
+    /// bottom toolbar (LLFloaterView::getSnapRect, indra/llui/llfloater.cpp; floater_snap_region in panel_toolbar_view.xml). A first
+    /// place and a window grown to its content stay above it, and no window opens or is fitted taller than that space (below its minimum
+    /// if it must; it scrolls). Where less than <see cref="SmallestHeld"/> is left there, the window keeps that height and lies over the
+    /// dock, so its buttons stay reachable. A kept place that fits the space, and a drag or resize, still use the whole main view.</summary>
     public void SetDockTop(float? y) => _dockTop = y;
+
+    private const float SmallestHeld = 240;
+
+    /// <summary>The tallest the viewer leaves a window it places: the space above the dock, but no less than a usable height.</summary>
+    private float HeldHeight => Math.Max(FitHeight, Math.Min(SmallestHeld, _bounds.H));
+
+    /// <summary>The window held above the dock while it shows: no taller than the space there, and ending at the dock at the latest.</summary>
+    private UiRect AboveDock(UiRect r)
+    {
+        float space = HeldHeight, floor = _bounds.Y + space;
+        if (r.Bottom <= floor)
+            return r;
+        float h = Math.Min(r.H, space);
+        return r with { Y = floor - h, H = h };
+    }
 
     public bool Open(string id)
     {
@@ -218,6 +234,8 @@ public sealed class FloaterManager
             : new UiRect(_bounds.X + offset, _bounds.Y + offset, size.W, size.H);
         var wanted = remembered ?? first;
         var rect = Clamp(spec, wanted);
+        if (remembered is null || rect.H > HeldHeight)
+            rect = AboveDock(rect);
         if (remembered is null)
             _firstOpening.Add(id);
         else
@@ -435,11 +453,10 @@ public sealed class FloaterManager
         float h = Math.Max(r.H, Math.Min(height, FitHeight));
         // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
         var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
-        // a window that grew down past the dock moves up, so it ends where the dock begins (as far up as the main view allows)
-        float dockFloor = _bounds.Y + FitHeight;
-        if (h > r.H && grown.Bottom > dockFloor)
-            grown = grown with { Y = Math.Max(_bounds.Y, dockFloor - grown.H) };
         var fitted = Clamp(_specs[id], grown);
+        // a window that grew down past the dock, or is taller than the space above it, moves up so it ends where the dock begins
+        if (fitted.H > r.H || fitted.H > HeldHeight)
+            fitted = AboveDock(fitted);
         if (fitted == r)
             return false;
         var chosen = _wanted.GetValueOrDefault(id, r);
