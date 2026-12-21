@@ -275,6 +275,8 @@ public partial class FloaterFrame : PanelContainer
                     continue;
                 var pages = holder.GetChildren().OfType<Control>().Where(p => p.HasMeta(PageAlternative)).ToList();
                 var shown = pages.Select(p => p.Visible).ToList();
+                // hiding a page takes the keyboard from a control on it (a setting the command list just opened): given back below
+                var focused = GetViewport()?.GuiGetFocusOwner();
                 try
                 {
                     foreach (var page in pages)
@@ -288,6 +290,8 @@ public partial class FloaterFrame : PanelContainer
                 {
                     for (int i = 0; i < pages.Count; i++)
                         pages[i].Visible = shown[i];
+                    if (focused is not null && IsInstanceValid(focused) && focused.IsVisibleInTree() && GetViewport()?.GuiGetFocusOwner() != focused)
+                        focused.GrabFocus();
                 }
             }
         }
