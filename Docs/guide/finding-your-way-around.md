@@ -88,6 +88,7 @@ Every window has a title bar with two buttons at its right end: **Minimize** and
 
 - **Move a window.** Press on its title bar, hold the button, drag, and let go.
 - **Resize a window.** Drag one of its edges or corners. The corner at the bottom right has a small grip. Some windows cannot be resized.
+- **See everything in a window.** A window opens large enough for what is in it where the view has room. If something is still out of sight, the bottom of the window says **Scrolls: more below**, **Scrolls: more above** or **Scrolls sideways**: scroll to reach it.
 - **Minimize a window.** Press **Minimize**. The window folds up to its title bar, and the button changes to **Restore**. Press it, or click the title bar, to open the window again.
 - **Close a window.** Press **Close**, or choose its menu entry again. **Ctrl+W** closes the window in front.
 - **Bring a window to the front.** Click it, or click its dock button.
