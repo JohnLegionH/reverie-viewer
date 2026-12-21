@@ -1,0 +1,162 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using Viewer.Shell;
+using Xunit;
+
+namespace Viewer.Core.Tests;
+
+/// <summary>
+/// Seeded random runs of what moves windows about: opening, closing, minimizing, restoring, the view changing size, the dock
+/// appearing, moving and leaving, and the settings saved and read again. The same seed gives the same run, and a failure names it.
+/// </summary>
+public class FloaterSequenceTests
+{
+    private const int Seeds = 300, Steps = 80;
+
+    private sealed class Store : ISettingsStore
+    {
+        public string? Text;
+        public string? Read() => Text;
+        public bool Write(string text) { Text = text; return true; }
+    }
+
+    private static readonly FloaterSpec[] Specs =
+    {
+        new("cascade", "cascade.title", new UiSize(400, 300), new UiSize(200, 150)),
+        new("corner", "corner.title", new UiSize(600, 500), new UiSize(250, 200), FromBottomRight: new CornerGap(10, 10)),
+        new("tall", "tall.title", new UiSize(350, 700), new UiSize(200, 150), OpensTopLeft: true),
+    };
+
+    private static readonly UiRect[] Views =
+    {
+        new(0, 0, 1920, 1080), new(0, 0, 2560, 1440), new(0, 0, 1600, 900), new(0, 0, 1280, 720),
+        new(0, 0, 800, 600), new(0, 0, 640, 360), new(0, 0, 400, 220),
+    };
+
+    [Fact]
+    public void Without_a_drag_no_window_ends_below_the_dock_and_no_remembered_size_shrinks()
+    {
+        for (int seed = 0; seed < Seeds; seed++)
+            new Sequence(seed, drags: false).Run();
+    }
+
+    [Fact]
+    public void A_dragged_place_survives_every_step()
+    {
+        for (int seed = 0; seed < Seeds; seed++)
+            new Sequence(seed, drags: true).Run();
+    }
+
+    private sealed class Sequence
+    {
+        private readonly int _seed;
+        private readonly bool _drags;
+        private readonly Random _random;
+        private readonly Store _store = new();
+        private readonly Dictionary<string, UiRect> _dragged = new();
+        private readonly Dictionary<string, UiSize> _sizes = new();
+        private SettingsFloaterPlaces _places = null!;
+        private FloaterManager _m = null!;
+        private UiRect _view = Views[0];
+        private float? _dock;
+        private int _step;
+        private string _did = "start";
+
+        public Sequence(int seed, bool drags)
+        {
+            _seed = seed;
+            _drags = drags;
+            _random = new Random(seed);
+            Load();
+        }
+
+        private void Load()
+        {
+            _places = new SettingsFloaterPlaces(new SettingsService(_store));
+            _m = new FloaterManager(_places);
+            _m.SetBounds(_view);
+            foreach (var spec in Specs)
+                _m.Register(spec);
+            _m.SetDockTop(_dock);
+        }
+
+        public void Run()
+        {
+            for (_step = 1; _step <= Steps; _step++)
+            {
+                Step();
+                Check();
+            }
+        }
+
+        private void Step()
+        {
+            var spec = Specs[_random.Next(Specs.Length)];
+            string id = spec.Id;
+            int op = _random.Next(_drags ? 12 : 9);
+            _did = $"op {op} on {id}";
+            switch (op)
+            {
+                case 0: _m.Open(id); break;
+                case 1: _m.Close(id); break;
+                case 2: _m.SetMinimized(id, true); break;
+                case 3: _m.SetMinimized(id, false); break;
+                case 4:
+                    _view = Views[_random.Next(Views.Length)];
+                    _m.SetBounds(_view);
+                    if (_dock is { } d)
+                        _dock = Math.Min(d, _view.H);
+                    _m.SetDockTop(_dock);
+                    break;
+                case 5: _dock = _random.Next(100, (int)_view.H + 1); _m.SetDockTop(_dock); break;
+                case 6: _dock = null; _m.SetDockTop(null); break;
+                case 7: _m.SavePlaces(); Load(); break;
+                case 8: _m.Toggle(id); break;
+                default:
+                    if (_m.RectOf(id) is not { } before)
+                        break;
+                    if (op == 11)
+                        _m.ResizeBy(id, ResizeEdges.Right | ResizeEdges.Bottom, before, _random.Next(-200, 200), _random.Next(-200, 200));
+                    else
+                        _m.Move(id, _random.Next(0, (int)_view.W), _random.Next(0, (int)_view.H));
+                    // a minimized bar dragged about goes back on restore: not a place
+                    if (!_m.IsMinimized(id) && _m.RectOf(id) is { } after && after != before)
+                        _dragged[id] = after;
+                    break;
+            }
+        }
+
+        private void Check()
+        {
+            foreach (var spec in Specs)
+            {
+                string id = spec.Id, at = $"seed {_seed} step {_step} ({_did}) window {id} view {_view.W}x{_view.H} dock {_dock}";
+                var shown = _m.IsMinimized(id) ? null : _m.RectOf(id);
+                var saved = _places.Get(id);
+                if (_dragged.TryGetValue(id, out var place))
+                {
+                    if (shown is { } r)
+                        Assert.True(r == Fitted(spec, place), $"{at}: shown {r}, dragged {place}");
+                    if (!_m.IsOpen(id))
+                        Assert.True(saved == place, $"{at}: saved {saved}, dragged {place}");
+                    continue;
+                }
+                if (shown is { } now && _dock is { } top && Math.Min(top, _view.H) >= 240)
+                    Assert.True(now.Bottom <= top, $"{at}: ends at {now.Bottom}");
+                if (saved is { } kept)
+                {
+                    if (_sizes.TryGetValue(id, out var was))
+                        Assert.True(kept.W >= was.W && kept.H >= was.H, $"{at}: remembered {kept.W}x{kept.H}, was {was.W}x{was.H}");
+                    _sizes[id] = new UiSize(kept.W, kept.H);
+                }
+            }
+        }
+
+        private UiRect Fitted(FloaterSpec spec, UiRect r)
+        {
+            float w = Math.Min(Math.Max(r.W, spec.MinSize.W), _view.W), h = Math.Min(Math.Max(r.H, spec.MinSize.H), _view.H);
+            return new UiRect(Math.Clamp(r.X, 0, _view.W - w), Math.Clamp(r.Y, 0, _view.H - h), w, h);
+        }
+    }
+}

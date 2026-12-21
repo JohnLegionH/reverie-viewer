@@ -142,4 +142,98 @@ public class FloaterDockLimitTests
         m.SetDockTop(300);
         Assert.Equal(before, Rect(m));
     }
+
+    private sealed class Store : ISettingsStore
+    {
+        public string? Text;
+        public string? Read() => Text;
+        public bool Write(string text) { Text = text; return true; }
+    }
+
+    private static FloaterManager Run(Store store) => Manager(new SettingsFloaterPlaces(new SettingsService(store)));
+
+    [Fact]
+    public void Reopening_a_first_place_that_was_never_dragged_stays_above_the_dock()
+    {
+        var m = Manager();
+        m.SetDockTop(300);
+        m.Open(Id);
+        Assert.Equal(300, Rect(m).Bottom);
+        m.Close(Id);
+        m.Open(Id);
+        Assert.Equal(300, Rect(m).Bottom);
+    }
+
+    [Fact]
+    public void Reopening_a_tall_window_that_was_never_dragged_stays_above_the_dock()
+    {
+        var m = Manager();
+        m.Register(new FloaterSpec("low", "low.title", new UiSize(400, 600), new UiSize(200, 150)));
+        m.SetDockTop(620);
+        m.Open("low");
+        var held = m.RectOf("low")!.Value;
+        Assert.Equal(620, held.Bottom);
+        m.Close("low");
+        m.Open("low");
+        Assert.Equal(held, m.RectOf("low")!.Value);
+    }
+
+    [Fact]
+    public void A_saved_place_with_no_mark_is_held_above_the_dock()
+    {
+        var store = new Store();
+        new SettingsService(store).SetText(SettingsFloaterPlaces.KeyOf(Id), "40,40,400,300");
+        var m = Run(store);
+        m.SetDockTop(300);
+        m.Open(Id);
+        Assert.Equal(300, Rect(m).Bottom);
+    }
+
+    [Fact]
+    public void A_dragged_place_keeps_its_mark_between_runs_and_stays_over_the_dock()
+    {
+        var store = new Store();
+        var m = Run(store);
+        m.Open(Id);
+        m.Move(Id, 100, 600);
+        var dragged = Rect(m);
+        m.SavePlaces();
+        var again = Run(store);
+        again.SetDockTop(700);
+        again.Open(Id);
+        Assert.Equal(dragged, Rect(again));
+    }
+
+    [Fact]
+    public void A_dragged_place_returns_after_being_reopened_in_a_briefly_small_view()
+    {
+        var store = new Store();
+        var m = Run(store);
+        m.SetDockTop(700);
+        m.Open(Id);
+        m.Move(Id, 100, 600);
+        var dragged = Rect(m);
+        m.Close(Id);
+        m.SetBounds(new UiRect(0, 0, 800, 400));
+        m.SetDockTop(200);
+        m.Open(Id);
+        m.SetBounds(Large);
+        m.SetDockTop(700);
+        Assert.Equal(dragged, Rect(m));
+    }
+
+    [Fact]
+    public void A_content_fit_does_not_change_the_persons_place()
+    {
+        var places = new MemoryFloaterPlaces();
+        var m = Manager(places);
+        m.SetDockTop(700);
+        m.Open(Id);
+        m.Move(Id, 100, 600);
+        var dragged = Rect(m);
+        Assert.True(m.FitToContent(Id, 400, 500));
+        Assert.Equal(700, Rect(m).Bottom);
+        m.Close(Id);
+        Assert.Equal(dragged, places.Get(Id));
+    }
 }
