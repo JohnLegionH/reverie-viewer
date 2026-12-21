@@ -8,11 +8,12 @@ namespace Viewer.Core.Tests;
 
 /// <summary>
 /// Seeded random runs of what moves windows about: opening, closing, minimizing, restoring, the view changing size, the dock
-/// appearing, moving and leaving, and the settings saved and read again. The same seed gives the same run, and a failure names it.
+/// appearing, moving and leaving, the chat bar's added lines lifting the dock, windows growing to their content, and the settings
+/// saved and read again. The same seed gives the same run, and a failure names it.
 /// </summary>
 public class FloaterSequenceTests
 {
-    private const int Seeds = 300, Steps = 80;
+    private const int Seeds = 300, Steps = 100;
 
     private sealed class Store : ISettingsStore
     {
@@ -56,10 +57,13 @@ public class FloaterSequenceTests
         private readonly Store _store = new();
         private readonly Dictionary<string, UiRect> _dragged = new();
         private readonly Dictionary<string, UiSize> _sizes = new();
+        // windows the person placed that are shown grown to their content just now: where the fit left them
+        private readonly Dictionary<string, UiRect> _grown = new();
         private SettingsFloaterPlaces _places = null!;
         private FloaterManager _m = null!;
         private UiRect _view = Views[0];
-        private float? _dock;
+        private float? _dock;   // where the dock rests
+        private float _lift;    // how far the chat bar's added lines hold it above that
         private int _step;
         private string _did = "start";
 
@@ -78,7 +82,16 @@ public class FloaterSequenceTests
             _m.SetBounds(_view);
             foreach (var spec in Specs)
                 _m.Register(spec);
-            _m.SetDockTop(_dock);
+            _grown.Clear();
+            Dock();
+        }
+
+        // as the shell lays out: the lift, then where the dock is with it
+        private void Dock()
+        {
+            float lift = Math.Min(_lift, _dock ?? _lift);
+            _m.DockLift = lift;
+            _m.SetDockTop(_dock - lift);
         }
 
         public void Run()
@@ -94,7 +107,9 @@ public class FloaterSequenceTests
         {
             var spec = Specs[_random.Next(Specs.Length)];
             string id = spec.Id;
-            int op = _random.Next(_drags ? 12 : 9);
+            int op = _random.Next(_drags ? 14 : 11);
+            if (!_drags && op >= 9)
+                op += 3;   // past the drag operations
             _did = $"op {op} on {id}";
             switch (op)
             {
@@ -107,12 +122,23 @@ public class FloaterSequenceTests
                     _m.SetBounds(_view);
                     if (_dock is { } d)
                         _dock = Math.Min(d, _view.H);
-                    _m.SetDockTop(_dock);
+                    Dock();
                     break;
-                case 5: _dock = _random.Next(100, (int)_view.H + 1); _m.SetDockTop(_dock); break;
-                case 6: _dock = null; _m.SetDockTop(null); break;
+                case 5: _dock = _random.Next(100, (int)_view.H + 1); Dock(); break;
+                case 6: _dock = null; Dock(); break;
                 case 7: _m.SavePlaces(); Load(); break;
                 case 8: _m.Toggle(id); break;
+                case 12:
+                    if (_m.FitToContent(id, _random.Next(100, 1400), _random.Next(100, 1400)) && _dragged.ContainsKey(id))
+                        _grown[id] = _m.RectOf(id)!.Value;
+                    break;
+                case 13:
+                    var still = _m.OpenFloaters.Select(f => (f.Id, f.Rect)).ToArray();
+                    _lift = _random.Next(0, 6) * 40;
+                    Dock();
+                    Assert.True(still.SequenceEqual(_m.OpenFloaters.Select(f => (f.Id, f.Rect))),
+                        $"seed {_seed} step {_step}: chat lines lifting the dock by {_lift} moved a window");
+                    break;
                 default:
                     if (_m.RectOf(id) is not { } before)
                         break;
@@ -122,7 +148,10 @@ public class FloaterSequenceTests
                         _m.Move(id, _random.Next(0, (int)_view.W), _random.Next(0, (int)_view.H));
                     // a minimized bar dragged about goes back on restore: not a place
                     if (!_m.IsMinimized(id) && _m.RectOf(id) is { } after && after != before)
+                    {
                         _dragged[id] = after;
+                        _grown.Remove(id);
+                    }
                     break;
             }
         }
@@ -137,9 +166,26 @@ public class FloaterSequenceTests
                 if (_dragged.TryGetValue(id, out var place))
                 {
                     if (shown is { } r)
-                        Assert.True(r == Fitted(spec, place), $"{at}: shown {r}, dragged {place}");
+                    {
+                        var own = Fitted(spec, place);
+                        // grown to its content it is where the fit left it, above the dock; anything that places it again ends that
+                        if (_grown.TryGetValue(id, out var grown) && r == grown && r != own)
+                        {
+                            Assert.True(r.W >= own.W && r.H >= own.H, $"{at}: shown {r}, smaller than dragged {place}");
+                            if (r.H > own.H && _dock is { } rest && Math.Min(rest, _view.H) >= 240)
+                                Assert.True(r.Bottom <= rest, $"{at}: grown, ends at {r.Bottom}");
+                        }
+                        else
+                        {
+                            _grown.Remove(id);
+                            Assert.True(r == own, $"{at}: shown {r}, dragged {place}");
+                        }
+                    }
                     if (!_m.IsOpen(id))
+                    {
+                        _grown.Remove(id);
                         Assert.True(saved == place, $"{at}: saved {saved}, dragged {place}");
+                    }
                     continue;
                 }
                 if (shown is { } now && _dock is { } top && Math.Min(top, _view.H) >= 240)
