@@ -79,6 +79,32 @@ public class FloaterFitTests
     }
 
     [Fact]
+    public void A_fit_that_grows_the_window_in_a_small_view_keeps_the_larger_remembered_width()
+    {
+        var places = new MemoryFloaterPlaces();
+        places.Set("panel", new UiRect(0, 0, 900, 250));
+        var m = Manager(places, new UiRect(0, 0, 500, 400));
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 450, 380));
+        m.Close("panel");
+        Assert.Equal(900, places.Get("panel")!.Value.W);
+        Assert.Equal(380, places.Get("panel")!.Value.H);
+    }
+
+    [Fact]
+    public void A_fit_that_grows_the_window_in_a_small_view_keeps_the_larger_remembered_height()
+    {
+        var places = new MemoryFloaterPlaces();
+        places.Set("panel", new UiRect(0, 0, 250, 900));
+        var m = Manager(places, new UiRect(0, 0, 500, 400));
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 450, 380));
+        m.Close("panel");
+        Assert.Equal(900, places.Get("panel")!.Value.H);
+        Assert.Equal(450, places.Get("panel")!.Value.W);
+    }
+
+    [Fact]
     public void A_view_that_grows_again_gives_the_remembered_size_back_after_a_fit_in_the_small_one()
     {
         var places = new MemoryFloaterPlaces();

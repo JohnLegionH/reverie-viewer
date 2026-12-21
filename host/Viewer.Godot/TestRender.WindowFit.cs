@@ -124,9 +124,11 @@ public partial class TestRender
             async Task Measure(string label, string id)
             {
                 var frame = shell.Frames[id];
-                var need = frame.NeededSize();
                 var r = frame.GetGlobalRect();
                 var hid = FitHidden(frame);
+                // what the contents need is measured from them, not taken from the window's own figure: a window that overstated its
+                // need would then be allowed to hide content
+                var need = r.Size + new Vector2(hid.X, hid.Y);
                 // the room the view has: the largest a window can be is the main view itself
                 bool room = need.X <= floaters.Bounds.W + 0.5f && need.Y <= floaters.FitHeight + 0.5f;
                 string hint = frame.ScrollHintText();
@@ -138,19 +140,49 @@ public partial class TestRender
                 if ((hid.X > 1 || hid.Y > 1) && hint.Length == 0)
                     problems.Add($"{name} {label}: content scrolls ({hid.X:0} wide, {hid.Y:0} high hidden) and the window does not say so");
             }
+            // the words are those of the layout on the screen, and they start where the window's other text starts
+            void Words(string label, FloaterFrame frame, string when)
+            {
+                string shown = frame.ShownScrollHint(), due = frame.ScrollHintText();
+                if (shown != due)
+                    problems.Add($"{name} {label}: {when} the window shows \"{shown}\" where its layout calls for \"{due}\"");
+                if (shown.Length == 0 || frame.FindChild("scroll_hint", true, false) is not Label hint || frame.FindChild("content_scroll", true, false) is not ScrollContainer area)
+                    return;
+                float at = hint.GlobalPosition.X - area.GlobalPosition.X;
+                if (Math.Abs(at - PanelPadding.Inner) > 0.5f)
+                    problems.Add($"{name} {label}: the scroll words start {at:0.#} from the left, the window's text at {PanelPadding.Inner}");
+            }
+            // at the end of every scroll area and back at the top, one frame after each move
+            async Task Scrolled(string label, FloaterFrame frame)
+            {
+                var areas = frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()).ToArray();
+                foreach (var s in areas) s.ScrollVertical = 1_000_000;
+                await Frames(1);
+                Words(label, frame, "scrolled to the end");
+                foreach (var s in areas) s.ScrollVertical = 0;
+                await Frames(1);
+                Words(label, frame, "scrolled back to the top");
+            }
             static string F(float v) => ((int)MathF.Round(v)).ToString();
 
             foreach (var spec in floaters.Specs.ToArray())
             {
                 if (!floaters.Open(spec.Id)) continue;
-                await Frames(9);
+                await Frames(1);
+                Words(spec.Id, shell.Frames[spec.Id], "in its first frame");
+                await Frames(8);
+                Words(spec.Id, shell.Frames[spec.Id], "once fitted");
+                await Scrolled(spec.Id, shell.Frames[spec.Id]);
                 if (spec.Id == PreferencesFeature.FloaterId)
                 {
                     await Measure(spec.Id, spec.Id);
                     foreach (var page in PreferencesPanel.Categories)
                     {
                         prefs.ShowCategory(page);
-                        await Frames(5);
+                        await Frames(1);
+                        Words("preferences/" + page, shell.Frames[spec.Id], "in its first frame");
+                        await Frames(4);
+                        await Scrolled("preferences/" + page, shell.Frames[spec.Id]);
                         await Measure("preferences/" + page, spec.Id);
                     }
                     prefs.ShowCategory(PreferencesPanel.Categories[0]);
