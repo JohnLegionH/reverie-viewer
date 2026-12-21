@@ -182,20 +182,74 @@ public sealed class FloaterManager
             return;
         _bounds = bounds;
         // fitted again from where the user put each one, so a main view that was briefly small gives the windows their size back
-        for (int i = 0; i < _open.Count; i++)
-            _open[i] = (_open[i].Id, Clamp(_specs[_open[i].Id], _wanted.GetValueOrDefault(_open[i].Id, _open[i].Rect)));
+        PlaceOpenWindows();
         Changed?.Invoke();
     }
 
     private float? _dockTop;
+
+    /// <summary>How far the dock stands above its usual place just now (the chat bar's added lines lie over the view and move no window).</summary>
+    public float DockLift { get; set; }
 
     /// <summary>The top of the dock while it shows over the main view (null: no dock). A first place measured from the bottom
     /// (<see cref="FloaterSpec.FromBottomRight"/>) is measured from there, as the official viewer measures it from the area above its
     /// bottom toolbar (LLFloaterView::getSnapRect, indra/llui/llfloater.cpp; floater_snap_region in panel_toolbar_view.xml). A first
     /// place and a window grown to its content stay above it, and no window opens or is fitted taller than that space (below its minimum
     /// if it must; it scrolls). Where less than <see cref="SmallestHeld"/> is left there, the window keeps that height and lies over the
-    /// dock, so its buttons stay reachable. A kept place that fits the space, and a drag or resize, still use the whole main view.</summary>
-    public void SetDockTop(float? y) => _dockTop = y;
+    /// dock, so its buttons stay reachable. A kept place that fits the space, and a drag or resize, still use the whole main view.
+    /// Open windows are placed again when the dock appears, goes, or comes to rest somewhere else (<see cref="DockLift"/>).</summary>
+    public void SetDockTop(float? y)
+    {
+        _dockTop = y;
+        float? resting = y + DockLift;
+        if (resting is { } now && _restingTop is { } was ? Math.Abs(now - was) < 0.5f : resting == _restingTop)
+            return;
+        _restingTop = resting;
+        if (PlaceOpenWindows())
+            Changed?.Invoke();
+    }
+
+    private float? _restingTop;
+
+    // windows the person moved or resized since they opened: their place is the person's, and stays
+    private readonly HashSet<string> _dragged = new();
+
+    // windows whose place is the viewer's (a first place, or one it put above the dock): they are held there on every later placing
+    private readonly HashSet<string> _viewerPlaced = new();
+
+    /// <summary>
+    /// The one place the dock limit applies, for every path that shows or places a window. A window the viewer placed ends at the dock
+    /// at the latest; a kept place is held only when it is taller than the space; a place the person dragged stays. A window the viewer
+    /// has just grown (<paramref name="grown"/>) is held whoever placed it.
+    /// </summary>
+    private UiRect Limit(string id, UiRect r, bool grown = false)
+    {
+        if (!grown && (_dragged.Contains(id) || (!_viewerPlaced.Contains(id) && r.H <= HeldHeight)))
+            return r;
+        var held = AboveDock(r);
+        if (held != r)
+            _viewerPlaced.Add(id);
+        return held;
+    }
+
+    /// <summary>Where a window asked for at <paramref name="wanted"/> is shown now: inside the main view, and within the dock limit.</summary>
+    private UiRect Shown(string id, UiRect wanted) => Limit(id, Clamp(_specs[id], wanted));
+
+    /// <summary>Places every open window again from where it is wanted; true when one moved or changed size. A minimized window is only
+    /// kept inside the view: the limit applies as it is restored.</summary>
+    private bool PlaceOpenWindows()
+    {
+        bool changed = false;
+        for (int i = 0; i < _open.Count; i++)
+        {
+            var (id, now) = _open[i];
+            var wanted = _wanted.GetValueOrDefault(id, now);
+            var rect = IsMinimized(id) ? Clamp(_specs[id], wanted) : Shown(id, wanted);
+            changed |= rect != now;
+            _open[i] = (id, rect);
+        }
+        return changed;
+    }
 
     private const float SmallestHeld = 240;
 
@@ -233,13 +287,18 @@ public sealed class FloaterManager
             ? new UiRect(_bounds.Right - gap.Right - size.W, floor - gap.Bottom - size.H, size.W, size.H)
             : new UiRect(_bounds.X + offset, _bounds.Y + offset, size.W, size.H);
         var wanted = remembered ?? first;
-        var rect = Clamp(spec, wanted);
-        if (remembered is null || rect.H > HeldHeight)
-            rect = AboveDock(rect);
+        _dragged.Remove(id);
         if (remembered is null)
+        {
             _firstOpening.Add(id);
+            _viewerPlaced.Add(id);
+        }
         else
+        {
             _firstOpening.Remove(id);
+            _viewerPlaced.Remove(id);
+        }
+        var rect = Shown(id, wanted);
         _open.Add((id, rect));
         // what the person last chose, not the fitted rectangle: a view too small for it shows less of it for now and gives it back later,
         // and closing there does not save the smaller size for good
@@ -357,31 +416,34 @@ public sealed class FloaterManager
     /// <summary>Closes the focused floater; false when none is open.</summary>
     public bool CloseFocused() => FocusedId is { } id && Close(id);
 
-    // the minimized windows, each with the place and size it had when it was minimized
-    private readonly Dictionary<string, UiRect> _minimized = new();
+    // the minimized windows: where each was shown, where the person wants it, and the view and dock it was shown with
+    private readonly record struct Minimized(UiRect Shown, UiRect Wanted, UiRect Bounds, float? DockTop);
+    private readonly Dictionary<string, Minimized> _minimized = new();
 
     public bool IsMinimized(string id) => _minimized.ContainsKey(id);
 
     /// <summary>Minimizes an open window to its title bar, or restores it at the size and place it had when it was minimized (a bar that was
-    /// dragged meanwhile goes back). True when that changed anything.</summary>
+    /// dragged meanwhile goes back). Where the view or the dock changed meanwhile, it is placed as an open window would be. The place the
+    /// person chose is not changed. True when that changed anything.</summary>
     public bool SetMinimized(string id, bool on)
     {
         int at = IndexOf(id);
         if (at < 0 || on == IsMinimized(id))
             return false;
         if (on)
-            _minimized[id] = _wanted.GetValueOrDefault(id, _open[at].Rect);
+            _minimized[id] = new Minimized(_open[at].Rect, _wanted.GetValueOrDefault(id, _open[at].Rect), _bounds, _restingTop);
         else if (_minimized.Remove(id, out var before))
         {
-            _open[at] = (id, Clamp(_specs[id], before));
-            _wanted[id] = before;
+            bool unchanged = before.Bounds == _bounds && before.DockTop == _restingTop;
+            _open[at] = (id, unchanged ? before.Shown : Shown(id, before.Wanted));
+            _wanted[id] = before.Wanted;
         }
         Changed?.Invoke();
         return true;
     }
 
     /// <summary>The place worth keeping for an open window: from before it was minimized, else where the person put it.</summary>
-    private UiRect KeptRect(string id, UiRect now) => _minimized.TryGetValue(id, out var before) ? before : _wanted.GetValueOrDefault(id, now);
+    private UiRect KeptRect(string id, UiRect now) => _minimized.TryGetValue(id, out var before) ? before.Wanted : _wanted.GetValueOrDefault(id, now);
 
     public bool Move(string id, float x, float y)
     {
@@ -455,8 +517,7 @@ public sealed class FloaterManager
         var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
         var fitted = Clamp(_specs[id], grown);
         // a window that grew down past the dock, or is taller than the space above it, moves up so it ends where the dock begins
-        if (fitted.H > r.H || fitted.H > HeldHeight)
-            fitted = AboveDock(fitted);
+        fitted = Limit(id, fitted, grown: fitted.H > r.H);
         if (fitted == r)
             return false;
         var chosen = _wanted.GetValueOrDefault(id, r);
@@ -502,6 +563,8 @@ public sealed class FloaterManager
             return;
         _open[at] = (_open[at].Id, rect);
         _wanted[_open[at].Id] = rect;
+        if (!IsMinimized(_open[at].Id))
+            _dragged.Add(_open[at].Id);   // a bar dragged while minimized goes back on restore
         Changed?.Invoke();
     }
 
