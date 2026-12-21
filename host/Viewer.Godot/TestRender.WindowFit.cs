@@ -130,7 +130,8 @@ public partial class TestRender
                 // need would then be allowed to hide content
                 var need = r.Size + new Vector2(hid.X, hid.Y);
                 // the room the view has: the largest a window can be is the main view itself
-                bool room = need.X <= floaters.Bounds.W + 0.5f && need.Y <= floaters.FitHeight + 0.5f;
+                // a window that hides nothing has shown that its contents fit, wherever it stands
+                bool room = (hid.X <= 1 && hid.Y <= 1) || (need.X <= floaters.Bounds.W + 0.5f && need.Y <= floaters.FitHeight + 0.5f);
                 string hint = frame.ScrollHintText();
                 rows.AppendLine(string.Join('\t', name, label, F(r.Size.X), F(r.Size.Y), F(need.X), F(need.Y), F(floaters.Bounds.W), F(floaters.FitHeight), F(hid.X), F(hid.Y), room ? 1 : 0, hint.Length > 0 ? 1 : 0));
                 if (room && (hid.X > 1 || hid.Y > 1))
