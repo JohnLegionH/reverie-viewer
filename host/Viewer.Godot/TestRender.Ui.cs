@@ -334,7 +334,8 @@ public partial class TestRender
     /// <summary>The Build window with an example box selected (the Edit tool; a hollowed, twisted box), on an in-memory world with no
     /// session or grid. <paramref name="scene"/>: "build" every section closed (each shows its summary); "build-look" only Look open;
     /// "build-search" a search for "hollow" (the Shape section open on its two rows); the colour picker scenes as "build".</summary>
-    private static Viewer.Shell.Build.EditController ExampleBuild(ShellRoot shell, StringTable strings, string scene = "build", Action<EditPanel>? panelOut = null)
+    private static Viewer.Shell.Build.EditController ExampleBuild(ShellRoot shell, StringTable strings, string scene = "build", Action<EditPanel>? panelOut = null,
+        Action<ActionIntent, Action<System.Numerics.Vector3>>? sent = null)   // told of each message, and able to give the box the size it asked for
     {
         static Guid G(int n) => new($"00000000-0000-4000-8000-{n:D12}");
         var world = new Viewer.Core.World.WorldState(new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "render"));
@@ -349,9 +350,14 @@ public partial class TestRender
             "build-torus" => Viewer.Core.Building.ShapeRules.OfKind(Viewer.Core.Building.PrimKind.Torus),
             _ => Viewer.Core.Meshing.PrimShape.Box with { ProfileHollow = 0.5, PathTwist = 0.5 },
         };
-        world.ApplyObject(sim, new Viewer.Core.World.PrimData(1, G(31), 0, 0, new System.Numerics.Vector3(128.5f, 64.25f, 22.1f),
-            Viewer.Core.Building.EditNumbers.FromEulerDegrees(new System.Numerics.Vector3(0, 0, 30)), new System.Numerics.Vector3(10f, 10f, 0.2f), Interaction: new Viewer.Core.World.PrimInteraction(scene == "build-object" ? Viewer.Core.Interaction.ClickAction.Buy : (byte)0, own), Shape: shape));
-        var edit = new Viewer.Shell.Build.EditController(world, _ => new ActionResult(ActionStatus.Sent));
+        var box = new Viewer.Core.World.PrimData(1, G(31), 0, 0, new System.Numerics.Vector3(128.5f, 64.25f, 22.1f),
+            Viewer.Core.Building.EditNumbers.FromEulerDegrees(new System.Numerics.Vector3(0, 0, 30)), new System.Numerics.Vector3(10f, 10f, 0.2f), Interaction: new Viewer.Core.World.PrimInteraction(scene == "build-object" ? Viewer.Core.Interaction.ClickAction.Buy : (byte)0, own), Shape: shape);
+        world.ApplyObject(sim, box);
+        var edit = new Viewer.Shell.Build.EditController(world, intent =>
+        {
+            sent?.Invoke(intent, size => world.ApplyObject(sim, box with { Scale = size }));
+            return new ActionResult(ActionStatus.Sent);
+        });
         // the region takes media on objects; the media scenes put an example page on the shown face (a neutral address)
         edit.MediaServiceAvailable = () => true;
         if (scene is "build-media" or "media-settings")

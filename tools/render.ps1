@@ -871,6 +871,18 @@ function Invoke-FloaterDragCases {
     }
 }
 
+function Invoke-HeldPressCases {
+    # the Build window's undo steps (--tr-heldpress), with input events given to the engine, never to the desktop: a held size spinner is one step,
+    # two drags in the face colour picker are two, two quick clicks are two, and a press released outside the window does not join the next edit.
+    foreach ($be in $Backends) {
+        $name = "ui_build_heldpress_$be"
+        $r = Invoke-Render $be "heldpress-$be" "--tr-heldpress"
+        $c = $r.Json.held_press
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $c -and @($c.steps).Count -eq 4 -and -not @($c.problems).Count
+        Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $(@($c.steps) -join ' | ')$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + (@($r.Json.failures) -join ' | ') })" $r.Seconds
+    }
+}
+
 function Invoke-HandleCases {
     # the edit tools' handles and grid round a box (--tr-handles=MODE), each against its golden on Vulkan: Move (arrows and plane handles), Rotate,
     # the Snap to objects guide against a second box,
@@ -1837,6 +1849,7 @@ if ($UiChromeOnly) {   # -UiChromeOnly: just the interface-size cases (to propos
     Invoke-UiChromeCases
     Invoke-FloaterDragCases
     Invoke-ColourWindowCases
+    Invoke-HeldPressCases
     Exit-Render 0
 }
 if ($UiOnly) {   # -UiOnly: just the interface scene cases (to propose or check their goldens)
@@ -1844,6 +1857,7 @@ if ($UiOnly) {   # -UiOnly: just the interface scene cases (to propose or check 
     Invoke-UiChromeCases
     Invoke-FloaterDragCases
     Invoke-ColourWindowCases
+    Invoke-HeldPressCases
     Exit-Render 0
 }
 if ($DialogOnly) {   # -DialogOnly: just the script dialog cases (to propose or check their goldens)
@@ -2490,6 +2504,7 @@ Invoke-UiSceneCases
 Invoke-UiChromeCases
 Invoke-FloaterDragCases
 Invoke-ColourWindowCases
+Invoke-HeldPressCases
 Invoke-HandleCases
 Invoke-ProportionsCases
 
