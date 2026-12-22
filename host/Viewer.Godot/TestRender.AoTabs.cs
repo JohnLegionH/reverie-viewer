@@ -155,8 +155,9 @@ public partial class TestRender
         {
             edit.GrabFocus();
             await Frames(2);
-            edit.Text = "soon";
-            edit.EmitSignal(LineEdit.SignalName.TextChanged, edit.Text);
+            edit.Clear();
+            edit.InsertTextAtCaret("soon");   // typed, as a person does: the field tells the add-on of it
+            await Frames(2);
             edit.ReleaseFocus();
             await Frames(4);
             // a time that is not valid goes back to the saved one as soon as the field is left
