@@ -82,7 +82,7 @@ public class AoAddonTests
         host.Frame();
     }
 
-    private static AddonWindow Window(AddonHost host) => Assert.Single(host.Windows, w => w.AddonId == "ao" && w.Window.Id == "overrider").Window;
+    private static AddonWindow Window(AddonHost host) => Assert.Single(host.Windows, w => w.AddonId == "ao" && w.Window.Id == "main").Window;
 
     private static AddonToggle Use(AddonHost host) => (AddonToggle)Window(host).Controls.Single(c => c.Id == "use");
 
@@ -91,9 +91,9 @@ public class AoAddonTests
     {
         var (host, _) = Rig();
         Assert.Equal("ao", host.ActiveFor("ao")?.Id);
-        Assert.Equal("Animation Overrider", Window(host).Title);
+        Assert.Equal("Animation Overrider: sets and animations", Window(host).Title);
         Assert.Equal("Animation Overrider", Assert.Single(host.MenuItems).Label);
-        Assert.Equal(["use", "sets", "stand_row", "reload", "edit", "status"], Window(host).Controls.Select(c => c.Id));
+        Assert.Equal(["use", "sets", "status", "editor_status", "tabs"], Window(host).Controls.Select(c => c.Id));
         Assert.Equal("Use my animation set", Use(host).Text);
         Assert.True(Use(host).On);                                     // on from the first run; the AO button turns it off
     }

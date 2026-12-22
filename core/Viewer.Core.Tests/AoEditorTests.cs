@@ -15,7 +15,7 @@ namespace Viewer.Core.Tests;
 /// avatar only; sets are made, copied, renamed and removed (to the Trash, after a confirm); the switch and the set picker
 /// sit in the quick bar. Through the real host with a fake inventory that takes writes. Pure, runs in parallel.
 /// </summary>
-public class AoEditorTests
+public partial class AoEditorTests
 {
     private static readonly Guid Stand = Guid.Parse("2408fe9e-df1d-1d7d-f4ff-1384fa7b350f");
 
@@ -109,6 +109,18 @@ public class AoEditorTests
         public void PlayLocally(Guid? animation) => Local.Add(animation);
     }
 
+    /// <summary>Every control of a window, those on tabs and in lists too, top down.</summary>
+    private static IEnumerable<AddonControl> Flat(IEnumerable<AddonControl> controls)
+    {
+        foreach (var c in controls)
+        {
+            yield return c;
+            var inside = c switch { AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, _ => [] };
+            foreach (var x in Flat(inside))
+                yield return x;
+        }
+    }
+
     private sealed class Rig
     {
         public readonly Services Services = new();
@@ -149,8 +161,8 @@ public class AoEditorTests
             Host.Frame();
         }
 
-        public AddonWindow Editor => Assert.Single(Host.Windows, w => w.AddonId == "ao" && w.Window.Id == "editor").Window;
-        public T Control<T>(string id) where T : AddonControl => Assert.IsType<T>(Assert.Single(Editor.Controls, c => c.Id == id));
+        public AddonWindow Editor => Assert.Single(Host.Windows, w => w.AddonId == "ao" && w.Window.Id == "main").Window;
+        public T Control<T>(string id) where T : AddonControl => Assert.IsType<T>(Assert.Single(Flat(Editor.Controls), c => c.Id == id));
         public void Run(Action action) => Host.Run("ao", action);
         public void Press(string id) => Run(() => Control<AddonButton>(id).Press());
         public void PressInRow(string row, string id) => Run(() => Control<AddonButtonRow>(row).Buttons.Single(b => b.Id == id).Press());
@@ -161,11 +173,11 @@ public class AoEditorTests
     public void A_dropped_folder_is_reviewed_with_guessed_states_and_written_only_on_Add()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         int writes = r.Inv.Writes;
         r.Run(() => r.Control<AddonDropZone>("drop").Drop([new AddonDropped(r.Bought, true, "Bought AO")]));
 
-        var rows = r.Editor.Controls.OfType<AddonChoice>().Where(c => c.Id.StartsWith("review_", StringComparison.Ordinal)).ToArray();
+        var rows = Flat(r.Editor.Controls).OfType<AddonChoice>().Where(c => c.Id.StartsWith("review_", StringComparison.Ordinal)).ToArray();
         Assert.Equal(["Stand 2", "walk f", "Dance"], rows.Select(c => c.Text));
         Assert.Equal(["Standing", "Walking", "Unsorted"], rows.Select(c => c.Items[c.Selected]));
         Assert.Contains("Skip", rows[0].Items);
@@ -177,19 +189,20 @@ public class AoEditorTests
         Assert.Equal(2, r.Inv.LinkedIn(r.Inv.Path("#Firestorm", "#AO", "Main:**", "Standing")).Count);
         Assert.Equal([r.WalkF], r.Inv.LinkedIn(r.Inv.Path("#Firestorm", "#AO", "Main:**", "Walking")));
         Assert.DoesNotContain(r.Inv.ItemById.Values, i => i.Item.IsLink && i.Item.LinkedId == r.Dance);
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id.StartsWith("review_", StringComparison.Ordinal));
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id.StartsWith("review_", StringComparison.Ordinal));
     }
 
     [Fact]
     public void Animations_dragged_onto_a_state_row_are_linked_there_with_no_review()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
+        PickState(r, "Walking");
         r.Run(() => r.Control<AddonDropZone>("state_Walking").Drop(
             [new AddonDropped(r.WalkF, false, "walk f"), new AddonDropped(r.Dance, false, "Dance")]));
 
         Assert.Equal([r.WalkF, r.Dance], r.Inv.LinkedIn(r.Inv.Path("#Firestorm", "#AO", "Main:**", "Walking")));
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id.StartsWith("review_", StringComparison.Ordinal));
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id.StartsWith("review_", StringComparison.Ordinal));
         Assert.Contains("2", r.Control<AddonDropZone>("state_Walking").Text);
     }
 
@@ -197,11 +210,11 @@ public class AoEditorTests
     public void Clicking_an_animation_previews_it_on_the_own_avatar_only_and_a_second_click_stops_it()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         r.Run(() => r.Control<AddonDropZone>("state_Standing").Drop([new AddonDropped(r.StandTwo, false, "Stand 2")]));
         r.Settle();
         var show = r.Control<AddonChoice>("show");
-        r.Run(() => show.Choose(show.Items.ToList().IndexOf("Standing")));
+        r.Run(() => show.Choose(show.Items.ToList().FindIndex(i => i.StartsWith("Standing:", StringComparison.Ordinal))));
         var standTwoAsset = r.Inv.ItemById[r.StandTwo].Item.AssetId;
         int sent = r.Services.Sent.Count;
 
@@ -219,7 +232,7 @@ public class AoEditorTests
         // every redraw frees the editor's controls, so a click or a typed name in flight is lost: the overrider's own updates
         // (a stand cycling, a walk starting) must not redraw an editor whose content is the same
         var r = new Rig();
-        r.Run(() => Assert.Single(r.Host.Windows, w => w.Window.Id == "overrider").Window.Controls.OfType<AddonToggle>().Single(c => c.Id == "use").Turn(true));
+        r.Run(() => r.Editor.Controls.OfType<AddonToggle>().Single(c => c.Id == "use").Turn(true));
         r.Settle();
         int redraws = 0;
         r.Editor.Changed += () => redraws++;
@@ -238,7 +251,7 @@ public class AoEditorTests
     {
         var r = new Rig();
         r.PressInRow("set_row", "set_new");
-        Assert.Contains(r.Editor.Controls, c => c.Id == "new_set_name");
+        Assert.Contains(Flat(r.Editor.Controls), c => c.Id == "new_set_name");
         var asked = r.Control<AddonTextField>("new_set_name");
         Assert.Contains("name", asked.Text, StringComparison.OrdinalIgnoreCase);
         Assert.True(asked.FocusRequests > 0);
@@ -246,7 +259,7 @@ public class AoEditorTests
         r.PressInRow("new_set_row", "new_set_make");
         r.Settle();
         Assert.Contains("Test", r.Inv.Folders(r.Inv.Path("#Firestorm", "#AO")).Select(f => f.Name));
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id == "new_set_name");
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id == "new_set_name");
         Assert.Contains("Test", r.Control<AddonLabel>("editor_status").Text);
     }
 
@@ -260,7 +273,7 @@ public class AoEditorTests
         r.Run(asked.Submit);
         r.Settle();
         Assert.Contains("Test", r.Inv.Folders(r.Inv.Path("#Firestorm", "#AO")).Select(f => f.Name));
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id == "new_set_name");
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id == "new_set_name");
         var sets = r.Control<AddonChoice>("edit_set");
         Assert.Contains("Test", sets.Items);
         Assert.Contains("Main", sets.Items);
@@ -295,10 +308,10 @@ public class AoEditorTests
         var asked = r.Control<AddonTextField>("new_set_name");
         r.Run(() => asked.Type("Nope"));
         r.Run(asked.Cancel);
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id == "new_set_name");
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id == "new_set_name");
         r.PressInRow("set_row", "set_new");
         r.PressInRow("new_set_row", "new_set_cancel");
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id == "new_set_name");
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id == "new_set_name");
         r.Settle();
         Assert.Equal(0, r.Inv.Writes);
     }
@@ -307,7 +320,7 @@ public class AoEditorTests
     public void The_top_bar_holds_the_set_list_and_four_buttons_and_no_name_field()
     {
         var r = new Rig();
-        var ids = r.Editor.Controls.Select(c => c.Id).ToList();
+        var ids = Flat(r.Editor.Controls).Select(c => c.Id).ToList();
         Assert.DoesNotContain("name", ids);
         Assert.Contains("edit_set", ids);
         Assert.Equal(["set_new", "set_copy", "set_rename", "set_remove"], r.Control<AddonButtonRow>("set_row").Buttons.Select(b => b.Id));
@@ -317,7 +330,7 @@ public class AoEditorTests
     public void The_editors_result_line_sits_at_the_top_where_it_is_seen()
     {
         var r = new Rig();
-        var ids = r.Editor.Controls.Select(c => c.Id).ToList();
+        var ids = Flat(r.Editor.Controls).Select(c => c.Id).ToList();
         Assert.True(ids.IndexOf("editor_status") >= 0 && ids.IndexOf("editor_status") < ids.IndexOf("drop"), string.Join(",", ids));
     }
 
@@ -357,7 +370,7 @@ public class AoEditorTests
     public void Sets_are_made_copied_renamed_and_removed_to_the_Trash_after_a_confirm()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         void Prompt(string button, string name)
         {
             r.PressInRow("set_row", button);
@@ -397,9 +410,9 @@ public class AoEditorTests
     public void Removing_an_animation_from_a_state_moves_its_link_to_the_Trash()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         var show = r.Control<AddonChoice>("show");
-        r.Run(() => show.Choose(show.Items.ToList().IndexOf("Standing")));
+        r.Run(() => show.Choose(show.Items.ToList().FindIndex(i => i.StartsWith("Standing:", StringComparison.Ordinal))));
         var link = r.Inv.Items(r.Inv.Path("#Firestorm", "#AO", "Main:**", "Standing")).Single().Id;
         r.PressInRow("anim_0", "anim_0_remove");
         Assert.Equal([link], r.Inv.Trashed);
@@ -409,7 +422,7 @@ public class AoEditorTests
     public void The_dock_button_turns_the_AO_on_and_off_and_its_menu_lists_the_sets_with_the_one_in_use_marked()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         Assert.Contains(r.Host.DockItems, d => d.AddonId == "ao");
         var dock = r.Host.DockItems.Single(d => d.AddonId == "ao").Item;
         Assert.Equal(["Main", "", "Edit sets..."], dock.Menu.Select(m => m.Label));
@@ -420,7 +433,7 @@ public class AoEditorTests
         r.Run(dock.Click);                                                        // the button turns it off
         r.Host.Frame();
         Assert.False(dock.On);
-        var main = (AddonToggle)Assert.Single(r.Host.Windows, w => w.Window.Id == "overrider").Window.Controls.Single(c => c.Id == "use");
+        var main = (AddonToggle)r.Editor.Controls.Single(c => c.Id == "use");
         Assert.False(main.On);                                                    // the window's switch follows
         r.Run(dock.Click);
         r.Host.Frame();
@@ -432,7 +445,7 @@ public class AoEditorTests
     public void A_dropped_folder_with_a_ZHAO_card_is_imported_as_a_new_set_in_one_step()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         var shop = r.Inv.Folder(r.Inv.RootId, "Shop AO");
         var stand1 = r.Inv.Animation(shop, "Stand 1");
         var stand2 = r.Inv.Animation(shop, "Stand 2");
@@ -446,7 +459,7 @@ public class AoEditorTests
         var set = r.Inv.Path("#Firestorm", "#AO", "Shop AO");
         Assert.Equal([stand1, stand2], r.Inv.LinkedIn(r.Inv.Path("#Firestorm", "#AO", "Shop AO", "Standing")));
         Assert.Equal([walk], r.Inv.LinkedIn(r.Inv.Path("#Firestorm", "#AO", "Shop AO", "Walking")));
-        Assert.DoesNotContain(r.Editor.Controls, c => c.Id.StartsWith("review_", StringComparison.Ordinal));   // no review list
+        Assert.DoesNotContain(Flat(r.Editor.Controls), c => c.Id.StartsWith("review_", StringComparison.Ordinal));   // no review list
         string status = r.Control<AddonLabel>("editor_status").Text;
         Assert.Contains("Shop AO", status);
         Assert.Contains("Fly gone", status);                                                                  // listed, not guessed
@@ -457,11 +470,11 @@ public class AoEditorTests
     public void A_dropped_folder_whose_card_is_not_a_ZHAO_card_still_goes_through_the_review_list()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         r.Inv.Notecard(r.Bought, "Read me", "Thank you for your purchase!");
         r.Run(() => r.Control<AddonDropZone>("drop").Drop([new AddonDropped(r.Bought, true, "Bought AO")]));
         r.Settle();
-        var rows = r.Editor.Controls.OfType<AddonChoice>().Where(c => c.Id.StartsWith("review_", StringComparison.Ordinal)).ToArray();
+        var rows = Flat(r.Editor.Controls).OfType<AddonChoice>().Where(c => c.Id.StartsWith("review_", StringComparison.Ordinal)).ToArray();
         Assert.Equal(["Stand 2", "walk f", "Dance"], rows.Select(c => c.Text));
         Assert.DoesNotContain(r.Inv.Folders(r.Inv.Path("#Firestorm", "#AO")), f => f.Name.StartsWith("Bought AO", StringComparison.Ordinal));
     }
@@ -470,12 +483,12 @@ public class AoEditorTests
     public void A_dropped_folder_whose_card_cannot_be_read_still_goes_through_the_review_list()
     {
         var r = new Rig();
-        Assert.Equal("editor", r.Editor.Id);
+        Assert.Equal("main", r.Editor.Id);
         var card = r.Inv.Notecard(r.Bought, "~ZHAO-II config", "[ Standing ]Stand 2");
         r.Inv.NotecardText.Remove(card);                                                                       // the viewer gives no text
         r.Run(() => r.Control<AddonDropZone>("drop").Drop([new AddonDropped(r.Bought, true, "Bought AO")]));
         r.Settle();
         Assert.Equal([card], r.Inv.NotecardsRead);
-        Assert.Equal(3, r.Editor.Controls.Count(c => c.Id.StartsWith("review_", StringComparison.Ordinal) && c is AddonChoice));
+        Assert.Equal(3, Flat(r.Editor.Controls).Count(c => c.Id.StartsWith("review_", StringComparison.Ordinal) && c is AddonChoice));
     }
 }

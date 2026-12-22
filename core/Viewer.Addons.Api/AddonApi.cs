@@ -699,3 +699,27 @@ public sealed class AddonButtonRow(string id, params AddonButton[] buttons) : Ad
 {
     public IReadOnlyList<AddonButton> Buttons { get; } = buttons;
 }
+
+/// <summary>(Interface 0.6, not yet public.) One page of <see cref="AddonTabs"/>: an id, the tab's title and its controls, top down.</summary>
+public sealed record AddonTabPage(string Id, string Title, IReadOnlyList<AddonControl> Controls);
+
+/// <summary>
+/// (Interface 0.6, not yet public.) Pages of controls behind a row of tabs. The controls before it in the window stay above the
+/// tabs; each page fills the room below and scrolls on its own when the window is too small for it. <see cref="Selected"/> is the
+/// page shown.
+/// </summary>
+public sealed class AddonTabs(string id, params AddonTabPage[] pages) : AddonControl(id)
+{
+    private int _selected;
+    public IReadOnlyList<AddonTabPage> Pages { get; } = pages;
+    public int Selected { get => _selected; set { _selected = value; Raise(); } }
+    public event Action<int>? Chosen;
+    /// <summary>The viewer calls this when the user picks a tab.</summary>
+    public void Choose(int index) { _selected = index; Chosen?.Invoke(index); }
+}
+
+/// <summary>(Interface 0.6, not yet public.) A list that may grow long: its controls, top down, scrolling inside the room the page has left for it.</summary>
+public sealed class AddonList(string id, params AddonControl[] controls) : AddonControl(id)
+{
+    public IReadOnlyList<AddonControl> Controls { get; } = controls;
+}
