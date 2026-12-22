@@ -36,7 +36,8 @@
 // - timers are values read against a clock the caller passes in, checked by Tick;
 // - the set to use is taken up only once it has been read whole, and no other stands in for it until then; what the avatar
 //   does in the meantime is noted;
-// - reading the sets again is done in the look that reads the last set, not the one after it.
+// - reading the sets again is done in the look that reads the last set, not the one after it;
+// - changing sets stops everything the old set has on, its typing animation included.
 
 using System.Collections.Immutable;
 using System.Globalization;
@@ -1413,7 +1414,12 @@ public sealed class AoEngine
             var wanted = _sets.FirstOrDefault(s => s.InventoryId == _keptSet) ?? _defaultSet ??
                 (SavedSetName is null ? null : GetSetByName(SavedSetName));
             if (wanted is { Complete: true })
+            {
                 _currentSet = wanted;
+                // another set is still unread, so the reading is not over: this one is started now
+                if (_enabled && _sets.Any(s => !s.Complete))
+                    Enable(true);
+            }
         }
 
         if (allComplete)
@@ -1473,12 +1479,13 @@ public sealed class AoEngine
         {
             StopActiveTracks();
             StopAlwaysAnimations();
-            var state = _currentSet.GetStateByRemapId(_lastOverriddenMotion);
-            if (state is not null)
+            for (int index = 0; index < AoSet.StateCount; index++)
             {
-                StopCurrentAnimations(state);
-                _currentSet.Timer.Running = false;
+                var leftover = _currentSet.GetState((AoStateId)index);
+                if (leftover.CurrentAnimationIds.Count > 0)
+                    StopCurrentAnimations(leftover);
             }
+            _currentSet.Timer.Running = false;
         }
 
         _currentSet = set;

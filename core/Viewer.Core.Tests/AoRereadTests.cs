@@ -13,6 +13,8 @@ namespace Viewer.Core.Tests;
 /// </summary>
 public partial class AnimationOverriderTests
 {
+    private static readonly Guid Typing = Guid.Parse("c541c47f-e0c0-058b-ad1a-d6ae3a4584d9");
+
     private sealed class Region
     {
         public readonly World W = new();
@@ -70,7 +72,19 @@ public partial class AnimationOverriderTests
             Settle();
         }
 
-        public Guid[] On => Playing.Keys.Where(Ours.Contains).OrderBy(g => g).ToArray();
+        public bool IsTyping => Playing.ContainsKey(Typing);
+
+        public void Type(bool typing)
+        {
+            if (typing) Start(Typing);
+            else Playing.Remove(Typing);
+            Settle();
+        }
+
+        public readonly HashSet<Guid> TypingOnes = [];   // the sets' typing animations, which play beside a step
+
+        public Guid[] On => Playing.Keys.Where(Ours.Contains).Where(g => !TypingOnes.Contains(g)).OrderBy(g => g).ToArray();
+        public Guid[] TypingOn => Playing.Keys.Where(TypingOnes.Contains).ToArray();
     }
 
     private sealed class SetFixture
@@ -78,6 +92,7 @@ public partial class AnimationOverriderTests
         public string Name = "";
         public Guid Id;
         public readonly Dictionary<AoStateId, (Guid Folder, List<Guid> Links, List<Guid> Order)> States = [];
+        public Guid Typing;
     }
 
     private static SetFixture MakeSet(Region r, Guid ao, string name, string options = "")
@@ -97,6 +112,9 @@ public partial class AnimationOverriderTests
             }
             set.States[state] = (folder, links, order);
         }
+        set.Typing = r.W.Inventory.Link(r.W.Inventory.Folder(set.Id, "Typing"), $"{name} typing");
+        r.Ours.Add(set.Typing);
+        r.TypingOnes.Add(set.Typing);
         return set;
     }
 
@@ -155,6 +173,49 @@ public partial class AnimationOverriderTests
     }
 
     [Fact]
+    public void The_set_in_use_read_after_the_others_started_plays_although_another_set_is_still_unread()
+    {
+        var r = new Region();
+        var ao = r.W.Inventory.AoFolder();
+        var main = MakeSet(r, ao, "Main");
+        var other = MakeSet(r, ao, "Other", ":**");
+        r.Login();
+        r.Pass(5);
+        r.W.Engine.SelectSetByName("Main");
+        r.Settle();
+        r.W.Inventory.Incomplete.Add(main.States[AoStateId.Standing].Folder);
+        r.W.Inventory.Incomplete.Add(other.States[AoStateId.Standing].Folder);
+        r.W.Engine.Reload();
+        r.Settle();
+        r.W.Inventory.Incomplete.Remove(main.States[AoStateId.Standing].Folder);
+        r.Pass(5);
+
+        var order = main.States[AoStateId.Standing].Order;
+        var first = Assert.Single(r.On);
+        Assert.Contains(first, order);
+        r.Pass(5.1);
+        Assert.Equal(order[(order.IndexOf(first) + 1) % order.Count], Assert.Single(r.On));
+    }
+
+    [Fact]
+    public void Changing_set_while_typing_stops_the_old_sets_typing_animation()
+    {
+        var r = new Region();
+        var ao = r.W.Inventory.AoFolder();
+        var main = MakeSet(r, ao, "Main", ":**");
+        MakeSet(r, ao, "Other");
+        r.Login();
+        r.Pass(5);
+        r.Type(true);
+        Assert.Equal([main.Typing], r.TypingOn);
+        r.W.Engine.SelectSetByName("Other");
+        r.Settle();
+        Assert.Empty(r.TypingOn);
+        r.Type(false);
+        Assert.Empty(r.TypingOn);
+    }
+
+    [Fact]
     public void Over_random_logins_ticks_state_and_set_changes_edits_and_re_reads_only_the_current_step_is_on_and_in_order()
     {
         for (int seed = 1; seed <= 400; seed++)
@@ -187,6 +248,7 @@ public partial class AnimationOverriderTests
             }
             var fixture = sets.Single(s => s.Id == current.InventoryId);
             var order = fixture.States[StateOf(r.Motion)].Order;
+            Assert.True(r.TypingOn.All(t => r.IsTyping && t == fixture.Typing), $"{at}: a typing animation is on that should have stopped");
             Assert.True(on.Length <= 1, $"{at}: {on.Length} animations are on at once");
             Assert.True(on.Length == 0 || order.Contains(on[0]), $"{at}: an animation that is not the current state's of the set in use is on");
             if (r.W.Engine.Loaded)
@@ -200,16 +262,17 @@ public partial class AnimationOverriderTests
         for (int step = 0; step < 60; step++)
         {
             string what;
-            switch (random.Next(8))
+            switch (random.Next(10))
             {
                 case 0:
                 case 1:
                     what = "tick";
                     var before = r.On;
+                    bool typing = r.IsTyping;   // the timed change waits while the avatar types
                     var set = r.W.Engine.CurrentSet?.InventoryId;
                     bool read = r.W.Engine.Loaded;
                     r.Pass(5.1);
-                    if (read && r.W.Engine.CurrentSet?.InventoryId == set && before.Length == 1 && r.On.Length == 1)
+                    if (read && !typing && r.W.Engine.CurrentSet?.InventoryId == set && before.Length == 1 && r.On.Length == 1)
                     {
                         var order = sets.Single(s => s.Id == set).States[StateOf(r.Motion)].Order;
                         var next = order[(order.IndexOf(before[0]) + 1) % order.Count];
@@ -248,6 +311,16 @@ public partial class AnimationOverriderTests
                 case 6:
                     what = "the grid answers";
                     r.W.Inventory.Incomplete.Clear();
+                    r.Pass(5);
+                    break;
+                case 7:
+                    what = "typing on or off";
+                    r.Type(!r.IsTyping);
+                    break;
+                case 8:
+                    what = "the grid answers one folder";
+                    if (r.W.Inventory.Incomplete.Count > 0)
+                        r.W.Inventory.Incomplete.Remove(folders.First(r.W.Inventory.Incomplete.Contains));
                     r.Pass(5);
                     break;
                 default:
