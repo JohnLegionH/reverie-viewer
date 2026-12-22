@@ -175,9 +175,9 @@ public sealed class LocalNetworkSwitchOffTests
 
         public Rig(Func<IPAddress, bool>? isLocal = null)
         {
-            Gate = new SiteGate(_ => true, _ => { }, refused: (a, why) => Refused.Enqueue((a, why)), allowLocal: () => AllowLocal,
+            Gate = new SiteGate(_ => true, _ => { }, TestGate.Token, refused: (a, why) => Refused.Enqueue((a, why)), allowLocal: () => AllowLocal,
                 resolver: (_, _) => Task.FromResult(new[] { IPAddress.Loopback }), isLocal: isLocal);
-            Client = new HttpClient(new HttpClientHandler { Proxy = new WebProxy(Gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+            Client = new HttpClient(new HttpClientHandler { Proxy = TestGate.Proxy(Gate), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
         }
 
         public void Dispose() { Client.Dispose(); Gate.Dispose(); }
@@ -243,9 +243,9 @@ public sealed class LocalNetworkSwitchOffTests
         var asked = new TaskCompletionSource();
         var answer = new TaskCompletionSource<IPAddress[]>();
         bool allow = true;
-        using var gate = new SiteGate(_ => true, _ => { }, allowLocal: () => Volatile.Read(ref allow),
+        using var gate = new SiteGate(_ => true, _ => { }, TestGate.Token, allowLocal: () => Volatile.Read(ref allow),
             resolver: (_, _) => { asked.TrySetResult(); return answer.Task; });
-        using var client = new HttpClient(new HttpClientHandler { Proxy = new WebProxy(gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+        using var client = new HttpClient(new HttpClientHandler { Proxy = TestGate.Proxy(gate), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
         var request = client.GetAsync($"http://media.example.org:{site.Port}/clip.mp4");
         await asked.Task;
         Volatile.Write(ref allow, false);

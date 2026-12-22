@@ -120,11 +120,11 @@ public sealed class OwnNetworkHandOffTests
 
         public Rig()
         {
-            Gate = new SiteGate(_ => true, _ => { }, refused: (_, why) => Refused.Enqueue(why), allowLocal: () => AllowLocal, resolver: Resolve, isLocal: Home.Equals)
+            Gate = new SiteGate(_ => true, _ => { }, TestGate.Token, refused: (_, why) => Refused.Enqueue(why), allowLocal: () => AllowLocal, resolver: Resolve, isLocal: Home.Equals)
             {
                 LeftOwnNetwork = () => Interlocked.Increment(ref Left),
             };
-            Client = new HttpClient(new HttpClientHandler { Proxy = new WebProxy(Gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
+            Client = new HttpClient(new HttpClientHandler { Proxy = TestGate.Proxy(Gate), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
         }
 
         public void Dispose() { Client.Dispose(); Gate.Dispose(); }
@@ -266,7 +266,7 @@ public sealed class OwnNetworkHandOffTests
         {
             await engine.ConnectAsync(IPAddress.Loopback, rig.Gate.Proxy.Port);
             var stream = engine.GetStream();
-            await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET http://home.example.org:{site.Port}/go HTTP/1.1\r\nHost: home.example.org\r\n\r\n"));
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET http://home.example.org:{site.Port}/go HTTP/1.1\r\nHost: home.example.org\r\n{TestGate.Header}\r\n"));
             Assert.True(await Ends(stream));
         }
         rig.AllowLocal = false;

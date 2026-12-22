@@ -321,7 +321,7 @@ public sealed class FaceVideoTypeTests
         $"HTTP/1.1 {status}\r\n{(type is null ? "" : $"Content-Type: {type}\r\n")}Connection: close\r\nContent-Length: {body.Length}\r\n\r\n{body}";
 
     private static HttpClient Through(SiteGate gate) =>
-        new(new HttpClientHandler { Proxy = new WebProxy(gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+        new(new HttpClientHandler { Proxy = TestGate.Proxy(gate), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
 
     private sealed class Gated : IDisposable
     {
@@ -332,7 +332,7 @@ public sealed class FaceVideoTypeTests
 
         public Gated(Func<string, bool> allowed, bool judge, System.Security.Cryptography.X509Certificates.X509Certificate2Collection? roots = null)
         {
-            Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); }, testRoots: roots, judgeType: judge, allowLocal: () => true);
+            Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, TestGate.Token, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); }, testRoots: roots, judgeType: judge, allowLocal: () => true);
             Client = Through(Gate);
         }
 

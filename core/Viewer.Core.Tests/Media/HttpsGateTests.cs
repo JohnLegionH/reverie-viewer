@@ -127,7 +127,7 @@ public sealed class HttpsGateTests
     private static string Moved(Uri to) => $"HTTP/1.1 302 Found\r\nLocation: {to}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
     private static HttpClient Through(SiteGate gate) =>
-        new(new HttpClientHandler { Proxy = new WebProxy(gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
+        new(new HttpClientHandler { Proxy = TestGate.Proxy(gate), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
 
     private static Uri Engine(Uri https) => SiteGate.ForEngine(https) ?? throw new InvalidOperationException("no engine address for " + https);
 
@@ -141,7 +141,7 @@ public sealed class HttpsGateTests
 
         public Rig Start(Func<string, bool> allowed, bool trustRoot = true)
         {
-            Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); },
+            Gate = new SiteGate(allowed, a => { lock (Blocked) Blocked.Add(a); }, TestGate.Token, refused: (a, why) => { lock (Refused) Refused.Add((a, why)); },
                 testRoots: trustRoot ? TestCertificates.Trusting(Root) : null, allowLocal: () => true);
             Client = Through(Gate);
             return this;
@@ -407,7 +407,7 @@ public sealed class HttpsGateTests
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(rig.Gate.Proxy.Host, rig.Gate.Proxy.Port);
         var stream = tcp.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes("CONNECT localhost:443 HTTP/1.1\r\nHost: localhost:443\r\n\r\n"));
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("CONNECT localhost:443 HTTP/1.1\r\nHost: localhost:443\r\n" + TestGate.Header + "\r\n"));
         var buffer = new byte[64];
         int n = await stream.ReadAsync(buffer);
         Assert.StartsWith("HTTP/1.1 403", Encoding.ASCII.GetString(buffer, 0, n));
