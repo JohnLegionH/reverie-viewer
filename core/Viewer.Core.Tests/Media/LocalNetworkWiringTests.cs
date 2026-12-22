@@ -79,6 +79,12 @@ public sealed class LocalNetworkWiringTests
         {
             Assert.Contains("\"" + scene + size + "\"", runner);
             Assert.Contains("\"" + scene + size + "\"", scenes);
+            // and the picture each backend's run of that case is compared with: without it the case checks nothing
+            foreach (string backend in new[] { "vulkan", "d3d12" })
+            {
+                string picture = Path.Combine(TestPaths.RepoRoot, "fixtures", "ui", $"golden-ui-{scene}{size}-classic-{backend}.png");
+                Assert.True(File.Exists(picture), $"render case {scene}{size} has no picture for {backend}: {picture}");
+            }
         }
         Assert.Contains("case \"" + scene + "\":", scenes);
     }
