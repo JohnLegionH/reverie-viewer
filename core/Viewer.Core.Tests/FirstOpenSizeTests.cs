@@ -180,5 +180,11 @@ public class FirstOpenSizeTests
         Assert.Equal(700, m.RectOf("capped")!.Value.W);
         m.ResizeBy("capped", ResizeEdges.Right, start, -100, 0);
         Assert.Equal(600, m.RectOf("capped")!.Value.W);
+        // the left edge dragged outward past the widest size: the right edge stays where it was
+        m.Move("capped", 400, 100);
+        var placed = m.RectOf("capped")!.Value;
+        m.ResizeBy("capped", ResizeEdges.Left, placed, -300, 0);
+        Assert.Equal(700, m.RectOf("capped")!.Value.W);
+        Assert.Equal(placed.Right, m.RectOf("capped")!.Value.Right);
     }
 }

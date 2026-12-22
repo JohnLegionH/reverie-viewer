@@ -517,6 +517,14 @@ public sealed class FloaterManager
             bottom = Math.Min(Math.Max(bottom + dy, top + minH), _bounds.Bottom);
         else if (edges.HasFlag(ResizeEdges.Top))
             top = Math.Min(Math.Max(top + dy, _bounds.Y), bottom - minH);
+        // at its widest the window stops there: the edge being dragged stays, the opposite one does not move
+        if (spec.MaxWidth > 0 && right - left > spec.MaxWidth)
+        {
+            if (edges.HasFlag(ResizeEdges.Left))
+                left = right - spec.MaxWidth;
+            else
+                right = left + spec.MaxWidth;
+        }
         Replace(at, Clamp(spec, new UiRect(left, top, right - left, bottom - top)));
         return true;
     }

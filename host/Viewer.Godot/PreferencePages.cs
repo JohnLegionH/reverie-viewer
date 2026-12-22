@@ -130,7 +130,7 @@ public sealed partial class PrefPageView : ScrollContainer
 
     /// <summary>
     /// A page of the ordinary kind: its content kept to a readable width from the left edge, the settings under flat headers as
-    /// <see cref="PreferencePageLayout"/> groups them, and the rarely used ones in a closed "More" that says what it holds. Returns each
+    /// <see cref="PreferencePageLayout"/> groups them, only the sections of this view's tab. Returns each
     /// section's body by id, for the actions that belong in one.
     /// </summary>
     private Dictionary<string, VBoxContainer> BuildStandardPage(VBoxContainer box, PrefPage page)

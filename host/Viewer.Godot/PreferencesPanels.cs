@@ -38,6 +38,8 @@ public static class PreferencesFeature
         bool wasOpen = false;
         s.Floaters.Changed += () =>
         {
+            if (s.Floaters.RectOf(FloaterId) is { } rect)
+                panel.WindowWidth = rect.W;
             bool open = System.Linq.Enumerable.Any(s.Floaters.OpenFloaters, f => f.Id == FloaterId);
             if (wasOpen && !open)
             {
@@ -79,6 +81,21 @@ public sealed partial class PreferencesPanel : VBoxContainer
     private const float WideWindow = 720;
 
     /// <summary>The settings that keep the category last shown, and the tab last shown of each category ("category=tab", comma separated).</summary>
+    /// <summary>The narrowest the window can be with its pages still at their usual width.</summary>
+    private const float UsualWindowWidth = 660;
+
+    private float _windowWidth;
+
+    /// <summary>How wide the window holding this panel is: said by whoever places it, before and after a resize.</summary>
+    public float WindowWidth
+    {
+        set
+        {
+            _windowWidth = value;
+            UpdateCompact();
+        }
+    }
+
     public const string CategoryKey = "prefs_category", TabsKey = "prefs_tabs";
 
     /// <summary>The categories in the order shown: the official viewer's order, with the Interface page where its Colors tab is.</summary>
@@ -488,8 +505,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
 
     public override void _ExitTree()
     {
-        if (IsVisibleInTree())
-            SaveView();
+        SaveView();   // also from a minimized window, which was never closed
         UiTheme.Changed -= UpdateNavigationLater;
         if (GetViewport() is { } viewport)
             viewport.SizeChanged -= UpdateNavigationLater;
@@ -498,8 +514,22 @@ public sealed partial class PreferencesPanel : VBoxContainer
     /// <summary>Chooses the layout after the frame's other size changes (the window's content scale follows the theme change).</summary>
     private void UpdateNavigationLater() => CallDeferred(MethodName.UpdateNavigation);
 
+    /// <summary>The pages stop asking for their usual width when the view or the window itself cannot give it (they would scroll
+    /// sideways).</summary>
+    private void UpdateCompact()
+    {
+        float view = GetViewport()?.GetVisibleRect().Size.X ?? 0;
+        bool compact = (view > 0 && view + 0.5f < WideWindow) || (_windowWidth > 0 && _windowWidth < UsualWindowWidth);
+        if (compact == _compactPages)
+            return;
+        _compactPages = compact;
+        foreach (var page in _views.Values)
+            page.Compact = compact;
+    }
+
     private void UpdateNavigation()
     {
+        UpdateCompact();
         float buttonsHeight = 0;
         foreach (var c in _navList.GetChildren())
             if (c is Control { Visible: true } button)
@@ -510,13 +540,6 @@ public sealed partial class PreferencesPanel : VBoxContainer
         bool narrow = window > 0 && window + 0.5f < WideWindow;
         bool tall = buttonsHeight > _body.Size.Y + 0.5f;
         bool dropdown = narrow || tall;
-        if (narrow != _compactPages)
-        {
-            // the pages stop asking for their usual width when the window cannot give it (they would scroll sideways)
-            _compactPages = narrow;
-            foreach (var view in _views.Values)
-                view.Compact = narrow;
-        }
         if (dropdown == _dropdownMode)
             return;
         // a control that is hidden or taken out of the tree loses the keyboard focus: the one now showing takes it, so a person using the

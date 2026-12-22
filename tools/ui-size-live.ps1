@@ -26,7 +26,7 @@ param(
     [string]$Exe = "",   # default: the development export, host\Viewer.Godot\build\dev\Reverie.console.exe
     [int[]]$Sizes = @(125, 150, 175, 100, 200),
     [int]$Width = 1152, [int]$Height = 648,
-    [int]$WideWindow = 850   # the logical width below which Preferences uses the footer drop-down (PreferencesPanel.WideWindow)
+    [int]$WideWindow = 720   # the logical width below which Preferences uses the footer drop-down (PreferencesPanel.WideWindow)
 )
 $ErrorActionPreference = "Stop"
 if (-not $Exe) { $Exe = Join-Path (Split-Path -Parent $PSScriptRoot) "host\Viewer.Godot\build\dev\Reverie.console.exe" }
@@ -163,11 +163,11 @@ try {
     $last = $Sizes[-1]
     if (-not (Shown "categories_dropdown")) { Say "SKIP  4 page: the last size chosen leaves the category list showing, so the footer drop-down is not exercised" }
     if (Shown "categories_dropdown") {
-        Pick-Entry "categories_dropdown" 2   # Sound
+        Pick-Entry "categories_dropdown" 4   # Sound
         $leftPage = -not ((Shown "scale_dropdown") -or (Shown "scale"))
         Check "4 page: a page chosen by the footer drop-down shows (the Interface page is gone)" $leftPage "drop-down now reads '$(Control-Text 'categories_dropdown')'"
         Check "4 page: Cancel and OK stay whole on that page" ((Control-Whole "cancel") -and (Control-Whole "save")) ""
-        Pick-Entry "categories_dropdown" 5
+        Pick-Entry "categories_dropdown" 2   # back to Interface
         Check "4 page: back on the Interface page the size control is reachable" ($null -ne (Scale-Now)) "size $(Scale-Now) %"
     }
     # 5: Cancel puts the size back, OK keeps one

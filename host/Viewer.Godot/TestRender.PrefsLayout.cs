@@ -44,9 +44,9 @@ public partial class TestRender
             await Frames(8);
             var spec = floaters.SpecOf(PreferencesFeature.FloaterId)!;
             float height = floaters.RectOf(PreferencesFeature.FloaterId)?.H ?? spec.DefaultSize.H;
-            foreach (float factor in new[] { 1f, 1.5f })
+            foreach (float wanted in new[] { spec.DefaultSize.W, spec.MinSize.W })
             {
-                float w = Math.Min(spec.DefaultSize.W * factor, floaters.Bounds.W);
+                float w = Math.Min(wanted, floaters.Bounds.W);
                 floaters.Move(PreferencesFeature.FloaterId, floaters.Bounds.X, floaters.Bounds.Y);
                 floaters.Resize(PreferencesFeature.FloaterId, w, height);
                 foreach (var (category, tab) in PageTabs())

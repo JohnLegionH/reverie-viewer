@@ -189,6 +189,8 @@ Press "P" $true
 $open = Wait-Until { Ui "category_building" } 10
 [void](ClickUi "category_building"); Start-Sleep -Milliseconds 600
 $sx = SetField { Ui "pref_new_prim_size_x" } "1.5"
+# the texture field is on the Surface tab: the tab bar takes the keyboard by a click, then Right
+if (-not (Ui "pref_new_prim_texture")) { [void](ClickUi "tabs"); Press "RIGHT"; Start-Sleep -Milliseconds 400 }
 $tx = SetField { Ui "pref_new_prim_texture" } $blank
 Shot "prefs-building"
 [void](ClickUi "save"); Start-Sleep -Milliseconds 800
