@@ -308,51 +308,34 @@ public partial class FloaterFrame : PanelContainer
     {
         var chrome = GetThemeStylebox("panel").GetMinimumSize();
         float h = TitleBar.GetCombinedMinimumSize().Y + (_foot?.GetCombinedMinimumSize().Y ?? 0) + (_footer?.GetCombinedMinimumSize().Y ?? 0);
-        // content marked as scrolling is left out of the measure (and put back before anything is drawn), so it never makes the window larger
-        var left = new List<Control>();
+        var pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
+        if (_pad is not null)
+            pad += ScrolledAway(_pad);
+        // pages that take turns in one place (Preferences): the window is sized for the largest, not for the one showing now
         foreach (var node in FindChildren("*", "Control", true, false))
-            if (node is Control { Visible: true } c && c.HasMeta(ScrollsInsteadOfSizing))
-            {
-                c.Visible = false;
-                left.Add(c);
-            }
-        Vector2 pad;
-        try
         {
-            pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
-            if (_pad is not null)
-                pad += ScrolledAway(_pad);
-            // pages that take turns in one place (Preferences): the window is sized for the largest, not for the one showing now
-            foreach (var node in FindChildren("*", "Control", true, false))
+            if (node is not Control holder || !holder.HasMeta(SizedForLargestPage))
+                continue;
+            var pages = holder.GetChildren().OfType<Control>().Where(p => p.HasMeta(PageAlternative)).ToList();
+            var shown = pages.Select(p => p.Visible).ToList();
+            // hiding a page takes the keyboard from a control on it (a setting the command list just opened): given back below
+            var focused = GetViewport()?.GuiGetFocusOwner();
+            try
             {
-                if (node is not Control holder || !holder.HasMeta(SizedForLargestPage))
-                    continue;
-                var pages = holder.GetChildren().OfType<Control>().Where(p => p.HasMeta(PageAlternative)).ToList();
-                var shown = pages.Select(p => p.Visible).ToList();
-                // hiding a page takes the keyboard from a control on it (a setting the command list just opened): given back below
-                var focused = GetViewport()?.GuiGetFocusOwner();
-                try
+                foreach (var page in pages)
                 {
-                    foreach (var page in pages)
-                    {
-                        foreach (var other in pages)
-                            other.Visible = other == page;
-                        pad = pad.Max(MeasurePad());
-                    }
-                }
-                finally
-                {
-                    for (int i = 0; i < pages.Count; i++)
-                        pages[i].Visible = shown[i];
-                    if (focused is not null && IsInstanceValid(focused) && focused.IsVisibleInTree() && GetViewport()?.GuiGetFocusOwner() != focused)
-                        focused.GrabFocus();
+                    foreach (var other in pages)
+                        other.Visible = other == page;
+                    pad = pad.Max(MeasurePad());
                 }
             }
-        }
-        finally
-        {
-            foreach (var c in left)
-                c.Visible = true;
+            finally
+            {
+                for (int i = 0; i < pages.Count; i++)
+                    pages[i].Visible = shown[i];
+                if (focused is not null && IsInstanceValid(focused) && focused.IsVisibleInTree() && GetViewport()?.GuiGetFocusOwner() != focused)
+                    focused.GrabFocus();
+            }
         }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }
@@ -366,9 +349,6 @@ public partial class FloaterFrame : PanelContainer
     /// <summary>Node meta on one of the pages that take turns in a container marked <see cref="SizedForLargestPage"/>.</summary>
     public const string PageAlternative = "page_alternative";
 
-    /// <summary>The name of the node meta that marks content the window does not grow for: it is shown in full by scrolling inside the window.
-    /// A window opens at the size the rest of its content needs.</summary>
-    public const string ScrollsInsteadOfSizing = "scrolls_instead_of_sizing";
 
     /// <summary>How much more room the content inside the scroll areas under a node needs than those areas ask for.</summary>
     private static Vector2 ScrolledAway(Node node)

@@ -7,8 +7,7 @@ using Xunit;
 namespace Viewer.Core.Tests;
 
 /// <summary>
-/// How the ordinary Preferences pages group and word their settings: every setting in one section, a header and (for a closed "More") a
-/// one-line summary for each section, and a label short enough for the fixed label column (UI-STANDARD U1, U5, U6, U8).
+/// How the ordinary Preferences pages group and word their settings: every setting in one section, a header for each section, and a label short enough for the fixed label column (UI-STANDARD U1, U5, U6, U8).
 /// Plain .NET; every member builds its own objects, so the class runs in parallel.
 /// </summary>
 public class PreferencePageLayoutTests
@@ -36,32 +35,12 @@ public class PreferencePageLayoutTests
     }
 
     [Fact]
-    public void Every_section_has_its_header_and_a_closed_more_has_a_one_line_summary()
+    public void Every_section_has_its_header()
     {
         var strings = StringTable.English();
         foreach (var page in LaidOutPages)
             foreach (var section in PreferencePageLayout.For(page))
-            {
                 Assert.True(strings.Has(section.TitleKey(page)), section.TitleKey(page));
-                if (section.Collapsed)
-                {
-                    Assert.Equal("more", section.Id);
-                    Assert.True(strings.Has(section.SummaryKey(page)), section.SummaryKey(page));
-                    Assert.DoesNotContain('\n', strings.Get(section.SummaryKey(page), Enumerable.Repeat((object)"1", section.Keys.Count).ToArray()));
-                }
-            }
-    }
-
-    [Fact]
-    public void A_page_has_at_most_one_more_and_it_comes_last()
-    {
-        foreach (var page in LaidOutPages)
-        {
-            var sections = PreferencePageLayout.For(page);
-            Assert.True(sections.Count(s => s.Collapsed) <= 1);
-            if (sections.Any(s => s.Collapsed))
-                Assert.True(sections[^1].Collapsed);
-        }
     }
 
     [Fact]
@@ -70,7 +49,7 @@ public class PreferencePageLayoutTests
         // panel_preferences_move.xml: the camera block at the top, then the keyboard, then the mouse; the mouse-look sensitivity slider and
         // the Invert tick box share one row (the XML puts Invert left_pad 2, top_delta 0 beside the slider)
         var sections = PreferencePageLayout.For(PrefPage.MoveView);
-        Assert.Equal(["camera", "movement", "mouselook", "more"], sections.Select(s => s.Id));
+        Assert.Equal(["camera", "feel", "movement", "mouselook"], sections.Select(s => s.Id));
         var mouse = sections.Single(s => s.Id == "mouselook");
         Assert.Equal(Settings.InvertMouse.Key, mouse.Beside![Settings.MouseSensitivity.Key]);
         Assert.Equal(Settings.ShowCrosshairs.Key, mouse.Beside[Settings.EnableMouselook.Key]);   // not in the official page: kept short so the page fits the window
@@ -122,57 +101,18 @@ public class PreferencePageLayoutTests
     }
 
     [Fact]
+    public void The_interface_sound_lists_of_the_three_tabs_hold_every_sound_once()
+    {
+        var listed = PreferenceTabs.Of("sound").SelectMany(PreferenceTabs.SoundSlots).ToList();
+        Assert.Equal(Viewer.Shell.Sound.UiSoundCatalog.All.Select(i => i.KeyName).Order(), listed.Order());
+    }
+
+    [Fact]
     public void The_two_speaker_icons_exist_in_the_icon_set()
     {
         Assert.Contains(LucideIcons.Volume, LucideIcons.All);
         Assert.Contains(LucideIcons.Muted, LucideIcons.All);
         Assert.NotNull(LucideIcons.Svg(LucideIcons.Volume, new UiColour(1, 1, 1)));
         Assert.NotNull(LucideIcons.Svg(LucideIcons.Muted, new UiColour(1, 1, 1)));
-    }
-
-    [Fact]
-    public void The_general_updates_section_scrolls_instead_of_sizing_the_window()
-    {
-        // the General page keeps the size it had before the Updates section was added: the window must not reach over the dock
-        var updates = PreferencePageLayout.For(PrefPage.General).Single(s => s.Id == "updates");
-        Assert.True(updates.Scrolls);
-        Assert.Contains(Settings.CheckForUpdatesAtStart.Key, updates.Keys);
-    }
-
-    [Fact]
-    public void Only_the_general_confirmations_section_scrolls_instead_of_sizing_the_window()
-    {
-        // the General page opens at the size it needed before the Confirmations section was added; the section is reached by scrolling the page
-        var general = PreferencePageLayout.For(PrefPage.General);
-        Assert.True(general.Single(s => s.Id == "confirm").Scrolls);
-        Assert.Contains(Settings.ConfirmQuit.Key, general.Single(s => s.Id == "confirm").Keys);
-        foreach (var page in LaidOutPages)
-        {
-            var sections = PreferencePageLayout.For(page);
-            foreach (var section in sections)
-                if (section.Scrolls && page != PrefPage.General)
-                    Assert.Fail($"{page} section {section.Id} scrolls: only sections of the General page do");
-        }
-    }
-
-    [Fact]
-    public void The_window_frame_leaves_a_scrolling_section_out_of_the_size_it_asks_for_and_puts_it_back()
-    {
-        string frame = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "FloaterFrame.cs"));
-        string pages = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "PreferencePages.cs"));
-        Assert.Contains("ScrollsInsteadOfSizing", pages);
-        int start = frame.IndexOf("public Vector2 NeededSize()", StringComparison.Ordinal);
-        Assert.True(start >= 0);
-        int end = frame.IndexOf("ScrollsInsteadOfSizing =", start, StringComparison.Ordinal);
-        Assert.True(end > start);
-        string needed = frame[start..end];   // only NeededSize's own text: the steps must come in this order inside it
-        string[] steps = ["HasMeta(ScrollsInsteadOfSizing)", "Visible = false", "_pad?.GetCombinedMinimumSize()", "ScrolledAway(_pad)", "finally", "Visible = true"];
-        int from = 0;
-        foreach (var step in steps)
-        {
-            int found = needed.IndexOf(step, from, StringComparison.Ordinal);
-            Assert.True(found >= 0, $"'{step}' does not come after the step before it in NeededSize");
-            from = found + step.Length;
-        }
     }
 }

@@ -12,8 +12,9 @@ using Viewer.Shell;
 namespace Viewer.Godot;
 
 /// <summary>
-/// The Preferences window: a list of categories (General, Graphics, Chat, Move &amp; View, Interface, Privacy, Cache) and the page of the
-/// one chosen. The Interface page is drawn from an <see cref="InterfacePreferences"/> (tested without the engine); every change the
+/// The Preferences window: a list of categories down the left and, for the one chosen, its tabs (<see cref="PreferenceTabs"/>). The
+/// window is at most 700 units wide, and each tab fits it with no scrolling at 560 units tall; in a smaller view the tab's page scrolls
+/// while the categories and the bottom buttons stay. The window keeps its place, size, category and tab. The Interface page is drawn from an <see cref="InterfacePreferences"/> (tested without the engine); every change the
 /// person makes goes to it and the whole interface restyles at once through <see cref="UiTheme"/>. The other pages are drawn from the
 /// settings the <see cref="PreferenceCatalog"/> lists and edit through a <see cref="PreferencesModel"/>. On every page Save stores
 /// what the page changed, Cancel (and closing the window) puts back what was saved, and Reset puts the page's defaults in
@@ -30,7 +31,7 @@ public static class PreferencesFeature
         var s = shell.Shell;
         var panel = new PreferencesPanel(s.Strings, settings, clearCache, clearNames);
         panel.CloseRequested = () => s.Floaters.Close(FloaterId);
-        shell.AddFloater(new FloaterSpec(FloaterId, "prefs.title", new UiSize(700, 620), new UiSize(520, 360)), panel);
+        shell.AddFloater(new FloaterSpec(FloaterId, "prefs.title", new UiSize(700, 560), new UiSize(520, 360), MaxWidth: 700), panel);
         s.Commands.Register("floater.preferences", () => s.Floaters.Toggle(FloaterId));
         s.Menus.AddEntry("me", new MenuEntry("me.preferences", "menu.me.preferences", "floater.preferences", Order: 10));
         // closing the window with edits not saved puts the saved look back
@@ -39,7 +40,10 @@ public static class PreferencesFeature
         {
             bool open = System.Linq.Enumerable.Any(s.Floaters.OpenFloaters, f => f.Id == FloaterId);
             if (wasOpen && !open)
+            {
                 panel.CancelEdits();
+                panel.SaveView();
+            }
             wasOpen = open;
         };
         return panel;
@@ -55,9 +59,10 @@ public sealed partial class PreferencesPanel : VBoxContainer
     private bool _syncing;
     private PreferencesModel _model;
     private readonly Dictionary<string, Button> _nav = new();
-    private readonly Dictionary<PrefPage, PrefPageView> _views = new();
-    private readonly Label _title;
-    private readonly ScrollContainer _interfaceScroll;
+    private readonly Dictionary<(PrefPage Page, string Tab), PrefPageView> _views = new();
+    private readonly Dictionary<string, ScrollContainer> _interfaceScrolls = new();
+    private readonly Dictionary<string, string> _tabOf = new();
+    private readonly TabBar _tabs;
     private readonly ScrollContainer _navScroll;
     private readonly VBoxContainer _navList;
     private readonly HBoxContainer _body;
@@ -69,18 +74,23 @@ public sealed partial class PreferencesPanel : VBoxContainer
     private readonly Label _status;
     private string _current = "general";
 
-    /// <summary>The width every page asks for in a window that has the room, in interface units.</summary>
-    private const float PageWidth = 640;
+    /// <summary>The view width, in interface units, from which the category list stands beside the page with the window frame and padding
+    /// around them; below it the list is a drop-down and the pages ask only for what they need.</summary>
+    private const float WideWindow = 720;
 
-    /// <summary>The window width, in interface units, from which the category list stands beside a page of <see cref="PageWidth"/> with the window frame and
-    /// padding around them; below it the list is a drop-down and the pages ask only for what they need.</summary>
-    private const float WideWindow = 850;
+    /// <summary>The settings that keep the category last shown, and the tab last shown of each category ("category=tab", comma separated).</summary>
+    public const string CategoryKey = "prefs_category", TabsKey = "prefs_tabs";
 
     /// <summary>The categories in the order shown: the official viewer's order, with the Interface page where its Colors tab is.</summary>
-    public static readonly string[] Categories = ["general", "graphics", "sound", "chat", "moveview", "interface", "privacy", "cache", "building"];
+    public static readonly string[] Categories = [.. PreferenceTabs.Categories];
 
     /// <summary>The category now shown.</summary>
     public string CurrentCategory => _current;
+
+    /// <summary>The tab now shown.</summary>
+    public string CurrentTab => TabOf(_current);
+
+    private string TabOf(string category) => _tabOf.GetValueOrDefault(category) ?? PreferenceTabs.Of(category)[0];
 
     /// <summary>The interface sounds, for the Sound page's Play buttons and the grid's answers (null: none yet).</summary>
     public Viewer.Shell.Sound.UiSounds? Sounds { get; set; }
@@ -146,7 +156,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         AddChild(body);
         // the list of pages scrolls when the window is too short for it (a large interface size), so the window can shrink
         // to the main view and keep the buttons below in sight
-        var navScroll = new ScrollContainer { Name = "categories_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(150, 0) };
+        var navScroll = new ScrollContainer { Name = "categories_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(130, 0) };
         body.AddChild(navScroll);
         _body = body;
         _navScroll = navScroll;
@@ -171,8 +181,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         body.AddThemeConstantOverride("separation", (int)PanelPadding.Inner);
         body.AddChild(content);
         // in a window too narrow for the list beside a page, the list is this drop-down, in the footer beside the page's own Reset button
-        // (UpdateNavigation): it takes no height from the page, which has little in a small window at a large interface size, and the title
-        // is left out as the drop-down shows the same name
+        // (UpdateNavigation): it takes no height from the page, which has little in a small window at a large interface size
         _content = content;
         _navDropdown = new OptionButton { Name = "categories_dropdown", Visible = false, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
         _navDropdown.AccessibilityName = strings.Get("prefs.categories");
@@ -180,27 +189,39 @@ public sealed partial class PreferencesPanel : VBoxContainer
             _navDropdown.AddItem(strings.Get("prefs.category." + id));
         _navDropdown.ItemSelected += index => ShowCategory(Categories[(int)index]);
         content.AddChild(_navDropdown);
-        _title = new Label { Name = "category", ThemeTypeVariation = UiTheme.TitleLabel };
-        content.AddChild(_title);
+        // the tabs of the category shown; a category with one page has one tab, with its name, so every page starts at the same height
+        var track = new PanelContainer { Name = "tabs_track", ThemeTypeVariation = ReverieStyle.Track };
+        _tabs = new TabBar { Name = "tabs", ClipTabs = true, ThemeTypeVariation = ReverieStyle.TabBar, FocusMode = FocusModeEnum.All };
+        _tabs.AccessibilityName = strings.Get("prefs.tabs");
+        _tabs.TabChanged += index => { if (!_syncing) ShowCategory(_current, PreferenceTabs.Of(_current)[(int)index]); };
+        track.AddChild(_tabs);
+        content.AddChild(track);
         body.Resized += UpdateNavigation;
 
-        // as every other page: wider than its place, it scrolls sideways inside the window's margin
-        var scroll = new ScrollContainer { Name = "scroll", SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Auto };   // asks for no width of its own: a floor of the usual page width made the window's content wider than the window (at 700 units, the default) and pushed the footer past the right border
-        content.AddChild(scroll);
-        _interfaceScroll = scroll;
         foreach (var pageId in Enum.GetValues<PrefPage>())
-        {
-            var view = new PrefPageView(strings, pageId, () => _model, Say, clearCache, clearNames, () => Sounds, () => VideoPack) { Visible = false };
-            content.AddChild(view);
-            _views[pageId] = view;
-        }
-        // the pages take turns in this place: the window is sized for the largest of them, not for the one showing when it opens
+            foreach (var tab in PreferenceTabs.Of(pageId.ToString().ToLowerInvariant()))
+            {
+                var view = new PrefPageView(strings, pageId, tab, () => _model, Say, clearCache, clearNames, () => Sounds, () => VideoPack) { Visible = false };
+                content.AddChild(view);
+                _views[(pageId, tab)] = view;
+            }
+        // the tabs take turns in this place: the window is sized for the largest of them, not for the one showing when it opens
         content.SetMeta(FloaterFrame.SizedForLargestPage, true);
-        scroll.SetMeta(FloaterFrame.PageAlternative, true);
         foreach (var view in _views.Values)
             view.SetMeta(FloaterFrame.PageAlternative, true);
-        var box = new VBoxContainer { Name = "page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        scroll.AddChild(box);
+        var boxes = new Dictionary<string, VBoxContainer>();
+        foreach (var tab in PreferenceTabs.Of("interface"))
+        {
+            // as every other page: wider than its place, it scrolls sideways inside the window's margin
+            var scroll = new ScrollContainer { Name = "scroll_" + tab, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, Visible = false };
+            content.AddChild(scroll);
+            scroll.SetMeta(FloaterFrame.PageAlternative, true);
+            var holder = new VBoxContainer { Name = "page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            scroll.AddChild(holder);
+            _interfaceScrolls[tab] = scroll;
+            boxes[tab] = holder;
+        }
+        var box = boxes["theme"];
 
         // theme cards
         box.AddChild(Heading(strings.Get("prefs.preset.heading")));
@@ -266,6 +287,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         box.AddChild(_gridNote);
 
         // colours
+        box = boxes["colors"];
         box.AddChild(Heading(strings.Get("prefs.colours.heading")));
         var grid = new GridContainer { Name = "colours", Columns = 2 };
         grid.AddThemeConstantOverride("h_separation", 10);
@@ -276,6 +298,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         box.AddChild(grid);
 
         // window opacity: the focused window and the others, as in the official viewer's colours page
+        box = boxes["size"];
         box.AddChild(Heading(strings.Get("prefs.opacity.heading")));
         _activeOpacity = OpacityRow(box, "active", _opacity.SetActive);
         _inactiveOpacity = OpacityRow(box, "inactive", _opacity.SetInactive);
@@ -297,12 +320,13 @@ public sealed partial class PreferencesPanel : VBoxContainer
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (IsInstanceValid(_scale) && _scale.IsVisibleInTree())
-                _interfaceScroll.EnsureControlVisible(_scale);
+                _interfaceScrolls["size"].EnsureControlVisible(_scale);
         };
         scaleRow.AddChild(_scale);
         box.AddChild(scaleRow);
 
         // import and export
+        box = boxes["theme"];
         var files = new HBoxContainer { Name = "files" };
         ImportButton = Button(strings.Get("prefs.import"), "import");
         ExportButton = Button(strings.Get("prefs.export"), "export");
@@ -311,6 +335,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         box.AddChild(files);
 
         // readability
+        box = boxes["colors"];
         box.AddChild(Heading(strings.Get("prefs.readability.heading")));
         var read = new GridContainer { Name = "readability", Columns = 3 };
         foreach (var key in new[] { "text-on-panel", "secondary-on-panel", "accent-on-bar", "button-text" })
@@ -326,8 +351,8 @@ public sealed partial class PreferencesPanel : VBoxContainer
         }
         box.AddChild(read);
 
-        _message = new Label { Name = "message", AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(300, 0) };
-        box.AddChild(_message);
+        _message = new Label { Name = "message", AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(300, 0), Visible = false };
+        AddChild(_message);
 
         // the question that follows Save when a row is too low
         _confirm = new HBoxContainer { Name = "confirm", Visible = false };
@@ -343,7 +368,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
         _confirm.AddChild(keep);
         AddChild(_confirm);
 
-        _status = new Label { Name = "status", AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(300, 0), ThemeTypeVariation = UiTheme.MutedLabel };
+        _status = new Label { Name = "status", AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(300, 0), ThemeTypeVariation = UiTheme.MutedLabel, Visible = false };
         AddChild(_status);
 
         // footer
@@ -385,7 +410,18 @@ public sealed partial class PreferencesPanel : VBoxContainer
             SyncViews();
         };
         SyncOpacity();
-        ShowCategory(_current);
+        foreach (var pair in (settings.GetText(TabsKey) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            if (pair.Split('=') is [var category, var tab] && PreferenceTabs.Of(category).Contains(tab))
+                _tabOf[category] = tab;
+        string? last = settings.GetText(CategoryKey);
+        ShowCategory(last is not null && Categories.Contains(last) ? last : _current);
+    }
+
+    /// <summary>Keeps the category and tabs shown for the next time the window is made (when it closes, and when the viewer does).</summary>
+    public void SaveView()
+    {
+        _settings.SetText(CategoryKey, _current);
+        _settings.SetText(TabsKey, string.Join(",", _tabOf.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
     }
 
     private (HSlider Slider, Label Value) OpacityRow(Control box, string which, Func<float, bool> set)
@@ -420,7 +456,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
     }
 
     /// <summary>The page view of a settings page (null for the interface page, which is drawn apart).</summary>
-    public PrefPageView? PageView(PrefPage page) => _views.GetValueOrDefault(page);
+    public PrefPageView? PageView(PrefPage page, string? tab = null) => _views.GetValueOrDefault((page, tab ?? TabOf(page.ToString().ToLowerInvariant())));
 
     /// <summary>The category list keeps the theme's gap between its buttons when they fit its place, and closes the gaps when they do not.</summary>
     private static void FitCategories(ScrollContainer scroll, VBoxContainer nav)
@@ -452,6 +488,8 @@ public sealed partial class PreferencesPanel : VBoxContainer
 
     public override void _ExitTree()
     {
+        if (IsVisibleInTree())
+            SaveView();
         UiTheme.Changed -= UpdateNavigationLater;
         if (GetViewport() is { } viewport)
             viewport.SizeChanged -= UpdateNavigationLater;
@@ -492,43 +530,59 @@ public sealed partial class PreferencesPanel : VBoxContainer
         if (dropdown)
             _footer.MoveChild(_navDropdown, 0);
         _navDropdown.Visible = dropdown;
-        _title.Visible = !dropdown;
         _navDropdown.Select(Array.IndexOf(Categories, _current));
         if (hadFocus)
             (dropdown ? (Control)_navDropdown : _nav.TryGetValue(_current, out var back) ? back : null)?.CallDeferred(Control.MethodName.GrabFocus);
     }
 
-    /// <summary>Shows one category's page (a name from <see cref="Categories"/>).</summary>
-    public void ShowCategory(string id)
+    /// <summary>Shows one category's page (a name from <see cref="Categories"/>), on the given tab or the one last shown there.</summary>
+    public void ShowCategory(string id, string? tab = null)
     {
         if (Array.IndexOf(Categories, id) < 0)
             return;
         _current = id;
-        _title.Text = _strings.Get("prefs.category." + id);
-        _title.AccessibilityName = _title.Text;
+        var tabs = PreferenceTabs.Of(id);
+        if (tab is not null && tabs.Contains(tab))
+            _tabOf[id] = tab;
+        string shown = TabOf(id);
         foreach (var (key, button) in _nav)
             button.SetPressedNoSignal(key == id);
         _navDropdown.Select(Array.IndexOf(Categories, id));
-        _interfaceScroll.Visible = id == "interface";
-        foreach (var (page, view) in _views)
-            view.Visible = id == page.ToString().ToLowerInvariant();
+        bool was = _syncing;
+        _syncing = true;
+        _tabs.ClearTabs();
+        foreach (var t in tabs)
+            _tabs.AddTab(_strings.Get(PreferenceTabs.TitleKey(id, t)));
+        _tabs.CurrentTab = tabs.ToList().IndexOf(shown);
+        _syncing = was;
+        foreach (var (name, scroll) in _interfaceScrolls)
+            scroll.Visible = id == "interface" && name == shown;
+        foreach (var ((page, t), view) in _views)
+            view.Visible = id == page.ToString().ToLowerInvariant() && t == shown;
         ResetButton.Text = _strings.Get(id == "interface" ? "prefs.reset" : "prefs.reset.page");
         ResetButton.AccessibilityName = ResetButton.Text;
-        _status.Text = string.Empty;
+        SayNothing();
         SyncViews();
     }
 
-    /// <summary>Shows the page a setting is on, scrolled to its row, with the keyboard on its control so the row is highlighted (the
+    private void SayNothing()
+    {
+        foreach (var label in new[] { _status, _message })
+        {
+            label.Text = string.Empty;
+            label.Visible = false;
+        }
+    }
+
+    /// <summary>Shows the page and tab a setting is on, scrolled to its row, with the keyboard on its control so the row is highlighted (the
     /// command list's settings results open here). False when no page shows that setting.</summary>
     public bool ShowSetting(string key)
     {
-        if (PreferenceCatalog.Find(key) is not { } def)
+        if (PreferenceTabs.Find(key) is not { } at)
             return false;
-        ShowCategory(def.Page.ToString().ToLowerInvariant());
+        ShowCategory(at.Category, at.Tab);
         if (ControlFor(key) is not { } control)
             return false;
-        foreach (var view in _views.Values)
-            view.RevealSetting(key);
         // once the row shows (the window may open in the same frame, and takes the keyboard as it opens), for at most ten frames
         var tree = GetTree();
         int frames = 0;
@@ -755,6 +809,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
     {
         var label = _current == "interface" ? _message : _status;
         label.Text = text;
+        label.Visible = text.Length > 0;
         label.AccessibilityName = text;
         // the window is restyled: a muted line set again keeps the Reverie component the restyle gave it
         ReverieRestyle.SetVariation(label, error ? UiTheme.ErrorLabel : UiTheme.MutedLabel);

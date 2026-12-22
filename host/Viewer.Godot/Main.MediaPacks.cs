@@ -279,16 +279,14 @@ public partial class Main
     }
 
 #if NV_AUTOMATION
-    /// <summary>Preferences opened on the Sound page with More open: what the video pack row says and where its button is (development builds only).</summary>
+    /// <summary>Preferences opened on the Sound page's Media tab: what the video pack row says and where its button is (development builds only).</summary>
     private object PrefsVideoPackRow()
     {
         if (_preferences is not { } prefs || _shell is null)
             return new { open = false };
         _shell.Shell.Floaters.Open(PreferencesFeature.FloaterId);
-        prefs.ShowCategory("sound");
-        var view = prefs.PageView(PrefPage.Sound);
-        if (view?.FindChild("section_more_toggle", true, false) is Button toggle && !toggle.ButtonPressed)
-            toggle.ButtonPressed = true;
+        prefs.ShowCategory("sound", "media");
+        var view = prefs.PageView(PrefPage.Sound, "media");
         var row = view?.FindChild("row_videopack", true, false) as Control;
         var status = view?.FindChild("videopack_status", true, false) as Label;
         var button = view?.FindChild("videopack_button", true, false) as Button;

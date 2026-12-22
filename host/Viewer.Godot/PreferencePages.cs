@@ -12,7 +12,7 @@ using Viewer.Shell.Sound;
 namespace Viewer.Godot;
 
 /// <summary>
-/// One ordinary Preferences page (General, Graphics, Chat, Move &amp; View, Privacy, Cache), drawn from the settings the catalogue lists for
+/// One tab of a Preferences page (General, Graphics, Sound, Chat, Move &amp; View, Privacy, Cache, Building), drawn from the settings the catalogue lists for
 /// it. Every control sends its change to the <see cref="PreferencesModel"/> (a preview that everything listening sees at once) and
 /// shows what the model holds, so Cancel, Reset to defaults and a preset change all come back to the controls through the same path.
 /// A setting that needs a restart carries its note under it; a setting kept per account is dimmed with a note until a login.
@@ -33,12 +33,13 @@ public sealed partial class PrefPageView : ScrollContainer
     private readonly Dictionary<UiSoundSlot, (Label Note, OptionButton Source)> _soundStatus = new();
     private double _statusAge;
     private bool _syncing;
-    private readonly string _sectionsKey;
-
     /// <summary>The width of the label column on a settings row: the label, then its control right next to it.</summary>
     private const float LabelColumn = 250;
 
     public PrefPage Page { get; }
+
+    /// <summary>Which of the page's tabs this is (<see cref="PreferenceTabs.Of"/>).</summary>
+    public string Tab { get; }
 
     /// <summary>The control for a setting by key (for the render cases and checks).</summary>
     public Control? ControlFor(string key) => _controls.GetValueOrDefault(key);
@@ -46,6 +47,11 @@ public sealed partial class PrefPageView : ScrollContainer
     /// <summary>The width the page's content needs to be shown whole, in interface units (the window may give it more).</summary>
     private readonly List<MaxWidthBox> _widthBoxes = new();
     private bool _compact;
+    private readonly List<Label> _captions = new();
+
+    /// <summary>The narrowest a wrapping note is made. A tab not yet shown is measured before it is laid out, when a note is only as wide
+    /// as this: narrow, it would wrap into many lines and make the window taller than any tab needs.</summary>
+    private float CaptionWidth => _compact ? 120 : 420;
 
     /// <summary>True in a window too narrow for the usual page width (see <see cref="MaxWidthBox.Compact"/>): the page asks only for what it needs.</summary>
     public bool Compact
@@ -56,15 +62,14 @@ public sealed partial class PrefPageView : ScrollContainer
             _compact = value;
             foreach (var box in _widthBoxes)
                 box.Compact = value;
-            FitOptions?.Invoke();
+            foreach (var caption in _captions)
+                caption.CustomMinimumSize = new Vector2(CaptionWidth, 0);
         }
     }
 
-    private Action? FitOptions;
-
     public float NeededWidth => FindChild("page", false, false) is Control box ? box.GetCombinedMinimumSize().X : 0;
 
-    public PrefPageView(StringTable strings, PrefPage page, Func<PreferencesModel> model, Action<string, bool> say,
+    public PrefPageView(StringTable strings, PrefPage page, string tab, Func<PreferencesModel> model, Action<string, bool> say,
         Func<int>? clearCache, Func<bool>? clearNames, Func<UiSounds?>? sounds = null, Func<VideoPackPrefs?>? videoPack = null)
     {
         _strings = strings;
@@ -73,7 +78,8 @@ public sealed partial class PrefPageView : ScrollContainer
         _model = model;
         _say = say;
         Page = page;
-        Name = "page_" + page.ToString().ToLowerInvariant();
+        Tab = tab;
+        Name = "page_" + page.ToString().ToLowerInvariant() + (tab == PreferenceTabs.Single ? "" : "_" + tab);
         SizeFlagsVertical = SizeFlags.ExpandFill;
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         // a page wider than its place (a narrow window at a large interface size) scrolls sideways inside the window's margin, rather
@@ -81,7 +87,6 @@ public sealed partial class PrefPageView : ScrollContainer
         HorizontalScrollMode = ScrollMode.Auto;
         var box = new VBoxContainer { Name = "page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         AddChild(box);
-        _sectionsKey = page == PrefPage.Sound ? SoundSectionsKey : "prefs_" + page.ToString().ToLowerInvariant() + "_sections_open";
         Dictionary<string, VBoxContainer>? bodies = null;
         if (page == PrefPage.Sound)
             BuildSoundPage(box);
@@ -132,16 +137,11 @@ public sealed partial class PrefPageView : ScrollContainer
     {
         var bodies = new Dictionary<string, VBoxContainer>();
         var content = PageRoot(box, page.ToString().ToLowerInvariant() + "_layout");
-        foreach (var section in PreferencePageLayout.For(page))
+        foreach (var section in PreferencePageLayout.For(page).Where(s => s.Tab == Tab))
         {
             var defs = section.Keys.Select(k => PreferenceCatalog.Find(k)!).ToList();
-            Func<string>? summary = section.Collapsed
-                ? () => _strings.Get(section.SummaryKey(page), defs.Select(ValueText).Cast<object>().ToArray())
-                : null;
-            Section(content, section.Id, section.Collapsed, summary, null, out var body, section.TitleKey(page));
+            Section(content, section.Id, out var body, section.TitleKey(page));
             bodies[section.Id] = body;
-            if (section.Scrolls)
-                body.GetParent().SetMeta(FloaterFrame.ScrollsInsteadOfSizing, true);
             // one note for a section whose settings all need the same thing (a restart), rather than the same line under each
             var shared = defs.Select(NoteKeyOf).Where(n => n is not null && n != "prefs.backend.notice").GroupBy(n => n).FirstOrDefault(g => g.Count() >= 2)?.Key;
             if (shared is not null)
@@ -168,27 +168,6 @@ public sealed partial class PrefPageView : ScrollContainer
         content.AddThemeConstantOverride("separation", 6);
         margin.AddChild(content);
         return content;
-    }
-
-    /// <summary>Opens the closed section a setting is in (its "More"), so the row can be shown, scrolled to and focused.</summary>
-    public void RevealSetting(string key)
-    {
-        foreach (var section in PreferencePageLayout.For(Page))
-            if (section.Collapsed && section.Keys.Contains(key) && FindChild("section_" + section.Id + "_toggle", true, false) is Button { ButtonPressed: false } toggle)
-                toggle.ButtonPressed = true;
-    }
-
-    /// <summary>A setting's value in words, for a closed section's summary line.</summary>
-    private string ValueText(PrefDef def)
-    {
-        object? value = _model().Value(def);
-        return def.Kind switch
-        {
-            PrefKind.Switch => _strings.Get(value is true ? "prefs.value.on" : "prefs.value.off"),
-            PrefKind.Choice => _strings.Get("prefs.c." + def.Key + "." + value),
-            PrefKind.Folder or PrefKind.Text => value as string ?? "",
-            _ => Convert.ToDouble(value, CultureInfo.InvariantCulture).ToString("0.##", CultureInfo.CurrentCulture),
-        };
     }
 
     /// <summary>A tick box for a switch setting: it follows the model and writes to it.</summary>
@@ -335,7 +314,7 @@ public sealed partial class PrefPageView : ScrollContainer
             }
             default:
             {
-                var line = new LineEdit { Name = "pref_" + def.Key, CustomMinimumSize = new Vector2(160, 0), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                var line = new LineEdit { Name = "pref_" + def.Key, CustomMinimumSize = new Vector2(120, 0), SizeFlagsHorizontal = SizeFlags.ExpandFill };
                 line.AccessibilityName = label;
                 if (def.Kind == PrefKind.Folder)
                     line.PlaceholderText = _strings.Get("prefs.cache.placeholder");   // empty means the default folder
@@ -382,8 +361,9 @@ public sealed partial class PrefPageView : ScrollContainer
 
     private Label Caption(string text, string name)
     {
-        var l = new Label { Name = name, Text = text, ThemeTypeVariation = UiTheme.CaptionLabel, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(120, 0) };
+        var l = new Label { Name = name, Text = text, ThemeTypeVariation = UiTheme.CaptionLabel, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(CaptionWidth, 0) };
         l.AccessibilityName = text;
+        _captions.Add(l);
         return l;
     }
 

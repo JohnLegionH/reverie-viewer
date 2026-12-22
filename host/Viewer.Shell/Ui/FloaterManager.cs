@@ -12,8 +12,9 @@ public enum ResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 /// names no place does (LLFloater::initFloaterXML, indra/llui/llfloater.cpp, puts left and top at 0), not in the cascade.
 /// <see cref="FromBottomRight"/>: with no remembered place its right and bottom edges stand that far in from the main view's, as an
 /// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp);
-/// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).</summary>
-public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true);
+/// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).
+/// <see cref="MaxWidth"/> above 0 is the widest the window is ever made: a wider remembered size, content or drag stops there.</summary>
+public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true, float MaxWidth = 0);
 
 /// <summary>How far a window's right and bottom edges stand from the main view's, as an official floater XML's negative right and
 /// bottom values give them.</summary>
@@ -611,6 +612,8 @@ public sealed class FloaterManager
     private UiRect Clamp(FloaterSpec spec, UiRect r)
     {
         float w = Math.Min(Math.Max(r.W, spec.MinSize.W), _bounds.W);
+        if (spec.MaxWidth > 0)
+            w = Math.Min(w, spec.MaxWidth);
         float h = Math.Min(Math.Max(r.H, spec.MinSize.H), _bounds.H);
         float x = Math.Min(Math.Max(r.X, _bounds.X), _bounds.Right - w);
         float y = Math.Min(Math.Max(r.Y, _bounds.Y), _bounds.Bottom - h);

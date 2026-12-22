@@ -160,4 +160,25 @@ public class FirstOpenSizeTests
         m.Open("inventory");
         Assert.Equal(new UiRect(200, 150, 380, 480), m.RectOf("inventory"));
     }
+
+    [Fact]
+    public void A_window_with_a_widest_size_keeps_to_it_when_remembered_wider_grown_or_dragged()
+    {
+        var capped = new FloaterSpec("capped", "prefs.title", new UiSize(700, 560), new UiSize(520, 360), MaxWidth: 700);
+        var settings = new SettingsService(null);
+        settings.SetText(SettingsFloaterPlaces.KeyOf("capped"), "0,0,901,662");
+        var m = new FloaterManager(new SettingsFloaterPlaces(settings));
+        m.SetBounds(new UiRect(0, 0, 1920, 1080));
+        m.Register(capped);
+        m.Open("capped");
+        Assert.Equal(700, m.RectOf("capped")!.Value.W);
+        Assert.Equal(662, m.RectOf("capped")!.Value.H);
+        m.FitToContent("capped", 900, 700);
+        Assert.Equal(700, m.RectOf("capped")!.Value.W);
+        var start = m.RectOf("capped")!.Value;
+        m.ResizeBy("capped", ResizeEdges.Right, start, 300, 0);
+        Assert.Equal(700, m.RectOf("capped")!.Value.W);
+        m.ResizeBy("capped", ResizeEdges.Right, start, -100, 0);
+        Assert.Equal(600, m.RectOf("capped")!.Value.W);
+    }
 }
