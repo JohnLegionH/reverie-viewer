@@ -278,6 +278,7 @@ public partial class EditPanel : VBoxContainer
         AddChild(_status);
 
         // ---------------- the tabs, each scrolling on its own ----------------
+        SetMeta(FloaterFrame.SizedForLargestPage, true);
         var tabTrack = new PanelContainer { Name = "tabs_track", ThemeTypeVariation = ReverieStyle.Track };
         var tabRow = new HBoxContainer { Name = "tabs" };
         tabRow.AddThemeConstantOverride("separation", 0);
@@ -296,6 +297,7 @@ public partial class EditPanel : VBoxContainer
             var body = new VBoxContainer { Name = name + "_page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             body.AddThemeConstantOverride("separation", 1);
             page.AddChild(body);
+            page.SetMeta(FloaterFrame.PageAlternative, true);
             AddChild(page);
             _tabs[tab] = new TabParts(button, page, body);
         }

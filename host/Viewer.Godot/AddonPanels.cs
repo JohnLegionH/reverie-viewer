@@ -228,6 +228,7 @@ public sealed partial class AddonWindowView : BoxContainer
     private Control MakeTabs(AddonTabs tabs)
     {
         var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.SetMeta(FloaterFrame.SizedForLargestPage, true);
         var track = new PanelContainer { Name = "tabs_track", ThemeTypeVariation = ReverieStyle.Track };
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 0);
@@ -246,6 +247,7 @@ public sealed partial class AddonWindowView : BoxContainer
             };
             row.AddChild(button);
             var scroll = new ScrollContainer { Name = "page_" + page.Id, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+            scroll.SetMeta(FloaterFrame.PageAlternative, true);
             var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
             body.AddThemeConstantOverride("separation", 8);
             foreach (var control in page.Controls)
@@ -276,6 +278,7 @@ public sealed partial class AddonWindowView : BoxContainer
         foreach (var control in list.Controls)
             body.AddChild(Make(control));
         scroll.AddChild(body);
+        FloaterFrame.MakeLongList(scroll, body);
         return scroll;
     }
 

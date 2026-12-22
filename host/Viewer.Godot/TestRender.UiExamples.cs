@@ -35,7 +35,8 @@ public partial class TestRender
         private int _made = 100;
         private Guid Next() => new($"00000000-0000-4000-8000-{++_made:D12}");
 
-        public ExampleAoInventory(int moreStands = 0)
+        /// <param name="full">As much as a person who has used the overrider for years holds: many sets, long names, a long list.</param>
+        public ExampleAoInventory(int moreStands = 0, bool full = false)
         {
             Guid ao = Folder(Folder(RootId, "#Firestorm"), "#AO"), main = Folder(ao, "Main:**");
             Folder(Folder(ao, "Dancing"), "Standing");
@@ -47,6 +48,12 @@ public partial class TestRender
                 Link(standing, $"Another stand {i + 1}", stands.Length + i);
             Guid walking = Folder(main, "Walking");
             Link(walking, "Easy walk", 0);
+            if (!full)
+                return;
+            for (int i = 0; i < 30; i++)
+                Link(standing, $"A stand with a long descriptive name, number {i + 1} of them", stands.Length + i);
+            for (int i = 1; i <= 14; i++)
+                Link(Folder(Folder(ao, $"A set with a long name, kept for a particular outfit {i}"), "Standing"), "Relaxed stand", 0);
         }
 
         private Guid Folder(Guid parent, string name) { var id = Next(); _folders.Add((parent, new AddonFolder(id, name))); return id; }
@@ -84,7 +91,7 @@ public partial class TestRender
     {
         // the overrider's window is drawn with sets to show: "addon-ao" its first tab, "addon-ao-sets" its second
         bool overrider = scene.StartsWith("addon-ao", StringComparison.Ordinal), setsTab = scene.StartsWith("addon-ao-sets", StringComparison.Ordinal);
-        var services = new RenderAddonServices { Sets = overrider ? new ExampleAoInventory(scene == "addon-ao-long" ? 30 : 0) : null };
+        var services = new RenderAddonServices { Sets = overrider ? new ExampleAoInventory(scene == "addon-ao-long" ? 30 : 0, scene == "addon-ao-full") : null };
         var host = new AddonHost(services, new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "render"))
         {
             Restraints = new RlvGate(new RenderRlvWorld(), (_, _) => true),
@@ -122,6 +129,9 @@ public partial class TestRender
         var spec = AddonWindowView.FloaterFor(key, made);
         shell.AddFloater(spec, scroll);
         view.Bind(made);
+        // the fullest the window gets: the status line, and a change under way with its result line
+        if (scene == "addon-ao-full")
+            (view.FindChild("set_new", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
         if (setsTab)
             ((AddonTabs)made.Controls.Single(c => c is AddonTabs)).Selected = 1;
         // the restraints window shows the wall-clock time a restriction was set: the picture shows the picture clock's time instead

@@ -23,6 +23,8 @@ public partial class TestRender
         float outerX = 0, outerY = 0, innerX = 0, innerY = 0;
         foreach (var s in frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))
         {
+            if (s.HasMeta(FloaterFrame.ScrollingList))
+                continue;   // a long list scrolls inside itself: checked for its rows instead
             float x = 0, y = 0;
             foreach (var c in s.GetChildren().OfType<Control>().Where(c => c.Visible && c is not ScrollBar))
             {
@@ -36,21 +38,90 @@ public partial class TestRender
         return (outerX + innerX, outerY + innerY);
     }
 
+    // the controls a person reads or uses that are cut off by the window or by a scroll area, a list's rows aside
+    private static List<string> FitCutOff(FloaterFrame frame)
+    {
+        var cut = new List<string>();
+        foreach (var node in frame.FindChildren("*", "Control", true, false))
+        {
+            if (node is not Control c || node is ScrollBar || node is not (BaseButton or LineEdit or global::Godot.Label or Slider or SpinBox) || !c.IsVisibleInTree() || c.Size.Y < 1)
+                continue;
+            var clip = frame.GetGlobalRect();
+            bool listed = false;
+            for (Node? up = c.GetParent(); up is not null && up != frame && !listed; up = up.GetParent())
+            {
+                if (up is not ScrollContainer area)
+                    continue;
+                listed = area.HasMeta(FloaterFrame.ScrollingList);
+                clip = clip.Intersection(area.GetGlobalRect());
+            }
+            if (!listed && !clip.Grow(1).Encloses(c.GetGlobalRect()))
+                cut.Add(c.Name.ToString());
+        }
+        return cut;
+    }
+
+    // a list shows its rows, or all it has; and where it or any area holds more than it shows, an ordinary scroll bar is there
+    private static IEnumerable<string> FitScrollFaults(FloaterFrame frame)
+    {
+        foreach (var s in frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))
+        {
+            var body = s.GetChildren().OfType<Control>().FirstOrDefault(c => c.Visible && c is not ScrollBar);
+            if (body is null)
+                continue;
+            if (s.VerticalScrollMode != ScrollContainer.ScrollMode.Disabled && body.Size.Y - s.Size.Y > 1 && !s.GetVScrollBar().Visible)
+                yield return $"'{s.Name}' holds more than it shows and has no scroll bar";
+            if (!s.HasMeta(FloaterFrame.ScrollingList))
+                continue;
+            var rows = body.GetChildren().OfType<Control>().Where(c => c.Visible).Take(FloaterFrame.ListRows).ToArray();
+            float due = rows.Length == 0 ? 0 : rows[^1].Position.Y + rows[^1].Size.Y - rows[0].Position.Y;
+            if (s.Size.Y < due - 1)
+                yield return $"the list '{s.Name}' is {s.Size.Y:0} high, under its {rows.Length} rows of {due:0}";
+        }
+    }
+
+    // every other page of a window with tabs, chosen as a person chooses it
+    private async Task FitEachTab(FloaterFrame frame, Func<string, Task> measure)
+    {
+        var buttons = frame.FindChildren("tab_*", "Button", true, false).OfType<Button>().Where(b => b.IsVisibleInTree()).Select(b => b.Name.ToString()).ToArray();
+        var pressed = buttons.FirstOrDefault(n => frame.FindChild(n, true, false) is Button { ButtonPressed: true });
+        foreach (var name in buttons)
+        {
+            (frame.FindChild(name, true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(4);
+            await measure(name);
+        }
+        if (pressed is not null)
+            (frame.FindChild(pressed, true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+        foreach (var tabs in frame.FindChildren("*", "TabContainer", true, false).OfType<TabContainer>().Where(t => t.IsVisibleInTree()).ToArray())
+        {
+            int was = tabs.CurrentTab;
+            for (int i = 0; i < tabs.GetTabCount(); i++)
+            {
+                tabs.CurrentTab = i;
+                await Frames(4);
+                await measure("page" + i);
+            }
+            tabs.CurrentTab = was;
+        }
+        await Frames(2);
+    }
+
     /// <summary>
     /// Every window and every Preferences page in ten setups (three common screens at 100, 125 and 150 percent interface size, a
     /// large 150 percent view, and a small window, the large and small ones also with every window remembered at a small size), opened
     /// as a person opens them: where the main view has room for what a window holds, nothing may be hidden in its scroll areas, also
-    /// when the window is opened a second time after being made small. Where the content cannot fit the view, the window must say it
-    /// scrolls. The table of results goes to the file the argument names.
+    /// on every tab; a window the person then makes small opens at that size again. Wherever more is held than shown, an ordinary scroll
+    /// bar is there, and a long list shows its rows. The table of results goes to the file the argument names.
     /// </summary>
     private async Task<int> WindowFitRun(string outFile)
     {
-        var rows = new StringBuilder("setup\twindow\tw\th\tneed_w\tneed_h\tview_w\tview_h\thid_w\thid_h\troom\thint\n");
+        var rows = new StringBuilder("setup\twindow\tw\th\tneed_w\tneed_h\tview_w\tview_h\thid_w\thid_h\troom\n");
         var problems = new List<string>();
         var overs = new List<string>();
         var args = OS.GetCmdlineUserArgs();
         // name, view width, view height (interface units), interface size percent, remembered (0/1)
-        var configs = (Arg(args, "--tr-fit-configs=") ?? "view-1920x1009-100:1920:1009:100:0;view-2560x1369-150:2560:1369:150:0;view-2560x1369-150-remembered:2560:1369:150:1;view-683x492-150:683:492:150:0;view-683x492-150-remembered:683:492:150:1;view-1536x793-125:1536:793:125:0;view-1280x649-150:1280:649:150:0;view-1366x697-100:1366:697:100:0;view-1093x543-125:1093:543:125:0;view-911x441-150:911:441:150:0").Split(';');
+        var configs = (Arg(args, "--tr-fit-configs=") ?? "view-1920x1009-100:1920:1009:100:0;view-1920x1080-100:1920:1080:100:0;view-2560x1369-100:2560:1369:100:0;view-2560x1369-100-remembered:2560:1369:100:1;view-2560x1369-150:2560:1369:150:0;view-2560x1369-150-remembered:2560:1369:150:1;view-683x492-150:683:492:150:0;view-683x492-150-remembered:683:492:150:1;view-1536x793-125:1536:793:125:0;view-1280x649-150:1280:649:150:0;view-1366x697-100:1366:697:100:0;view-1093x543-125:1093:543:125:0;view-911x441-150:911:441:150:0").Split(';');
         var strings = StringTable.English();
         ReverieRestyle.Enabled = true;
         foreach (var config in configs)
@@ -87,7 +158,7 @@ public partial class TestRender
             Try("colour", () => ColourPickerWindow.Install(shell).Open(new ColourRequest("edit.picker.colour.title", new UiColour(0.8f, 0.3f, 0.2f), false, _ => { })));
             Try("grid", () => ExampleGridOptions(shell, strings, controllerEdit!));
             Try("addons", () => ExampleAddons(shell, strings, "addons"));
-            Try("addon-ao", () => ExampleAddons(shell, strings, "addon-ao"));
+            Try("addon-ao", () => ExampleAddons(shell, strings, "addon-ao-full"));
             Try("addon-rlv", () => ExampleAddons(shell, strings, "addon-rlv"));
             Try("uploads", () => ExampleUploads(shell));
             Try("takefolder", () => ExampleTakeFolder(shell, strings));
@@ -114,7 +185,7 @@ public partial class TestRender
             // the setup's own opens saved places: forget them, then (in a "remembered" setup) remember every window at a small size
             foreach (var spec in floaters.Specs)
             {
-                if (remembered) places.Set(spec.Id, new UiRect(20, 20, RememberedW, RememberedH));
+                if (remembered) { places.Remove(spec.Id); places.Set(spec.Id, new UiRect(20, 20, RememberedW, RememberedH)); }
                 else places.Remove(spec.Id);
             }
             interact.Land.Set(new[] { "name", "description", "owner", "area", "access_list", "ban_list", "group_only", "payment_required", "age_required", "pass_list", "pass_price", "pass_hours" }.Select(k => ("land." + k, k == "description" ? "An example parcel with a two line description of what is here." : "Example value")).ToArray());
@@ -133,74 +204,53 @@ public partial class TestRender
                 var need = r.Size + new Vector2(hid.X, hid.Y);
                 // the room the view has: the largest a window can be is the main view itself
                 // a window that hides nothing has shown that its contents fit, wherever it stands
+                var cut = FitCutOff(frame);
                 bool room = (hid.X <= 1 && hid.Y <= 1) || (need.X <= floaters.Bounds.W + 0.5f && need.Y <= floaters.FitHeight + 0.5f);
-                string hint = frame.ScrollHintText();
-                rows.AppendLine(string.Join('\t', name, label, F(r.Size.X), F(r.Size.Y), F(need.X), F(need.Y), F(floaters.Bounds.W), F(floaters.FitHeight), F(hid.X), F(hid.Y), room ? 1 : 0, hint.Length > 0 ? 1 : 0));
+                rows.AppendLine(string.Join('\t', name, label, F(r.Size.X), F(r.Size.Y), F(need.X), F(need.Y), F(floaters.Bounds.W), F(floaters.FitHeight), F(hid.X), F(hid.Y), room ? 1 : 0));
                 if (room && (hid.X > 1 || hid.Y > 1))
                     problems.Add($"{name} {label}: the view has room ({need.X:0}x{need.Y:0} needed, {floaters.Bounds.W:0}x{floaters.FitHeight:0} view) but {hid.X:0} wide and {hid.Y:0} high is hidden in a window of {r.Size.X:0}x{r.Size.Y:0}");
+                if (room && cut.Count > 0)
+                    problems.Add($"{name} {label}: the view has room but {cut.Count} controls are cut off in a window of {r.Size.X:0}x{r.Size.Y:0}: {string.Join(", ", cut.Take(5))}");
                 if (!room)
                     overs.Add($"{name} {label}: needs {need.X:0}x{need.Y:0}, view {floaters.Bounds.W:0}x{floaters.FitHeight:0}");
-                if ((hid.X > 1 || hid.Y > 1) && hint.Length == 0)
-                    problems.Add($"{name} {label}: content scrolls ({hid.X:0} wide, {hid.Y:0} high hidden) and the window does not say so");
-            }
-            // the words are those of the layout on the screen, and they start where the window's other text starts
-            void Words(string label, FloaterFrame frame, string when)
-            {
-                string shown = frame.ShownScrollHint(), due = frame.ScrollHintText();
-                if (shown != due)
-                    problems.Add($"{name} {label}: {when} the window shows \"{shown}\" where its layout calls for \"{due}\"");
-                if (shown.Length == 0 || frame.FindChild("scroll_hint", true, false) is not Label hint || frame.FindChild("content_scroll", true, false) is not ScrollContainer area)
-                    return;
-                float at = hint.GlobalPosition.X - area.GlobalPosition.X;
-                if (Math.Abs(at - PanelPadding.Inner) > 0.5f)
-                    problems.Add($"{name} {label}: the scroll words start {at:0.#} from the left, the window's text at {PanelPadding.Inner}");
-            }
-            // at the end of every scroll area and back at the top, one frame after each move
-            async Task Scrolled(string label, FloaterFrame frame)
-            {
-                var areas = frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()).ToArray();
-                foreach (var s in areas) s.ScrollVertical = 1_000_000;
-                await Frames(1);
-                Words(label, frame, "scrolled to the end");
-                foreach (var s in areas) s.ScrollVertical = 0;
-                await Frames(1);
-                Words(label, frame, "scrolled back to the top");
+                foreach (var fault in FitScrollFaults(frame))
+                    problems.Add($"{name} {label}: {fault}");
             }
             static string F(float v) => ((int)MathF.Round(v)).ToString();
 
             foreach (var spec in floaters.Specs.ToArray())
             {
                 if (!floaters.Open(spec.Id)) continue;
-                await Frames(1);
-                Words(spec.Id, shell.Frames[spec.Id], "in its first frame");
-                await Frames(8);
-                Words(spec.Id, shell.Frames[spec.Id], "once fitted");
-                await Scrolled(spec.Id, shell.Frames[spec.Id]);
+                await Frames(9);
                 if (spec.Id == PreferencesFeature.FloaterId)
                 {
                     await Measure(spec.Id, spec.Id);
                     foreach (var page in PreferencesPanel.Categories)
                     {
                         prefs.ShowCategory(page);
-                        await Frames(1);
-                        Words("preferences/" + page, shell.Frames[spec.Id], "in its first frame");
-                        await Frames(4);
-                        await Scrolled("preferences/" + page, shell.Frames[spec.Id]);
+                        await Frames(5);
                         await Measure("preferences/" + page, spec.Id);
                     }
                     prefs.ShowCategory(PreferencesPanel.Categories[0]);
                 }
                 else
-                    await Measure(spec.Id, spec.Id);
-                if (remembered)
                 {
-                    // opened again after the person made it small: fitted again, not only at its first opening
+                    await Measure(spec.Id, spec.Id);
+                    await FitEachTab(shell.Frames[spec.Id], tab => Measure(spec.Id + "/" + tab, spec.Id));
+                }
+                if (remembered && spec.Resizable)
+                {
+                    // the person drags it small: it opens as they left it, with its scroll bars
                     floaters.Resize(spec.Id, RememberedW, RememberedH);
+                    var left = floaters.RectOf(spec.Id);
                     floaters.Close(spec.Id, force: true);
-                    places.Set(spec.Id, new UiRect(20, 20, RememberedW, RememberedH));
                     floaters.Open(spec.Id);
                     await Frames(9);
-                    await Measure(spec.Id + "#again", spec.Id);
+                    var now = floaters.RectOf(spec.Id);
+                    if (now is null || left is null || now.Value.W != left.Value.W || now.Value.H != left.Value.H)
+                        problems.Add($"{name} {spec.Id}#again: dragged to {left?.W:0}x{left?.H:0}, reopened at {now?.W:0}x{now?.H:0}");
+                    foreach (var fault in FitScrollFaults(shell.Frames[spec.Id]).Where(f => f.Contains("scroll bar")))
+                        problems.Add($"{name} {spec.Id}#again: {fault}");
                 }
                 floaters.Close(spec.Id, force: true);
                 await Frames(1);
@@ -225,5 +275,8 @@ internal sealed class FitPlaces : IFloaterPlaces
     private readonly Dictionary<string, UiRect> _p = new();
     public UiRect? Get(string id) => _p.TryGetValue(id, out var r) ? r : null;
     public void Set(string id, UiRect rect) => _p[id] = rect;
-    public void Remove(string id) => _p.Remove(id);
+    public void Remove(string id) { _p.Remove(id); _chosen.Remove(id); }
+    private readonly HashSet<string> _chosen = new();
+    public bool IsChosen(string id) => _chosen.Contains(id);
+    public void SetChosen(string id, bool chosen) { if (chosen) _chosen.Add(id); else _chosen.Remove(id); }
 }
