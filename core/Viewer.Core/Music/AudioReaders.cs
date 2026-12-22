@@ -25,17 +25,118 @@ internal static class AudioReaders
     };
 }
 
-/// <summary>MP3 (MPEG-1, 2 and 2.5, layers I to III) through NLayer.</summary>
+/// <summary>
+/// MP3 (MPEG-1, 2 and 2.5, layers I to III) through NLayer. A station is joined wherever it happens to be, and bytes from the middle of a frame can
+/// look like a frame header NLayer cannot start on (it throws). So the decoder is made and its first sound read while what it takes in is kept: on
+/// an exception the bytes are taken again from the next frame header and a new decoder starts there, up to
+/// <see cref="AudioLimits.BadFramesInARow"/> times. After the first sound a decoder's exception is not caught.
+/// </summary>
 internal sealed class Mp3Reader : IPcmReader
 {
-    private readonly NLayer.MpegFile _file;
+    private readonly NLayer.MpegFile _file = null!;
+    private readonly float[] _first = new float[4608];
+    private int _firstAt, _firstEnd;
 
-    public Mp3Reader(Stream stream) => _file = new NLayer.MpegFile(stream);
+    public Mp3Reader(Stream stream)
+    {
+        var start = new StartStream(stream);
+        for (int bad = 0; ;)
+        {
+            try
+            {
+                _file = new NLayer.MpegFile(start);
+                _firstEnd = _file.ReadSamples(_first, 0, _first.Length);
+                break;
+            }
+            // a limit of the stream or a failed connection is not a bad start; nor is the end of the stream, with nothing further on to try
+            catch (Exception e) when (e is not (StreamBroken or IOException or System.Net.Sockets.SocketException or OutOfMemoryException)
+                && stream is not GuardedStream { Ended: true })
+            {
+                if (++bad > AudioLimits.BadFramesInARow)
+                    throw new InvalidDataException("the decoder found no frame it can start on", e);
+                start.NextHeader();
+            }
+        }
+        start.Settled();
+    }
 
     public int SampleRate => _file.SampleRate;
     public int Channels => _file.Channels;
-    public int Read(float[] buffer, int count) => _file.ReadSamples(buffer, 0, count);
+
+    public int Read(float[] buffer, int count)
+    {
+        if (_firstAt >= _firstEnd)
+            return _file.ReadSamples(buffer, 0, count);
+        int n = Math.Min(count, _firstEnd - _firstAt);
+        Array.Copy(_first, _firstAt, buffer, 0, n);
+        _firstAt += n;
+        return n;
+    }
+
     public void Dispose() => _file.Dispose();
+
+    /// <summary>
+    /// The stream as the decoder sees it. Until it is settled, what was read is kept and can be read again from a later frame header. What is kept
+    /// stays small: a guarded stream stops a decoder that takes in <see cref="AudioLimits.InputWithoutSound"/> without giving sound.
+    /// </summary>
+    private sealed class StartStream(Stream inner) : Stream
+    {
+        private readonly List<byte> _kept = [];
+        private int _at;
+        private long _position;
+        private bool _settled;
+
+        public void Settled() => _settled = true;
+
+        /// <summary>Goes back over what was kept, to the first place after its start where a frame header may begin.</summary>
+        public void NextHeader()
+        {
+            int next = 1;
+            while (next < _kept.Count && !(_kept[next] == 0xFF && (next + 1 == _kept.Count || (_kept[next + 1] & 0xE0) == 0xE0)))
+                next++;
+            _kept.RemoveRange(0, Math.Min(next, _kept.Count));
+            _at = 0;
+            _position = 0;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int n;
+            if (_at < _kept.Count)
+            {
+                n = Math.Min(count, _kept.Count - _at);
+                _kept.CopyTo(_at, buffer, offset, n);
+                _at += n;
+            }
+            else
+            {
+                n = inner.Read(buffer, offset, count);
+                if (!_settled)
+                {
+                    _kept.AddRange(buffer.AsSpan(offset, n));
+                    _at += n;
+                }
+                else if (_kept.Count > 0)
+                {
+                    _kept.Clear();
+                    _kept.TrimExcess();
+                    _at = 0;
+                }
+            }
+            _position += n;
+            return n;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
 
 /// <summary>Ogg Vorbis through NVorbis. A station that changes track starts a new Vorbis stream inside the same Ogg stream; the reader moves on to it.</summary>
