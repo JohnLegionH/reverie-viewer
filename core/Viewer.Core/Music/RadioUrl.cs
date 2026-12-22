@@ -93,6 +93,40 @@ public static class FormatSniffer
         return AudioFormat.Unknown;
     }
 
+    /// <summary>What the stream is, when its first bytes name a format the player cannot play; null when they name none.</summary>
+    public static string? Unplayable(ReadOnlySpan<byte> head)
+    {
+        if (head.Length >= 27 && head.StartsWith("OggS"u8) && (head[5] & 2) != 0 && 27 + head[26] < head.Length)
+        {
+            var codec = head[(27 + head[26])..];   // the first packet of an Ogg stream begins with the name of its codec
+            if (codec.StartsWith("OpusHead"u8))
+                return "Ogg Opus";
+            if (codec.StartsWith("\u007fFLAC"u8))
+                return "Ogg FLAC";
+            if (codec.StartsWith("Speex   "u8))
+                return "Ogg Speex";
+            if (codec.StartsWith((ReadOnlySpan<byte>)[0x80, (byte)'t', (byte)'h', (byte)'e', (byte)'o', (byte)'r', (byte)'a']))
+                return "Ogg Theora";
+            return null;
+        }
+        if (head.StartsWith("fLaC"u8))
+            return "FLAC";
+        if (head.Length >= 12 && head.StartsWith("RIFF"u8) && head[8..].StartsWith("WAVE"u8))
+            return "WAV";
+        if (head.Length >= 8 && head[4..].StartsWith("ftyp"u8))
+            return "MP4";
+        if (head.StartsWith((ReadOnlySpan<byte>)[0x1A, 0x45, 0xDF, 0xA3]))
+            return "WebM or Matroska";
+        if (head.StartsWith((ReadOnlySpan<byte>)[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11]))
+            return "Windows Media";
+        return null;
+    }
+
+    /// <summary>Whether a content type names a sound format the player cannot play (for a stream whose first bytes name no format).</summary>
+    public static bool UnplayableType(string contentType) => contentType.Split(';')[0].Trim().ToLowerInvariant() is
+        "audio/opus" or "audio/flac" or "audio/x-flac" or "audio/wav" or "audio/x-wav" or "audio/mp4" or "audio/x-m4a" or "audio/webm"
+        or "audio/x-ms-wma" or "video/x-ms-asf";
+
     /// <summary>The length of an ADTS frame from its header, or 0 when the header does not hold together (-1: too few bytes to tell).</summary>
     internal static int AdtsLength(ReadOnlySpan<byte> h)
     {

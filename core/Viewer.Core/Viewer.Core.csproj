@@ -54,6 +54,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Viewer.Core.Tests" />
     <InternalsVisibleTo Include="Viewer.Core.LifecycleSmoke" />
+    <InternalsVisibleTo Include="Viewer.Core.DecodeProbe" />
   </ItemGroup>
 
   <ItemGroup>

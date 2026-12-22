@@ -137,7 +137,8 @@ internal static class RadioHttp
             guard.CancelAfter(Timeout.InfiniteTimeSpan);
             Stream body = network;
             if (headers.TryGetValue("icy-metaint", out var interval) && int.TryParse(interval, out int metaint) && metaint > 0)
-                body = new IcyStripStream(network, metaint);
+                body = metaint < AudioLimits.MetadataInterval ? throw new StreamBroken("the station's titles leave no room for sound")
+                    : new IcyStripStream(network, metaint);
             return new RadioResponse(status, headers, body, uri, client, network);
         }
         catch
@@ -161,7 +162,7 @@ internal static class RadioHttp
             if (n >= 2 && bytes[n - 1] == '\n' && bytes[n - 2] == '\n' || n >= 4 && bytes[n - 1] == '\n' && bytes[n - 2] == '\r' && bytes[n - 3] == '\n' && bytes[n - 4] == '\r')
                 break;
             if (n > MaxHeaderBytes)
-                throw new IOException("the answer's header is too long");
+                throw new StreamBroken("the answer's header is too long");
         }
         var lines = Encoding.Latin1.GetString(bytes.ToArray()).Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var first = lines[0].Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);

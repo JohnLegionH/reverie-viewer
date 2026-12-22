@@ -78,7 +78,7 @@ public partial class TestRender
         "gestures-used", "addons", "addon-ao", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
-        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
         "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable",
@@ -586,6 +586,24 @@ public partial class TestRender
                 shell.AddChild(musicRefusal);
                 Main.ShowMusicRefusalBox(musicRefusal, strings, string.Join(".", 192, 168, 1, 20), scene == "music-refused-localstopped");
                 askShown = musicRefusal;
+                break;
+            case "music-refused-broken":   // the word about a stream stopped as broken or too large: the same box, words and width the viewer sets
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var brokenMusic = Main.BuildMediaRefusal(strings);
+                shell.AddChild(brokenMusic);
+                brokenMusic.Title = strings.Get("music.ask.title");
+                brokenMusic.DialogText = strings.Get("music.stopped.broken", "radio.example.org");
+                Main.PopupQuestion(brokenMusic, 460);
+                askShown = brokenMusic;
+                break;
+            case "music-refused-format":   // the word about a stream in a format the viewer cannot play
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var formatMusic = Main.BuildMediaRefusal(strings);
+                shell.AddChild(formatMusic);
+                formatMusic.Title = strings.Get("music.ask.title");
+                formatMusic.DialogText = strings.Get("music.stopped.format", "radio.example.org");
+                Main.PopupQuestion(formatMusic, 460);
+                askShown = formatMusic;
                 break;
             case "media-refused":   // the word about an https address whose certificate did not pass the checks
             case "media-refused-downgrade":   // and about an https address that sent the viewer on to plain http on the same site

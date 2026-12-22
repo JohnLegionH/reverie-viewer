@@ -21,6 +21,9 @@ public interface IMusicPlayback
 
     /// <summary>Why the stream was not opened, or was stopped, when its address leads to the person's own network and that is not allowed; null otherwise.</summary>
     MusicRefusal? Refusal => null;
+
+    /// <summary>Why the stream was stopped, when it is broken, passes a limit or cannot be played; null otherwise.</summary>
+    MusicFault? Fault => null;
 }
 
 /// <summary>What is kept between visits: whether music is on, and the answer for each site.</summary>
@@ -62,9 +65,14 @@ public sealed class ParcelMusicController
     private bool _playing;
     // the address was refused, or stopped, for leading to the person's own network: it is not tried again until something changes
     private bool _localRefused;
+    // the stream was stopped as broken: it is not tried again until the person clicks or the address changes
+    private bool _broken;
 
     /// <summary>The music was not played, or was stopped, because its address leads to the person's own network.</summary>
     public event Action<MusicRefusal>? Refused;
+
+    /// <summary>The music was stopped because its stream is broken or too large, or is in a format that cannot be played.</summary>
+    public event Action<MusicFault>? Broken;
 
     public ParcelMusicController(IMusicPlayback playback, IMusicPrefs prefs, IMusicAsker asker)
     {
@@ -124,7 +132,13 @@ public sealed class ParcelMusicController
         Uri? next = RadioUrl.TryParse(address, out var uri) ? uri : null;
         if (next == _url)
         {
-            if (_playing && _playback.Refusal is { } refusal)
+            if (_playing && _playback.Fault is { } fault)
+            {
+                Stop();
+                _broken = true;
+                Broken?.Invoke(fault);
+            }
+            else if (_playing && _playback.Refusal is { } refusal)
                 RefuseLocal(refusal);
             else if (_playing && _playback.SiteNeeded is { } site)
                 NeedsSite(site.ToLowerInvariant());
@@ -132,6 +146,7 @@ public sealed class ParcelMusicController
         }
         _url = next;
         _localRefused = false;
+        _broken = false;
         _furtherSites.Clear();
         Evaluate();
     }
@@ -152,6 +167,7 @@ public sealed class ParcelMusicController
         }
         _prefs.On = true;
         _localRefused = false;
+        _broken = false;
         _consent.AskAgain(MediaKind.Sound, _furtherSites.Prepend(RadioUrl.Site(_url)));
         Evaluate();
     }
@@ -183,11 +199,12 @@ public sealed class ParcelMusicController
         if (_url is null || !_prefs.On)
         {
             _localRefused = false;
+            _broken = false;
             _consent.Release(MediaKind.Sound);
             Stop();
             return;
         }
-        if (_localRefused)
+        if (_localRefused || _broken)
             return;
         // an address that says by itself that it is on the person's own network cannot play, whatever the answer for its site: no question
         if (!_allowLocal && LocalAddresses.NamesOwnNetwork(_url))
