@@ -14,7 +14,7 @@ namespace Viewer.Godot;
 public partial class TestRender
 {
     /// <summary>
-    /// Preferences in the smallest supported window (1152x648) at the interface size now set: on every page there is no sideways scroll
+    /// Preferences in the smallest supported window (1152x648) at the interface size now set: on every tab of every page there is no sideways scroll
     /// bar, every control lies inside the content area's width, every category can be reached from the category list (a button wholly
     /// inside the list, or the drop-down that stands in for the list when the window is too narrow for both) and selects its page, and on
     /// General the Language drop-down is whole. Problems go to the chrome result ("prefs_small") and the case's failures.
@@ -23,7 +23,7 @@ public partial class TestRender
     {
         const float slack = 0.5f;
         var problems = new List<string>();
-        int examined = 0, statesChecked = 0, sectionToggles = 0;
+        int examined = 0, expected = PreferencesPanel.Categories.Sum(c => PreferenceTabs.Of(c).Count);
         var dropdown = prefs.FindChild("categories_dropdown", true, false) as OptionButton;
         var list = prefs.FindChild("categories_scroll", true, false) as ScrollContainer;
         // the category list is a drop-down in a window too narrow for the list beside a page (150 % and 200 % here) or too short for every
@@ -66,51 +66,39 @@ public partial class TestRender
                 problems.Add($"{at}: choosing it from the category list showed '{prefs.CurrentCategory}'");
                 continue;
             }
-            ScrollContainer? scroll = id == "interface"
-                ? prefs.FindChild("scroll", true, false) as ScrollContainer
-                : Enum.TryParse<PrefPage>(id, true, out var pageId) ? prefs.PageView(pageId) : null;
-            if (scroll is null || !scroll.IsVisibleInTree())
+            ScrollContainer? scroll = null;
+            foreach (var tab in PreferenceTabs.Of(id))
             {
-                problems.Add($"{at}: the page is not shown");
-                continue;
-            }
-            examined++;
-            // the page as it opens, then with every collapsible section open, then with every one closed: each state must fit
-            var toggles = scroll.FindChildren("section_*_toggle", "Button", true, false).OfType<Button>().ToList();
-            var states = new List<(string Name, bool? Open)> { ("as opened", null) };
-            if (toggles.Count > 0)
-            {
-                states.Add(("all sections open", true));
-                states.Add(("all sections closed", false));
-            }
-            sectionToggles += toggles.Count;
-            var startOpen = toggles.Select(t => t.ButtonPressed).ToList();
-            foreach (var (state, open) in states)
-            {
-                if (open is { } want)
+                prefs.ShowCategory(id, tab);
+                await Frames(3);
+                scroll = id == "interface"
+                    ? prefs.FindChild("scroll_" + tab, true, false) as ScrollContainer
+                    : Enum.TryParse<PrefPage>(id, true, out var pageId) ? prefs.PageView(pageId) : null;
+                if (scroll is null || !scroll.IsVisibleInTree())
                 {
-                    foreach (var toggle in toggles)
-                        if (toggle.ButtonPressed != want)
-                            toggle.ButtonPressed = want;
-                    await Frames(3);
+                    problems.Add($"{at}, tab {tab}: the page is not shown");
+                    continue;
                 }
-                statesChecked++;
+                examined++;
                 var box = scroll.GetGlobalRect();
                 if (scroll.GetHScrollBar().Visible)
-                    problems.Add($"{at} ({state}): a sideways scroll bar is shown (content {scroll.GetHScrollBar().MaxValue:F0} wide, window {box.Size.X:F0})");
+                    problems.Add($"{at}, tab {tab}: a sideways scroll bar is shown (content {scroll.GetHScrollBar().MaxValue:F0} wide, window {box.Size.X:F0})");
                 foreach (var node in scroll.FindChildren("*", "Control", true, false).OfType<Control>())
                 {
                     if (!node.IsVisibleInTree() || node is ScrollBar || node.Size.X <= 0)
                         continue;
                     var r = node.GetGlobalRect();
                     if (r.End.X > box.End.X + slack || r.Position.X < box.Position.X - slack)
-                        problems.Add($"{at} ({state}): {node.GetType().Name} '{node.Name}' spans x {r.Position.X:F0} to {r.End.X:F0}, outside the content area {box.Position.X:F0} to {box.End.X:F0}");
+                        problems.Add($"{at}, tab {tab}: {node.GetType().Name} '{node.Name}' spans x {r.Position.X:F0} to {r.End.X:F0}, outside the content area {box.Position.X:F0} to {box.End.X:F0}");
                 }
             }
-            for (int t = 0; t < toggles.Count; t++)
-                if (toggles[t].ButtonPressed != startOpen[t])
-                    toggles[t].ButtonPressed = startOpen[t];
+            if (scroll is null)
+                continue;
+            prefs.ShowCategory(id, PreferenceTabs.Of(id)[0]);
             await Frames(2);
+            scroll = id == "general" ? prefs.PageView(PrefPage.General) : scroll;
+            if (scroll is null)
+                continue;
             var area = scroll.GetGlobalRect();
             if (id == "general" && prefs.PageView(PrefPage.General)?.ControlFor(Settings.UiLanguageKey) is OptionButton language)
             {
@@ -123,12 +111,10 @@ public partial class TestRender
             else if (id == "general")
                 problems.Add($"{at}: the Language drop-down is not found");
         }
-        if (sectionToggles == 0)
-            problems.Add($"at {pct} % in {window}: no collapsible section was found on any page, so none was opened");
-        if (examined != PreferencesPanel.Categories.Length)
-            problems.Add($"at {pct} % in {window}: {examined} pages were examined, expected {PreferencesPanel.Categories.Length}");
+        if (examined != expected)
+            problems.Add($"at {pct} % in {window}: {examined} tabs were examined, expected {expected}");
         if (_result.TryGetValue("ui_chrome", out var chrome) && chrome is Dictionary<string, object?> map)
-            map["prefs_small"] = new { examined, states_checked = statesChecked, section_toggles = sectionToggles, count = problems.Count, problems };
+            map["prefs_small"] = new { examined, count = problems.Count, problems };
         foreach (var p in problems.Take(12))
             _failures.Add("preferences small window: " + p);
         if (problems.Count > 12)

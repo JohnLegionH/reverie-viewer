@@ -117,9 +117,14 @@ function Open-Interface-Page {
     if (-not $up) { return $false }
     if (Wide-Layout) { [void](Invoke-LiveClick "category_interface") }
     else {
-        Pick-Entry "categories_dropdown" 5   # Interface is the sixth category
+        Pick-Entry "categories_dropdown" 2   # Interface is the third category
     }
-    return [bool](Wait-LiveUntil { if ($null -ne (Scale-Now)) { $true } } 6)
+    # the size control is on the page's last tab: the tab bar takes the keyboard by a click, then Right
+    if (-not (Shown "scale_dropdown")) {
+        [void](Invoke-LiveClick "tabs")
+        foreach ($step in 1..2) { if (-not (Shown "scale_dropdown")) { Invoke-LiveKey "RIGHT"; Start-Sleep -Milliseconds 400 } }
+    }
+    return [bool](Wait-LiveUntil { if (Shown "scale_dropdown") { $true } } 6)
 }
 
 Say "ui-size-live: exe $Exe, window ${Width}x${Height}, sizes $($Sizes -join ',')"

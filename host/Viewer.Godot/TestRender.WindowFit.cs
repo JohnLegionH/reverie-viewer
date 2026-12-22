@@ -179,16 +179,17 @@ public partial class TestRender
                 if (spec.Id == PreferencesFeature.FloaterId)
                 {
                     await Measure(spec.Id, spec.Id);
-                    foreach (var page in PreferencesPanel.Categories)
+                    foreach (var (category, tab) in PreferencesPanel.Categories.SelectMany(c => PreferenceTabs.Of(c).Select(t => (c, t))))
                     {
-                        prefs.ShowCategory(page);
+                        string page = category + "/" + tab;
+                        prefs.ShowCategory(category, tab);
                         await Frames(1);
                         Words("preferences/" + page, shell.Frames[spec.Id], "in its first frame");
                         await Frames(4);
                         await Scrolled("preferences/" + page, shell.Frames[spec.Id]);
                         await Measure("preferences/" + page, spec.Id);
                     }
-                    prefs.ShowCategory(PreferencesPanel.Categories[0]);
+                    prefs.ShowCategory(PreferencesPanel.Categories[0], PreferenceTabs.Of(PreferencesPanel.Categories[0])[0]);
                 }
                 else
                     await Measure(spec.Id, spec.Id);

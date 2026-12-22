@@ -19,14 +19,14 @@ public partial class TestRender
 
     /// <summary>
     /// The layout rules applied to the Preferences > Sound page as drawn: a control beside its label, one row a volume, a value on every
-    /// slider, sections closed or open as asked with a one-line summary on a closed one, one line a sound in the table, no "not built"
+    /// slider, the thresholds in whole numbers, one line a sound in a table, no "not built"
     /// wording, an unticked box whose outline holds 3:1 against its inside, and no control nearer the page's edge than 12 units.
     /// Failures go to the case's failures.
     /// </summary>
-    private void SoundPageStandard(ShellRoot shell, bool open, int pct, Image img)
+    private void SoundPageStandard(ShellRoot shell, string tab, int pct, Image img)
     {
         var problems = new List<string>();
-        if (shell.FindChild("page_sound", true, false) is not PrefPageView page)
+        if (shell.FindChild("page_sound_" + tab, true, false) is not PrefPageView page || !page.IsVisibleInTree())
         {
             _failures.Add("the Sound page is not in the window");
             return;
@@ -36,7 +36,7 @@ public partial class TestRender
         float CentreY(Control c) => c.GetGlobalRect().Position.Y + c.GetGlobalRect().Size.Y / 2;
         var rows = new List<string>();
 
-        foreach (var (row, level, mute) in SoundRows)
+        foreach (var (row, level, mute) in tab == "volume" ? SoundRows : [])
         {
             var name = Find<Label>("volume_" + row + "_name");
             var slider = Find<HSlider>("pref_" + level);
@@ -58,28 +58,8 @@ public partial class TestRender
                 problems.Add($"slider value: the {row} slider shows '{value.Text}' instead of its value");
         }
 
-        // sections: closed until opened, with a one-line summary while closed
-        foreach (var (id, pattern) in new[] { ("more", @"^Money sound above \S+, pain sound above \S+$"), ("interface", @"^Grid's sounds, \d+ of \d+ on$") })
-        {
-            var body = Find<Control>("section_" + id + "_body");
-            var summary = Find<Label>("section_" + id + "_summary");
-            if (body is null || summary is null)
-            {
-                problems.Add($"table: the {id} section is missing");
-                continue;
-            }
-            if (body.Visible != open)
-                problems.Add($"section state: the {id} section is {(body.Visible ? "open" : "closed")} when it should be {(open ? "open" : "closed")}");
-            if (!open && !Regex.IsMatch(summary.Text, pattern))
-                problems.Add($"section summary: the closed {id} section says '{summary.Text}'");
-            rows.Add($"{id}: body visible {body.Visible}, summary '{summary.Text}' visible {summary.Visible}");
-            // the closed header is whole in the page as first opened, not cut off at the window's bottom
-            if (!open && Find<Control>("section_" + id + "_header") is { } header && !view.Encloses(header.GetGlobalRect()))
-                problems.Add($"closed header: the {id} header ({header.GetGlobalRect().Position.Y:F0} to {header.GetGlobalRect().End.Y:F0}) is not whole inside the page ({view.Position.Y:F0} to {view.End.Y:F0})");
-        }
-
         // mute: the speaker icon button with a tooltip, a word only for people who cannot see it (the accessibility name)
-        foreach (var (row, _, mute) in SoundRows)
+        foreach (var (row, _, mute) in tab == "volume" ? SoundRows : [])
             if (Find<Button>("pref_" + mute) is { } muteButton)
             {
                 if (muteButton.Icon is null || muteButton.Text.Length > 0 || muteButton.TooltipText.Length == 0)
@@ -87,7 +67,7 @@ public partial class TestRender
             }
 
         // thresholds: whole numbers
-        foreach (var key in new[] { Viewer.Shell.Sound.UiSoundSettings.MoneyThreshold.Key, Viewer.Shell.Sound.UiSoundSettings.HealthThreshold.Key })
+        foreach (var key in tab == "chat" ? new[] { Viewer.Shell.Sound.UiSoundSettings.MoneyThreshold.Key, Viewer.Shell.Sound.UiSoundSettings.HealthThreshold.Key } : [])
             if (Find<SpinBox>("pref_" + key) is not { } spin)
                 problems.Add($"threshold: {key} has no field");
             else if (!Regex.IsMatch(spin.GetLineEdit().Text, @"^\d+$"))
@@ -112,6 +92,8 @@ public partial class TestRender
             if (spread > 4)
                 problems.Add($"table: the line of '{name.Text}' is {spread:F1} units tall across its parts");
         }
+        if (lines != Viewer.Shell.PreferenceTabs.SoundSlots(tab).Count)
+            problems.Add($"table: {lines} lines on the {tab} tab, expected {Viewer.Shell.PreferenceTabs.SoundSlots(tab).Count}");
         rows.Add($"table: {lines} lines visible, worst spread {worstLine:F1}");
 
         // wording and edges
@@ -151,10 +133,10 @@ public partial class TestRender
             if (best < Viewer.Shell.CheckColours.MinContrast)
                 problems.Add($"unticked box: the unticked box's outline is {best:F2}:1 against its inside (needs 3:1)");
         }
-        else if (!open)
+        else if (tab == "volume")
             problems.Add("unticked box: no unticked check box found to measure");   // with the sections open the page is scrolled to the table, away from the box
 
-        _result["sound_standard"] = new { pct, open, rows, edge_problems = edge.Count, problems };
+        _result["sound_standard"] = new { pct, tab, rows, edge_problems = edge.Count, problems };
         _failures.AddRange(problems.Select(p => "Sound page: " + p));
     }
 }

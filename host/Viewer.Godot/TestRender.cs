@@ -428,6 +428,8 @@ public partial class TestRender : Node
             return await BuildKeysRun();   // the keyboard after a value is set in the Build window (TestRender.BuildKeys.cs)
         if (Array.IndexOf(args, "--tr-heldpress") >= 0)
             return await HeldPressRun();   // one held press is one undo step, with events given to the engine (TestRender.HeldPress.cs)
+        if (Array.IndexOf(args, "--tr-prefstabs") >= 0)
+            return await PrefsTabsRun();   // Preferences: every setting once, every tab whole at 700x560, the place remembered (TestRender.PrefsTabs.cs)
         if (Arg(args, "--tr-windowfit=") is { } fitOut)
             return await WindowFitRun(fitOut);   // every window and Preferences page in ten setups: nothing hidden where the view has room (TestRender.WindowFit.cs)
         if (Arg(args, "--tr-ui=") is { } uiScene)
