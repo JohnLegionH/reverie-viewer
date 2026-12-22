@@ -78,7 +78,7 @@ public sealed class RenderGoldenStatusTests
             ["NV_FIXTURES_LOCAL"] = null,   // unset: the run reads the fixtures-local folder of its own repository, so the local-only refusal of -Propose does not stand in for the one under test
             ["NV_TEMP_ROOT"] = temp,
         };
-        var (code, output) = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(2), env);
+        var (code, output) = ChildProcess.Run("powershell.exe", args, ChildProcess.HangLimit, env);
         string[] calls = File.Exists(launches) ? File.ReadAllLines(launches) : [];
         _out.WriteLine($"render.ps1 {string.Join(' ', extra)} ({only}): exit {code}, {calls.Length} launches\n{output}");
         return new Outcome(code, output, root, calls);

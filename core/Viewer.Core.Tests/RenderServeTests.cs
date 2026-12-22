@@ -113,7 +113,7 @@ exit 0
         };
         if (extraEnv is not null) foreach (var (k, v) in extraEnv) env[k] = v;
         int code; string output;
-        try { (code, output) = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(4), env); }
+        try { (code, output) = ChildProcess.Run("powershell.exe", args, ChildProcess.HangLimit, env); }
         catch (TimeoutException e) { code = -1; output = e.Message; }
         string[] calls = File.Exists(launches) ? File.ReadAllLines(launches) : [];
         string junitPath = Path.Combine(outDir, "Render.junit.xml");
@@ -249,7 +249,7 @@ exit 0
             "Write-Output ('HARNESS=' + $r.HarnessError + ' EXIT=' + $r.Exit + ' DETAIL=' + $r.HarnessDetail)\r\n";
         string path = Path.Combine(root, "fn.ps1");
         File.WriteAllText(path, script);
-        var (_, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], TimeSpan.FromMinutes(1));
+        var (_, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], ChildProcess.HangLimit);
         _out.WriteLine(output);
         Assert.Contains("HARNESS=True EXIT=97", output);
         Assert.Contains("could not put the request in place", output);
@@ -323,7 +323,7 @@ exit 0
         string source = Environment.GetEnvironmentVariable("NV_RENDER_TOOLS_UNDER_TEST") is { Length: > 0 } other ? other : Path.Combine(TestPaths.RepoRoot, "tools");
         string script = Path.Combine(root, "fn.ps1");
         File.WriteAllText(script, ". '" + Path.Combine(source, "render-serve.ps1").Replace("'", "''") + "'\r\n" + body + "\r\n");
-        var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], TimeSpan.FromMinutes(1));
+        var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], ChildProcess.HangLimit);
         _out.WriteLine(output);
         return output;
     }

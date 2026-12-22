@@ -19,7 +19,9 @@ public sealed class RenderAllSwitchTests
 
     private sealed record Outcome(int ExitCode, string Output, bool TimedOut, string[] Launches);
 
-    private Outcome Run(TimeSpan timeout, params string[] scriptArgs)
+    private Outcome Run(TimeSpan timeout, params string[] scriptArgs) => Run(timeout, stopAtFirstLaunch: false, scriptArgs);
+
+    private Outcome Run(TimeSpan timeout, bool stopAtFirstLaunch, params string[] scriptArgs)
     {
         string root = TestTemp.NewFolder("render-all");
         string tools = Path.Combine(root, "tools");
@@ -57,7 +59,7 @@ public sealed class RenderAllSwitchTests
             ["NV_TEMP_ROOT"] = temp,
         };
         int code; string output; bool timedOut = false;
-        try { (code, output) = ChildProcess.Run("powershell.exe", args, timeout, env); }
+        try { (code, output) = ChildProcess.Run("powershell.exe", args, timeout, env, stopAtFirstLaunch ? () => File.Exists(launches) : null); }
         catch (TimeoutException e) { code = -1; output = e.Message; timedOut = true; }   // killed: it was rendering
         string[] calls = File.Exists(launches) ? File.ReadAllLines(launches) : [];
         _out.WriteLine($"render.ps1 {string.Join(' ', scriptArgs)}: exit {code}, timed out {timedOut}, {calls.Length} launches\n{output}");
@@ -67,7 +69,7 @@ public sealed class RenderAllSwitchTests
     [Fact]
     public void With_no_section_switch_the_script_lists_its_sections_and_renders_nothing()
     {
-        var r = Run(TimeSpan.FromSeconds(60));
+        var r = Run(ChildProcess.HangLimit);
         Assert.False(r.TimedOut, "the script kept running with no section switch");
         Assert.Equal(2, r.ExitCode);   // nothing was rendered: never a silent pass
         Assert.Contains("-All", r.Output);
@@ -83,7 +85,7 @@ public sealed class RenderAllSwitchTests
     public void Switches_that_name_no_section_still_only_list_the_sections(string option)
     {
         string[] args = option == "-DiagDir" ? ["-DiagDir", Path.Combine(TestTemp.NewFolder("render-all-diag"), "diag")] : [option];
-        var r = Run(TimeSpan.FromSeconds(60), args);
+        var r = Run(ChildProcess.HangLimit, args);
         Assert.False(r.TimedOut, "the script kept running with no section switch");
         Assert.Equal(2, r.ExitCode);   // nothing was rendered: never a silent pass
         Assert.Contains("-All", r.Output);
@@ -93,7 +95,7 @@ public sealed class RenderAllSwitchTests
     [Fact]
     public void A_backends_choice_alone_is_not_a_section()
     {
-        var r = Run(TimeSpan.FromSeconds(60), "-Backends", "vulkan");
+        var r = Run(ChildProcess.HangLimit, "-Backends", "vulkan");
         Assert.False(r.TimedOut, "the script kept running with no section switch");
         Assert.Equal(2, r.ExitCode);   // nothing was rendered: never a silent pass
         Assert.Contains("-All", r.Output);
@@ -103,7 +105,7 @@ public sealed class RenderAllSwitchTests
     [Fact]
     public void OnlyCases_alone_is_not_a_section_and_fails_rendering_nothing()
     {
-        var r = Run(TimeSpan.FromSeconds(60), "-OnlyCases", "ui_", "-Backends", "vulkan");
+        var r = Run(ChildProcess.HangLimit, "-OnlyCases", "ui_", "-Backends", "vulkan");
         Assert.False(r.TimedOut);
         Assert.Equal(2, r.ExitCode);
         Assert.Empty(r.Launches);
@@ -112,7 +114,7 @@ public sealed class RenderAllSwitchTests
     [Fact]
     public void A_section_whose_filter_picks_no_case_fails_because_it_rendered_none()
     {
-        var r = Run(TimeSpan.FromMinutes(3), "-AvatarsOnly", "-Backends", "vulkan", "-OnlyCases", "no-case-has-this-tag");
+        var r = Run(ChildProcess.HangLimit, "-AvatarsOnly", "-Backends", "vulkan", "-OnlyCases", "no-case-has-this-tag");
         Assert.False(r.TimedOut);
         Assert.Empty(r.Launches);
         Assert.Equal(3, r.ExitCode);
@@ -122,7 +124,7 @@ public sealed class RenderAllSwitchTests
     [Fact]
     public void A_section_switch_runs_that_section_without_all()
     {
-        var r = Run(TimeSpan.FromMinutes(3), "-AvatarsOnly", "-Backends", "vulkan");
+        var r = Run(ChildProcess.HangLimit, "-AvatarsOnly", "-Backends", "vulkan");
         Assert.False(r.TimedOut);
         Assert.NotEmpty(r.Launches);
         Assert.DoesNotContain("Sections of render.ps1", r.Output);
@@ -131,8 +133,8 @@ public sealed class RenderAllSwitchTests
     [Fact]
     public void All_starts_the_full_set()
     {
-        // the full set against the stand-in is hundreds of failing jobs: the run is cut off once it has plainly started
-        var r = Run(TimeSpan.FromSeconds(25), "-All", "-Backends", "vulkan");
+        // the full set against the stand-in is hundreds of failing jobs: the run is cut off at the first one, when it has plainly started
+        var r = Run(ChildProcess.HangLimit, stopAtFirstLaunch: true, "-All", "-Backends", "vulkan");
         Assert.NotEmpty(r.Launches);
         Assert.DoesNotContain("Sections of render.ps1", r.Output);
     }

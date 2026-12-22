@@ -30,7 +30,7 @@ public sealed class RenderExitCodeTests
             "function Stop-StartedProcesses { return $true }",
             "$cases = @(" + statuses + ") | ForEach-Object { [pscustomobject]@{ Status = $_ } }",
             "Exit-Render " + asked);
-        var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", run], TimeSpan.FromSeconds(90));
+        var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", run], ChildProcess.HangLimit);
         _out.WriteLine(output);
         Assert.Equal(expected, code);
     }

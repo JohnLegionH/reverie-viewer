@@ -67,7 +67,7 @@ public sealed class BuildStampGuardTests
             ["NV_FIXTURES_LOCAL"] = local,
             ["NV_TEMP_ROOT"] = temp,
         };
-        var (code, output) = ChildProcess.Run("powershell.exe", args, TimeSpan.FromSeconds(90), env);
+        var (code, output) = ChildProcess.Run("powershell.exe", args, ChildProcess.HangLimit, env);
         string[] calls = File.Exists(launches) ? File.ReadAllLines(launches) : [];
         _out.WriteLine($"render.ps1 {string.Join(' ', extraArgs)} (stamp {stamp ?? "none"}): exit {code}, {calls.Length} launches\n{output}");
         return new Outcome(code, output, calls);

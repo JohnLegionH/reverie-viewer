@@ -57,7 +57,7 @@ public sealed class RenderBackendsTests
             ["NV_FIXTURES_LOCAL"] = local,
             ["NV_TEMP_ROOT"] = temp,
         };
-        var r = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(3), env);
+        var r = ChildProcess.Run("powershell.exe", args, ChildProcess.HangLimit, env);
         var names = r.Output.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("Render.")).Select(l => l[(l.IndexOf("Render.", StringComparison.Ordinal) + 7)..].Split(' ')[0]).ToArray();
         _out.WriteLine($"-Backends {backend ?? "<default>"}: exit {r.ExitCode}, {names.Length} cases\n{string.Join('\n', names)}");
         return names;
