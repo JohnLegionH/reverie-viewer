@@ -62,6 +62,7 @@ public sealed partial class EditController
 
     private bool MirrorAbout(ArrangeAxis axis, MirrorPlane plane, Vector3? fixedPoint)
     {
+        using var one = OneAction();
         if (MirrorStatus != ArrangeRefusal.None)
             return false;
         bool hadNotice = _mirrorNotice.Count > 0;

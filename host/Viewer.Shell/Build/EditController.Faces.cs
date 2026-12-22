@@ -158,6 +158,7 @@ public sealed partial class EditController
     /// not be modified is left alone. True when anything was sent.</summary>
     public bool EditFaces(FaceChange change)
     {
+        using var one = OneAction();
         bool any = false;
         foreach (var (o, faces) in FaceTargets())
         {
@@ -193,6 +194,7 @@ public sealed partial class EditController
     /// <summary>Repeats per metre: every face gets the repeats its own two sides of its prim need.</summary>
     public bool SetRepeatsPerMetre(float perMetre)
     {
+        using var one = OneAction();
         bool any = false;
         foreach (var (o, faces) in FaceTargets())
         {
@@ -215,6 +217,7 @@ public sealed partial class EditController
     /// Faces that are not planar are left alone. True when anything was sent.</summary>
     public bool AlignPlanarFaces()
     {
+        using var one = OneAction();
         if (!_selectFaces || _faceSelection.Count < 2 || Find(_faceSelection[^1].Local) is not { } anchorPrim)
             return false;
         int anchorFace = _faceSelection[^1].Face;
@@ -272,6 +275,7 @@ public sealed partial class EditController
 
     private bool RevertFaces(FacePicks saved, Func<FaceSettings, FacePick, FaceSettings> put)
     {
+        using var one = OneAction();
         bool any = false;
         foreach (var g in saved.Faces.GroupBy(p => p.Local))
         {
@@ -285,6 +289,7 @@ public sealed partial class EditController
     /// <summary>Puts back each saved face's own PBR material, or none, one message per object and material. True when anything was sent.</summary>
     public bool RevertMaterials(FacePicks saved)
     {
+        using var one = OneAction();
         bool any = false;
         foreach (var g in saved.Faces.GroupBy(p => p.Local))
         {
@@ -304,6 +309,7 @@ public sealed partial class EditController
 
     private bool SendMaterial(Guid materialId)
     {
+        using var one = OneAction();
         bool any = false;
         foreach (var (o, faces) in FaceTargets())
             if (Access(o.Id.LocalId).CanReshape && faces.Count > 0)
@@ -315,6 +321,7 @@ public sealed partial class EditController
     /// PBR material, sent as their override with their material kept; faces without one are left alone.</summary>
     public bool SetMaterialTransform(TextureTransform transform)
     {
+        using var one = OneAction();
         bool any = false;
         string json = FaceRules.TransformOverrideJson(transform);
         foreach (var (o, faces) in FaceTargets())

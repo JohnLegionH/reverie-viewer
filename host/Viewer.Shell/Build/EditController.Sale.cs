@@ -209,6 +209,7 @@ public sealed partial class EditController
     /// selected object was still on Touch or Buy, its click action follows the sale (Buy for sale, Touch not).</summary>
     public bool SetSale(bool boxTicked, SaleKind chosen, int? price)
     {
+        using var one = OneAction();
         var roots = SelectedRoots();
         if (roots.Count == 0 || SaleState() is not { BoxEnabled: true })
             return false;

@@ -35,6 +35,7 @@ public partial class Main
         _edit = new EditController(s.World, s.Actions.Submit, () => s.EditLimits,
             regions: () => s.Worlds.Select(w => new RegionArea(w.Offset.X, w.Offset.Y, w.Region.SizeX, w.Region.SizeY)).ToList());
         _edit.Changed += () => _editPanel?.Refresh();
+        _edit.HeldPress = WatchPresses();   // a held spinner or color drag is one undo step
         _edit.ReadyToOpen += OpenContentScript;
         // media on faces: what the region said each object carries, and whether this region takes media at all (the ObjectMedia capability)
         _edit.MediaOf = s.ObjectMedia;
@@ -53,6 +54,27 @@ public partial class Main
         // right-click > Edit: the Build window opens on the Edit tool with that object's linkset selected (its handles follow the selection)
         ic.EditRequested += root => { ChooseTool(BuildTool.Edit); _edit?.EditObject(root); _editPanel?.Refresh(); };
         EnsureEditPanel();
+    }
+
+    private long _press;
+    private bool _watchingPresses;
+
+    /// <summary>The number of the press being held, 0 when none: a new one for each left button or arrow key press. The root window's input
+    /// signal also sees what goes on to its pickers and lists, which are drawn inside it.</summary>
+    private Func<long> WatchPresses()
+    {
+        static bool Spins(Key k) => k is Key.Up or Key.Down;
+        if (!_watchingPresses)
+        {
+            _watchingPresses = true;
+            GetTree().Root.WindowInput += e =>
+            {
+                if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }
+                    || (e is InputEventKey { Pressed: true, Echo: false } key && Spins(key.Keycode)))
+                    _press++;
+            };
+        }
+        return () => Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsKeyPressed(Key.Up) || Input.IsKeyPressed(Key.Down) ? _press : 0;
     }
 
     /// <summary>The Build window, its folder picker, its menu entries and the script queue window: made once and kept.</summary>

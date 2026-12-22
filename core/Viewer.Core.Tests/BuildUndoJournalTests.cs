@@ -32,6 +32,7 @@ public class BuildUndoJournalTests
         public List<ActionIntent> Sent = new();
         public EditController C;
         public long Now = 1000;
+        public long Press;   // the press being held, 0 none
 
         public Rig()
         {
@@ -39,6 +40,7 @@ public class BuildUndoJournalTests
             World.ApplyAvatar(Sim, new AvatarData(500, Me, "Me", new Vector3(100, 100, 21), Quaternion.Identity, new Vector3(0.45f, 0.6f, 1.9f)));
             C = new EditController(World, i => { Sent.Add(i); return new ActionResult(ActionStatus.Sent, Sent.Count); }, () => EditLimits.Official,
                 regions: () => [new RegionArea(0, 0, 256, 256)], clock: () => Now);
+            C.HeldPress = () => Press;
         }
 
         public void Prim(uint local, Vector3 pos, uint flags = Own) =>
@@ -177,14 +179,94 @@ public class BuildUndoJournalTests
     public void Changes_made_together_are_one_step()
     {
         var r = One();
-        Assert.True(r.C.SetMaterial(4));
-        Assert.True(r.C.EditFaces(new FaceChange(Fullbright: true)));
+        using (r.C.OneAction())
+        {
+            Assert.True(r.C.SetMaterial(4));
+            Assert.True(r.C.EditFaces(new FaceChange(Fullbright: true)));
+        }
         r.Later();
         int before = r.Sent.Count;
         Assert.True(r.C.Undo());
         Assert.Equal(2, r.Sent.Count - before);
         Assert.IsType<SetObjectFacesIntent>(r.Sent[before]);
         Assert.IsType<SetObjectMaterialIntent>(r.Sent[before + 1]);
+    }
+
+    // no time passes between the two edits in these tests: each is finished, so each is its own step however fast they come
+    [Fact]
+    public void Two_finished_edits_with_no_time_between_them_are_two_steps()
+    {
+        var r = One();
+        Assert.True(r.C.SetSize(new Vector3(3, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(3, 2, 2));
+        Assert.True(r.C.SetSize(new Vector3(4, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(4, 2, 2));
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(3, 2, 2), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Scale);
+    }
+
+    [Fact]
+    public void Two_drags_with_no_time_between_them_are_two_steps()
+    {
+        var r = One();
+        r.C.SnapEnabled = false;
+        foreach (float x in new[] { 1f, 2f })
+        {
+            Assert.True(r.C.BeginManip());
+            Assert.True(r.C.ManipMove(new Vector3(x, 0, 0), letGo: true));
+            r.C.EndManip();
+            Answer(r, new Vector3(10 + (x == 1f ? 1 : 3), 10, 30), Quaternion.Identity, new Vector3(2, 2, 2));
+        }
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(11, 10, 30), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Position);
+    }
+
+    [Fact]
+    public void A_drag_right_after_a_typed_change_is_its_own_step()
+    {
+        var r = One();
+        r.C.SnapEnabled = false;
+        Assert.True(r.C.SetFlags(false, false, true));
+        Assert.True(r.C.BeginManip());
+        Assert.True(r.C.ManipMove(new Vector3(1, 0, 0), letGo: true));
+        r.C.EndManip();
+        int before = r.Sent.Count;
+        Assert.True(r.C.Undo());
+        Assert.IsType<UpdateObjectIntent>(Assert.Single(r.Sent.Skip(before)));
+    }
+
+    // a held spinner or a color drag: one press, many changes
+    [Fact]
+    public void Changes_during_one_held_press_are_one_step_and_the_next_press_starts_another()
+    {
+        var r = One();
+        r.Press = 1;
+        Assert.True(r.C.SetSize(new Vector3(3, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(3, 2, 2));
+        r.Later();
+        Assert.True(r.C.SetSize(new Vector3(4, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(4, 2, 2));
+        r.Press = 2;
+        Assert.True(r.C.SetSize(new Vector3(5, 2, 2)));
+        Answer(r, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(5, 2, 2));
+        r.Press = 0;
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(4, 2, 2), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Scale);
+        Assert.True(r.C.Undo());
+        Assert.Equal(new Vector3(2, 2, 2), Assert.IsType<UpdateObjectIntent>(r.Sent[^1]).Scale);
+    }
+
+    [Fact]
+    public void One_call_that_sends_a_message_for_each_object_is_one_step()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30));
+        r.Prim(3, new Vector3(20, 10, 30));
+        r.Select(1, 3);
+        Assert.True(r.C.SetMaterial(4));
+        int before = r.Sent.Count;
+        Assert.True(r.C.Undo());
+        Assert.Equal(2, r.Sent.Count - before);
     }
 
     [Theory]
