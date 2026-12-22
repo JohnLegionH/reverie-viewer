@@ -75,7 +75,7 @@ A parcel can name a music stream (an internet radio address). When you stand on 
 - **The first time for a site.** When a parcel's stream would play from a site Reverie has not asked about, it asks once: **Play** or **Don't play**. The question names the site, which will see your internet address if you play it. Reverie remembers your answer for that site. If the stream leads on to another site (a redirect, or a playlist that names it), Reverie asks about that site too before it contacts it. If you chose **Don't play** and change your mind, click the music button; Reverie asks again.
 - **Your own network.** A stream whose address leads to your own network is not played unless you tick **Preferences > Sound > More > Allow media from my own network** (off by default).
 - **Changes.** If the parcel's owner changes the address, the music switches at once. An empty address, or leaving the parcel, stops the music.
-- **What it plays.** Addresses that start with http:// or https://: MP3, AAC and Ogg Vorbis streams, a station's own address (also a bare server address such as http://example.org:8040), addresses that redirect, and .pls and .m3u playlists that name a stream. Other kinds of stream (for example HLS, or video) do not play.
+- **What it plays.** Addresses that start with http:// or https://: MP3, AAC and Ogg Vorbis streams, a station's own address (also a bare server address such as http://example.org:8040), addresses that redirect, and .pls and .m3u playlists that name a stream. HLS, Ogg Opus and FLAC streams do not play, and a message says so. Video does not play as parcel music. A stream that is broken or too large to play safely is stopped, also with a message.
 
 ### Chat
 

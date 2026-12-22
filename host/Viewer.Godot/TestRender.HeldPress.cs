@@ -137,7 +137,9 @@ public partial class TestRender
         var line = size.GetLineEdit();
         line.GrabFocus();
         await Frames(2);
-        line.Text = "4";
+        line.SelectAll();
+        await Give(new InputEventKey { Keycode = Key.Key4, PhysicalKeycode = Key.Key4, Unicode = '4', Pressed = true });
+        await Give(new InputEventKey { Keycode = Key.Key4, PhysicalKeycode = Key.Key4, Unicode = '4', Pressed = false });
         await Stroke(Key.Enter);
         int both = log.Count - from;
         left = Left();
