@@ -56,6 +56,8 @@ public class FloaterSequenceTests
         private readonly Random _random;
         private readonly Store _store = new();
         private readonly Dictionary<string, UiRect> _dragged = new();
+        // windows whose size a drag set: content never grows one again
+        private readonly HashSet<string> _sized = new();
         private readonly Dictionary<string, UiSize> _sizes = new();
         // windows the person placed that are shown grown to their content just now: where the fit left them
         private readonly Dictionary<string, UiRect> _grown = new();
@@ -107,7 +109,7 @@ public class FloaterSequenceTests
         {
             var spec = Specs[_random.Next(Specs.Length)];
             string id = spec.Id;
-            int op = _random.Next(_drags ? 14 : 11);
+            int op = _random.Next(_drags ? 16 : 11);
             if (!_drags && op >= 9)
                 op += 3;   // past the drag operations
             _did = $"op {op} on {id}";
@@ -129,7 +131,9 @@ public class FloaterSequenceTests
                 case 7: _m.SavePlaces(); Load(); break;
                 case 8: _m.Toggle(id); break;
                 case 12:
-                    if (_m.FitToContent(id, _random.Next(100, 1400), _random.Next(100, 1400)) && _dragged.ContainsKey(id))
+                    bool grew = _m.FitToContent(id, _random.Next(100, 1400), _random.Next(100, 1400));
+                    Assert.False(grew && _sized.Contains(id), $"seed {_seed} step {_step}: contents grew {id}, whose size was dragged");
+                    if (grew && _dragged.ContainsKey(id))
                         _grown[id] = _m.RectOf(id)!.Value;
                     break;
                 case 13:
@@ -142,8 +146,11 @@ public class FloaterSequenceTests
                 default:
                     if (_m.RectOf(id) is not { } before)
                         break;
-                    if (op == 11)
-                        _m.ResizeBy(id, ResizeEdges.Right | ResizeEdges.Bottom, before, _random.Next(-200, 200), _random.Next(-200, 200));
+                    bool resize = op is 11 or 14 or 15;
+                    if (resize)
+                        // 14 and 15 drag well inwards, to less than the contents
+                        _m.ResizeBy(id, ResizeEdges.Right | ResizeEdges.Bottom, before,
+                            op == 11 ? _random.Next(-200, 200) : -_random.Next(200, 900), op == 11 ? _random.Next(-200, 200) : -_random.Next(200, 900));
                     else
                         _m.Move(id, _random.Next(0, (int)_view.W), _random.Next(0, (int)_view.H));
                     // a minimized bar dragged about goes back on restore: not a place
@@ -151,6 +158,8 @@ public class FloaterSequenceTests
                     {
                         _dragged[id] = after;
                         _grown.Remove(id);
+                        if (resize)
+                            _sized.Add(id);
                     }
                     break;
             }

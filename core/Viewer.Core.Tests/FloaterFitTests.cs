@@ -27,7 +27,7 @@ public class FloaterFitTests
     private static UiSize Size(FloaterManager m) => new(m.RectOf("panel")!.Value.W, m.RectOf("panel")!.Value.H);
 
     [Fact]
-    public void A_remembered_size_smaller_than_the_content_is_grown_each_time_the_window_opens()
+    public void A_remembered_size_without_the_mark_is_grown_and_a_dragged_one_is_left()
     {
         var places = new MemoryFloaterPlaces();
         places.Set("panel", new UiRect(100, 100, 300, 250));
@@ -39,8 +39,8 @@ public class FloaterFitTests
         m.Close("panel");
         m.Open("panel");
         Assert.Equal(new UiSize(320, 260), Size(m));
-        Assert.True(m.FitToContent("panel", 500, 700));   // the next opening is fitted again
-        Assert.Equal(new UiSize(500, 700), Size(m));
+        Assert.False(m.FitToContent("panel", 500, 700));   // that size is the person's: the next opening leaves it
+        Assert.Equal(new UiSize(320, 260), Size(m));
     }
 
     [Fact]
