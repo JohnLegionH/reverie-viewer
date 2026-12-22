@@ -214,6 +214,26 @@ public partial class AoEditorTests
     }
 
     [Fact]
+    public void A_change_leaves_the_set_in_use_in_use_though_another_set_is_the_default()
+    {
+        var r = new Rig();
+        var other = SecondSet(r);
+        r.Inv.FolderById[other] = (r.Inv.FolderById[other].Parent, "Other:**");
+        r.Host.LoggedOut();
+        r.Host.LoggedIn();
+        r.Settle();
+        r.Settle();
+        var sets = r.Control<AddonChoice>("sets");
+        r.Run(() => sets.Choose(sets.Items.ToList().IndexOf("Main")));
+        var sits = Switch(r, "sit_override");
+        r.Run(() => sits.Turn(true));
+        r.Settle();
+        r.Settle();
+        sets = r.Control<AddonChoice>("sets");
+        Assert.Equal("Main", sets.Items[sets.Selected]);
+    }
+
+    [Fact]
     public void A_new_name_shown_at_once_is_not_undone_by_a_read_already_on_its_way()
     {
         var requests = new List<Guid>();

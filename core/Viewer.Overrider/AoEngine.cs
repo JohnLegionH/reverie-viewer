@@ -74,6 +74,7 @@ public sealed class AoEngine
     private bool _inMouselook;
     private bool _underWater;
     private Guid _aoFolder;
+    private Guid _keptSet;   // the folder of the set in use while the sets are read again
     private Guid _lastMotion = AoAnims.Stand;
     private Guid _lastOverriddenMotion = AoAnims.Stand;
     private Guid _ignoreMotionStopOnce;
@@ -1401,6 +1402,11 @@ public sealed class AoEngine
 
         if (allComplete)
         {
+            // read again after a change: the set that was in use stays in use, whichever set is the default
+            if (_keptSet != Guid.Empty && _sets.FirstOrDefault(s => s.InventoryId == _keptSet) is { } kept)
+                _currentSet = kept;
+            _keptSet = Guid.Empty;
+
             _enabled = UseAo;
 
             if (_currentSet is null && _sets.Count > 0)
@@ -1426,6 +1432,8 @@ public sealed class AoEngine
 
         StopActiveTracks();
         StopAlwaysAnimations();
+        if (Loaded && _currentSet is not null)   // a second reading before the first is done keeps what the first one noted
+            _keptSet = _currentSet.InventoryId;
         _sets.Clear();
         _currentSet = null;
         _defaultSet = null;
@@ -1445,6 +1453,7 @@ public sealed class AoEngine
 
     public void SelectSet(AoSet set)
     {
+        _keptSet = Guid.Empty;   // a set chosen while the sets are being read is the one to use
         if (_enabled && _currentSet is not null)
         {
             StopActiveTracks();
