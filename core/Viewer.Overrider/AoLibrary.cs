@@ -264,14 +264,14 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
         return done;
     }
 
-    /// <summary>A state folder's entries: its steps (links and group folders) in the order the engine plays them, then its tracks,
+    /// <summary>A state folder's entries, every link kept so that one leading nowhere can still be removed: its steps (links and group folders) in the order the engine plays them, then its tracks,
     /// which play beside the steps and have no place among them.</summary>
     public IReadOnlyList<AoEntry> Entries(Guid stateFolder)
     {
         var steps = new List<AoEntry>();
         var tracks = new List<AoEntry>();
         var links = new List<AoEntry>();
-        foreach (var item in _inventory.Items(stateFolder).Where(i => i.IsLink && i.IsAnimation))
+        foreach (var item in _inventory.Items(stateFolder).Where(i => i.IsLink))
             Place(links, new AoEntry(item.Id, item.Id, Number(item.Description), false, false));
         foreach (var link in links)
             Place(steps, link);
@@ -279,7 +279,7 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
         {
             var name = AoFolderName.Parse(folder.Name);
             var members = new List<AoEntry>();
-            foreach (var item in _inventory.Items(folder.Id).Where(i => i.IsLink && i.IsAnimation))
+            foreach (var item in _inventory.Items(folder.Id).Where(i => i.IsLink))
                 Place(members, new AoEntry(item.Id, item.Id, Number(item.Description), false, false));
             if (members.Count == 0)
                 continue;

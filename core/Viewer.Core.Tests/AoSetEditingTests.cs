@@ -431,6 +431,16 @@ public class AoSetEditingTests
         Assert.Empty(inv.Writes);
     }
 
+    [Fact]
+    public void A_link_that_leads_to_no_known_animation_is_still_listed_so_it_can_be_removed()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var broken = Guid.NewGuid();
+        inv.ItemById[broken] = (f.Standing, new AoItem(broken, "gone", "3", true, false, Guid.NewGuid(), Guid.Empty));
+        Assert.Contains(broken, new AoLibrary(inv, inv).Entries(f.Standing).Select(e => e.Id));
+    }
+
     // ---------------- Firestorm's layout, both ways ----------------
 
     [Fact]

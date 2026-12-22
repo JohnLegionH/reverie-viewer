@@ -159,8 +159,15 @@ public partial class Main
             return made > 0;
         }
 
-        public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name) =>
-            System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.Rename(folder, name).Submitted);
+        /// <summary>The new name is shown at once: a set's and a state's options are part of the folder's name, and the next change
+        /// is built from it.</summary>
+        public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name)
+        {
+            if (session.IsEnded || session.Inventory.Folder(folder) is not { } held || !Actions.Rename(folder, name).Submitted)
+                return System.Threading.Tasks.Task.FromResult(false);
+            session.Inventory.Apply(new InventoryChanged([held with { Name = name.Replace('|', ' ').Trim() }], [], [], []));
+            return System.Threading.Tasks.Task.FromResult(true);
+        }
 
         /// <summary>Sends the item whole with its new description, as Firestorm numbers a set's links (updateServer). The model
         /// shows it at once; the folder is not read again, as a read can be answered before the grid applied it.</summary>
