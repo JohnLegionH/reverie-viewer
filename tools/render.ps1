@@ -358,6 +358,8 @@ function Esc([string]$s) { [System.Security.SecurityElement]::Escape($s) }
 # nothing on purpose.
 function Exit-Render([int]$code) {
     Write-JUnit
+    # a failed case fails the run, whichever section ends it
+    if ($code -eq 0 -and @($cases | Where-Object Status -eq "FAIL").Count -gt 0) { $code = 1 }
     # a case with no result never reads as a pass; a case with no golden fails the run only under -FailOnNoGolden
     if ($code -eq 0 -and (@($cases | Where-Object Status -eq "NO RESULT").Count -gt 0 -or ($FailOnNoGolden -and @($cases | Where-Object Status -eq "NO GOLDEN").Count -gt 0))) { $code = 1 }
     if (-not $PlanOnly -and @($cases | Where-Object Status -ne "SKIP").Count -eq 0) {
