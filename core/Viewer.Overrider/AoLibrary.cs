@@ -18,7 +18,22 @@ public interface IAoInventoryWriter
 
     /// <summary>Moves an item or a folder to the Trash. Never purges.</summary>
     Task<bool> MoveToTrashAsync(Guid id, bool isFolder);
+
+    /// <summary>Changes an item's description (on a link in a set it holds the play order).</summary>
+    Task<bool> SetDescriptionAsync(Guid item, string description) => Task.FromResult(false);
 }
+
+/// <summary>One entry of a state's folder: a link (a step of one animation), a group folder or a track folder.</summary>
+/// <param name="Id">The link, or the group's or track's folder.</param>
+/// <param name="FirstLink">The link itself, or the first link in the folder.</param>
+/// <param name="Order">The play order the entry carries; -1 when it carries none.</param>
+public sealed record AoEntry(Guid Id, Guid FirstLink, int Order, bool IsGroup, bool IsTrack);
+
+/// <summary>A set's own options, from its folder name.</summary>
+public readonly record struct AoSetOptions(bool SitOverride, bool Smart, bool MouselookStandDisable, bool Default);
+
+/// <summary>A state's options, from its folder name.</summary>
+public readonly record struct AoStateOptions(bool Cycle, bool Random, float CycleTime);
 
 /// <summary>A set's or a state's folder name: the name and the options after it, each after a colon ("Beach:SO:SM").</summary>
 public sealed record AoFolderName(string Name, IReadOnlyList<string> Options)
@@ -185,17 +200,141 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
 
     public async Task<bool> SetStateOptionsAsync(Guid set, AoStateId state, bool cycle, bool random, float cycleTime)
     {
-        Guid folder = await StateFolderAsync(set, state);
-        if (folder == Guid.Empty)
-            return false;
-        var name = AoFolderName.Parse(NameOf(set, folder));
+        Guid folder = _inventory.Folders(set).FirstOrDefault(f => StateNames.GetStateByName(AoFolderName.Parse(f.Name).Name)?.Num == state).Id;
+        var name = folder == Guid.Empty ? new AoFolderName(StateNames.GetState(state).Name, []) : AoFolderName.Parse(NameOf(set, folder));
         var options = new List<string>();
         if (cycleTime > 0)
             options.Add("CT" + cycleTime.ToString("F2", CultureInfo.InvariantCulture));
         if (cycle) options.Add("CY");
         if (random) options.Add("RN");
         options.AddRange(name.Options.Where(o => o is not ("CY" or "RN") && !o.StartsWith("CT", StringComparison.Ordinal)));
-        return await _writer.RenameFolderAsync(folder, (name with { Options = options }).Format());
+        string wanted = (name with { Options = options }).Format();
+        // a state with no folder yet gets one that already carries its options: a folder just made may not be listed for a while
+        return folder == Guid.Empty
+            ? await _writer.CreateFolderAsync(set, wanted) != Guid.Empty
+            : await _writer.RenameFolderAsync(folder, wanted);
+    }
+
+    /// <summary>The options in a set folder's name; all off when the folder is not a set.</summary>
+    public AoSetOptions SetOptions(Guid set)
+    {
+        var options = SetName(set)?.Options ?? [];
+        return new(options.Contains("SO"), options.Contains("SM"), options.Contains("DM"), options.Contains("**"));
+    }
+
+    /// <summary>The options in a state folder's name, read as the engine reads them; all off while the state has no folder.</summary>
+    public AoStateOptions StateOptions(Guid set, AoStateId state)
+    {
+        bool cycle = false, random = false;
+        float time = 0;
+        foreach (var folder in _inventory.Folders(set))
+        {
+            var name = AoFolderName.Parse(folder.Name);
+            if (StateNames.GetStateByName(name.Name)?.Num != state)
+                continue;
+            foreach (string option in name.Options)
+            {
+                if (option == "CY")
+                    cycle = true;
+                else if (option == "RN")
+                    random = true;
+                else if (option.StartsWith("CT", StringComparison.Ordinal) && float.TryParse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds))
+                    time = seconds;
+            }
+        }
+        return new(cycle, random, time);
+    }
+
+    /// <summary>Marks the set as the default one (":**"), taking the mark off any other set, or takes its mark off.</summary>
+    public async Task<bool> SetDefaultSetAsync(Guid set, bool isDefault)
+    {
+        var sets = SetFolders();
+        if (!sets.Any(s => s.Id == set))
+            return false;
+        bool done = true;
+        foreach (var (id, name) in sets)
+        {
+            bool marked = name.Options.Contains("**");
+            bool wanted = id == set ? isDefault : marked && !isDefault;
+            if (marked == wanted)
+                continue;
+            string[] options = wanted ? [.. name.Options, "**"] : [.. name.Options.Where(o => o != "**")];
+            done &= await _writer.RenameFolderAsync(id, (name with { Options = options }).Format());
+        }
+        return done;
+    }
+
+    /// <summary>A state folder's entries: its steps (links and group folders) in the order the engine plays them, then its tracks,
+    /// which play beside the steps and have no place among them.</summary>
+    public IReadOnlyList<AoEntry> Entries(Guid stateFolder)
+    {
+        var steps = new List<AoEntry>();
+        var tracks = new List<AoEntry>();
+        var links = new List<AoEntry>();
+        foreach (var item in _inventory.Items(stateFolder).Where(i => i.IsLink && i.IsAnimation))
+            Place(links, new AoEntry(item.Id, item.Id, Number(item.Description), false, false));
+        foreach (var link in links)
+            Place(steps, link);
+        foreach (var folder in _inventory.Folders(stateFolder))
+        {
+            var name = AoFolderName.Parse(folder.Name);
+            var members = new List<AoEntry>();
+            foreach (var item in _inventory.Items(folder.Id).Where(i => i.IsLink && i.IsAnimation))
+                Place(members, new AoEntry(item.Id, item.Id, Number(item.Description), false, false));
+            if (members.Count == 0)
+                continue;
+            if (name.Options.Contains("TR"))
+            {
+                tracks.Add(new AoEntry(folder.Id, members[0].Id, -1, false, true));
+                continue;
+            }
+            int order = -1;
+            foreach (string option in name.Options.Where(o => o.StartsWith("OR", StringComparison.Ordinal)))
+            {
+                if (int.TryParse(option[2..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n))
+                    order = n;
+            }
+            Place(steps, new AoEntry(folder.Id, members[0].Id, order, true, false));
+        }
+        return [.. steps, .. tracks];
+    }
+
+    /// <summary>Moves a step one place up (-1) or down (+1) and numbers the steps 0, 1, 2 as Firestorm does: a link's number in its
+    /// description, a group's in its folder's name. False, with nothing written, for a track or a move past an end.</summary>
+    public async Task<bool> MoveAsync(Guid stateFolder, Guid entry, int delta)
+    {
+        var steps = Entries(stateFolder).Where(e => !e.IsTrack).ToList();
+        int from = steps.FindIndex(e => e.Id == entry), to = from + delta;
+        if (from < 0 || to < 0 || to >= steps.Count || to == from)
+            return false;
+        (steps[from], steps[to]) = (steps[to], steps[from]);
+        bool done = true;
+        for (int index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index];
+            if (step.Order == index)
+                continue;
+            string number = index.ToString(CultureInfo.InvariantCulture);
+            if (!step.IsGroup)
+            {
+                done &= await _writer.SetDescriptionAsync(step.Id, number);
+                continue;
+            }
+            var name = AoFolderName.Parse(NameOf(stateFolder, step.Id));
+            string[] options = ["OR" + number, .. name.Options.Where(o => !o.StartsWith("OR", StringComparison.Ordinal))];
+            done &= await _writer.RenameFolderAsync(step.Id, (name with { Options = options }).Format());
+        }
+        return done;
+    }
+
+    private static int Number(string text) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : -1;
+
+    /// <summary>As the engine places an entry: one without a number goes at the end, a numbered one before the first with a higher one.</summary>
+    private static void Place(List<AoEntry> list, AoEntry entry)
+    {
+        int at = entry.Order < 0 ? -1 : list.FindIndex(x => x.Order > entry.Order);
+        list.Insert(at < 0 ? list.Count : at, entry);
     }
 
     /// <summary>The review list for animations dropped on the overrider: each with the state its name suggests.</summary>

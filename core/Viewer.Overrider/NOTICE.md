@@ -11,5 +11,6 @@ Every ported file keeps the source files' notices ("Copyright (C) 2011, Zi Ree @
 | `AoEngine.cs` | `indra/newview/aoengine.cpp`; the calls that feed it follow `indra/newview/llvoavatar.cpp` (`startMotion`, `stopMotion`, `processAnimationStateChanges`) |
 | `AoSet.cs` | `indra/newview/aoset.h`, `indra/newview/aoset.cpp` |
 | `AoInterfaces.cs` | none (new interfaces) |
+| `AoLibrary.cs` (not ported) | writes the folder names and link numbers that `indra/newview/aoengine.cpp` reads and writes |
 
 What differs from the source: the inventory is only read (the folders are not made when they are missing, items that are not animation links are passed over instead of being moved to Lost and Found, sort orders are not written back); sets are not edited, imported from notecards or saved; the step each state played last is not kept between runs; an animation is stopped by asking the region, not also on the avatar directly; timers are values read against a clock the caller passes in.

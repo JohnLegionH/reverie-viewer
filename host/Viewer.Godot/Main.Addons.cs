@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Viewer.Addons;
+using Viewer.Core.Actions;
 using Viewer.Core.Diagnostics;
 using Viewer.Core.Inventory;
 using Viewer.Core.Session;
@@ -160,6 +161,20 @@ public partial class Main
 
         public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name) =>
             System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.Rename(folder, name).Submitted);
+
+        /// <summary>Sends the item whole with its new description, as Firestorm numbers a set's links (updateServer). The model
+        /// shows it at once; the folder is not read again, as a read can be answered before the grid applied it.</summary>
+        public System.Threading.Tasks.Task<bool> SetDescriptionAsync(Guid item, string description)
+        {
+            if (session.IsEnded || session.Inventory.Item(item) is not { Permissions: not null } held)
+                return System.Threading.Tasks.Task.FromResult(false);
+            var changed = held with { Description = description };
+            var result = session.Actions.Submit(new InventoryItemUpdateIntent(changed));
+            bool sent = result.Status is ActionStatus.Sent or ActionStatus.OutcomeUnknown;
+            if (sent)
+                session.Inventory.Apply(new InventoryChanged([], [changed], [], []));
+            return System.Threading.Tasks.Task.FromResult(sent);
+        }
 
         public System.Threading.Tasks.Task<bool> MoveToTrashAsync(Guid id, bool isFolder) =>
             System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.Trash(id, confirmed: true).Submitted);

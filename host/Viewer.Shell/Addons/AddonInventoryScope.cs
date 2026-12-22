@@ -75,6 +75,9 @@ internal sealed class AddonInventoryScope(IAddonInventory inventory, IAddonInven
         return inside.Contains(folder) && folder != Scope() ? writer.RenameFolderAsync(folder, name) : Task.FromResult(false);
     }
 
+    public Task<bool> SetDescriptionAsync(Guid item, string description) =>
+        Inside().Any(f => inventory.Items(f).Any(i => i.Id == item)) ? writer.SetDescriptionAsync(item, description) : Task.FromResult(false);
+
     public Task<bool> MoveToTrashAsync(Guid id, bool isFolder)
     {
         var inside = Inside();

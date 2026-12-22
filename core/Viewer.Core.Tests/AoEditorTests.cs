@@ -93,6 +93,13 @@ public partial class AoEditorTests
         public Task<bool> LinkAsync(Guid folder, Guid target, string description) { Writes++; Link(folder, target, description); return Task.FromResult(true); }
         public Task<bool> RenameFolderAsync(Guid folder, string name) { Writes++; FolderById[folder] = (FolderById[folder].Parent, name); return Task.FromResult(true); }
         public Task<bool> MoveToTrashAsync(Guid id, bool isFolder) { Writes++; Trashed.Add(id); return Task.FromResult(true); }
+        public Task<bool> SetDescriptionAsync(Guid item, string description)
+        {
+            Writes++;
+            var held = ItemById[item];
+            ItemById[item] = (held.Parent, held.Item with { Description = description });
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class Services : IAddonServices

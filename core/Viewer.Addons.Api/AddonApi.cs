@@ -123,6 +123,8 @@ public interface IAddonInventoryWriter
     /// <summary>A link in <paramref name="folder"/> to the item <paramref name="target"/> with the description given.</summary>
     Task<bool> LinkAsync(Guid folder, Guid target, string description);
     Task<bool> RenameFolderAsync(Guid folder, string name);
+    /// <summary>(Interface 0.6, not yet public.) Changes the description of an item inside the add-on's folder.</summary>
+    Task<bool> SetDescriptionAsync(Guid item, string description) => Task.FromResult(false);
     /// <summary>Moves an item or a folder inside the add-on's folder to the Trash.</summary>
     Task<bool> MoveToTrashAsync(Guid id, bool isFolder);
 }
