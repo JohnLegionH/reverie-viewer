@@ -360,6 +360,32 @@ public sealed class HostileStreamTests
     }
 
     [Fact]
+    public async Task After_the_limit_of_stuck_decoding_threads_no_more_are_started()
+    {
+        using var release = new ManualResetEventSlim();
+        using var server = new Server(Ok, SilentMp3(), repeat: SilentMp3());
+        using var player = Player();
+        player.StepLimit = TimeSpan.FromMilliseconds(300);
+        int started = 0;
+        player.OpenReader = (_, stream) =>
+        {
+            Interlocked.Increment(ref started);
+            return new Reader((_, _) => { release.Wait(); return 0; }, stream);
+        };
+        try
+        {
+            for (int i = 0; i <= AudioLimits.StuckDecoders; i++)
+            {
+                player.Play(server.Url);
+                await Until(() => player.State == RadioState.Failed);
+            }
+            Assert.Equal(AudioLimits.StuckDecoders, started);
+            Assert.Equal("earlier streams left the decoder stuck", player.Fault?.Why);
+        }
+        finally { release.Set(); }
+    }
+
+    [Fact]
     public async Task A_decoder_that_allocates_past_its_limit_is_stopped() =>
         await DecoderIsStopped(stream => new Reader((s, _) =>
         {
