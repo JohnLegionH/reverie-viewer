@@ -134,7 +134,7 @@ exit 0
     public void A_section_runs_in_one_process_per_backend()
     {
         var r = Run(null, "-EditLookOnly");
-        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(1, r.ExitCode);   // the stand-in draws nothing to compare, so its cases fail, and failed cases fail the run
         var served = r.Launches.Where(IsServe).ToArray();
         Assert.Equal(2, served.Length);   // vulkan and d3d12, started once each
         Assert.Contains(served, l => l.Contains("--rendering-driver vulkan"));
@@ -168,7 +168,7 @@ exit 0
     public void OneProcessPerCase_keeps_the_old_path_with_a_process_for_every_case()
     {
         var r = Run(null, "-EditLookOnly", "-Backends", "vulkan", "-OneProcessPerCase");
-        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(1, r.ExitCode);   // the stand-in draws nothing to compare, so its cases fail, and failed cases fail the run
         Assert.NotEmpty(r.Launches);
         Assert.DoesNotContain(r.Launches, IsServe);
         var by = ServedBy(r.OutDir);
