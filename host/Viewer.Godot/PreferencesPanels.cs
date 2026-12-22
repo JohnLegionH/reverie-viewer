@@ -194,6 +194,11 @@ public sealed partial class PreferencesPanel : VBoxContainer
             content.AddChild(view);
             _views[pageId] = view;
         }
+        // the pages take turns in this place: the window is sized for the largest of them, not for the one showing when it opens
+        content.SetMeta(FloaterFrame.SizedForLargestPage, true);
+        scroll.SetMeta(FloaterFrame.PageAlternative, true);
+        foreach (var view in _views.Values)
+            view.SetMeta(FloaterFrame.PageAlternative, true);
         var box = new VBoxContainer { Name = "page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         scroll.AddChild(box);
 

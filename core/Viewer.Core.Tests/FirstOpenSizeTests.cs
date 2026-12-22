@@ -87,7 +87,7 @@ public class FirstOpenSizeTests
     }
 
     [Fact]
-    public void Fitting_to_content_grows_the_window_but_not_past_85_percent_of_the_main_view_in_height()
+    public void Fitting_to_content_grows_the_window_but_not_past_the_main_view_in_height()
     {
         var m = Manager(null, Screen, Inventory);
         m.Open("inventory");
@@ -96,7 +96,7 @@ public class FirstOpenSizeTests
         m.FitToContent("inventory", 1000, 4000);
         var r = m.RectOf("inventory")!.Value;
         Assert.Equal(1000, r.W, 1);
-        Assert.Equal(1080 * 0.85f, r.H, 1);   // taller content scrolls
+        Assert.Equal(1080, r.H, 1);   // taller content fills the view and scrolls
     }
 
     [Fact]
@@ -138,14 +138,14 @@ public class FirstOpenSizeTests
     }
 
     [Fact]
-    public void A_remembered_place_is_not_grown_to_its_content_only_a_first_opening_is()
+    public void A_remembered_place_smaller_than_its_content_is_grown_to_it_in_width_and_height()
     {
         var settings = new SettingsService(new MemoryStore());
         settings.SetText(SettingsFloaterPlaces.KeyOf("preferences"), "320,160,760,580");
         var m = Manager(new SettingsFloaterPlaces(settings), Screen, Prefs, NoCounterpart);
         m.Open("preferences");
-        Assert.False(m.FitToContent("preferences", 760, 683));
-        Assert.Equal(new UiRect(320, 160, 760, 580), m.RectOf("preferences"));
+        Assert.True(m.FitToContent("preferences", 800, 683));
+        Assert.Equal(new UiRect(320, 160, 800, 683), m.RectOf("preferences"));
         m.Open("addons");
         Assert.True(m.FitToContent("addons", 500, 700));
         Assert.Equal(new UiSize(500, 700), new UiSize(m.RectOf("addons")!.Value.W, m.RectOf("addons")!.Value.H));

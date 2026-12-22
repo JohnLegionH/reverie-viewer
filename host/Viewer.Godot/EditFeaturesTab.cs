@@ -106,8 +106,10 @@ public sealed class EditFeaturesTab
         var physicsGrid = Pairs(page, "physics_grid");
         _gravity = Spin(physicsGrid, _physicsControls, "physics_gravity", "edit.feat.physics_gravity", -1, 28, 1, SendPhysics);
         _friction = Spin(physicsGrid, _physicsControls, "friction", "edit.feat.friction", 0, 255, 0.1, SendPhysics);
-        _density = Spin(physicsGrid, _physicsControls, "density", "edit.feat.density", 1, 22587, 0.1, SendPhysics);
-        _restitution = Spin(physicsGrid, _physicsControls, "restitution", "edit.feat.restitution", 0, 1, 0.01, SendPhysics);
+        // the Density label names the unit ("Density in 100 kg/m^3"), which does not fit the pair column: it and Restitution under it take
+        // a row each, with a label as wide as that text needs
+        _density = Spin(page, _physicsControls, "density", "edit.feat.density", 1, 22587, 0.1, SendPhysics, WideLabelColumn);
+        _restitution = Spin(page, _physicsControls, "restitution", "edit.feat.restitution", 0, 1, 0.01, SendPhysics, WideLabelColumn);
     }
 
     /// <summary>Two columns of name and number, as the official panel pairs them.</summary>
@@ -136,10 +138,13 @@ public sealed class EditFeaturesTab
         return c;
     }
 
-    private SpinBox Spin(Container page, List<Control> group, string name, string key, double min, double max, double step, Action changed)
+    /// <summary>The width of the Density and Restitution labels: wide enough for "Density in 100 kg/m^3" whole at every interface size (the width scales with it).</summary>
+    private const float WideLabelColumn = 156;
+
+    private SpinBox Spin(Container page, List<Control> group, string name, string key, double min, double max, double step, Action changed, float labelColumn = EditPanel.PairLabelColumn)
     {
         var row = new HBoxContainer { Name = name + "_row", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        row.AddChild(new Label { Name = name + "_label", Text = _s.Get(key), CustomMinimumSize = new Vector2(EditPanel.PairLabelColumn, 0), ClipText = true,
+        row.AddChild(new Label { Name = name + "_label", Text = _s.Get(key), CustomMinimumSize = new Vector2(labelColumn, 0), ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, TooltipText = _s.Get(key), MouseFilter = Control.MouseFilterEnum.Stop });
         // the arrows move by the official increment; a value shown or typed keeps its own decimals (a step of 0.5 would round gravity 0.3)
         var s = new SpinBox

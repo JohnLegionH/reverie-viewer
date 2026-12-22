@@ -14,6 +14,7 @@
 #   negative_<backend>      the same with a 40 m hill raised through the core: the diff MUST fail
 #   logincard_<what>_<backend>  the login card at 1152x648: SL's long refusal (card inside the window, above the release line) and the
 #                           two disclosures (panel inside the window), vs their goldens; logincard_long_negative: unbounded status MUST fail
+#   windowfit_<backend>     every window and Preferences page in ten setups: nothing hidden where the view has room; a window that cannot fit says it scrolls
 #   loginscreen_<backend>   the login screen inside the shell, with its theme and a reserved example address (fixtures/ui) vs its golden
 #                           (approved after viewing); loginscreen_negative_<backend>: the pseudo-localised strings, the diff MUST fail
 #   zoo_<backend>: the committed prim zoo (fixtures\prims) vs its golden (PROPOSED until approved after viewing)
@@ -1164,6 +1165,19 @@ function Invoke-LoginCardCases {
         if ($n.Exit -eq 1 -and $n.Json -and $n.Json.logincard -and (-not ($n.Json.logincard.inside -and $n.Json.logincard.above_release) -or $statusOver) -and $n.Json.backend.driver -eq $be) {
             Add-Case "logincard_long_negative_$be" "PASS" "the unbounded status area was rejected: $($n.Json.failures -join ' | ')" $n.Seconds
         } else { Add-Case "logincard_long_negative_$be" "FAIL" "the unbounded status area was not rejected (exit $($n.Exit))" $n.Seconds }
+    }
+}
+
+function Invoke-WindowFitCases {
+    # every window and Preferences page in ten setups (--tr-windowfit): where the main view has room for what a window holds nothing may be
+    # hidden in its scroll areas, also when it opens a second time at a small remembered size; where the content cannot fit the view the
+    # window must say it scrolls. The table of results is kept beside the case's picture folder.
+    foreach ($be in $Backends) {
+        $table = Join-Path $out "windowfit-$be.tsv"
+        $r = Invoke-Render $be "windowfit-$be" "`"--tr-windowfit=$table`"" 600
+        $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.windowfit.rows -gt 0
+        $why = if ($ok) { "$($r.Json.windowfit.rows) rows; $($r.Json.windowfit.cannot_fit) rows where the content cannot fit the view (table: $table)" } else { "exit $($r.Exit): $(@($r.Json.failures) | Select-Object -First 3)" }
+        Add-Case "windowfit_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) $why $r.Seconds
     }
 }
 
@@ -2471,6 +2485,7 @@ Invoke-SharedTextureCases
 Invoke-TeardownCases
 Invoke-LoginScreenCases
 Invoke-LoginCardCases
+Invoke-WindowFitCases
 Invoke-UiSceneCases
 Invoke-UiChromeCases
 Invoke-FloaterDragCases
