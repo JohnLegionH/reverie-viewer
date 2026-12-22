@@ -776,6 +776,7 @@ public partial class TestRender
             shell.SetConnected(true);
             shell.SetBrand(ExampleBranding().Name);
             shell.SetLocation(new LocationParts(null, "Example Region", "128, 128, 30"));
+            Dock.PulseEnabled = false;   // the unread notices make the Notices button pulse on the wall clock; a picture must not depend on when it is taken
             shell.SetUnread(3);
             shell.Shell.Floaters.Open(ChatFeature.NearbyId);
             shell.Shell.Floaters.Open(PeopleFeature.PeopleId);
@@ -940,6 +941,7 @@ public partial class TestRender
         if (scene == "media-settings" && !wrongToken && !sitesView)
             await MediaSettingsFit(shell, pct);   // after the picture: the buttons at the smallest, default and a larger window size
         shell.QueueFree();
+        Dock.PulseEnabled = true;   // off for the in-world scene only; the scenes after this one have it as the viewer does
         if (scene == "preferences" && !wrongToken)
         {
             await PreferencesFit(strings, tokens);
