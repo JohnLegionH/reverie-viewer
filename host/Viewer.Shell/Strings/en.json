@@ -1883,6 +1883,7 @@
   "music.ask.play": "Play",
   "music.ask.dontplay": "Don't play",
   "music.stopped.broken": "The music at {0} was stopped because the stream is broken or too large to play safely.",
+  "music.stopped.format": "The music at {0} is in a format Reverie can't play.",
   "music.refused.localstopped": "The music at {0} was stopped because \"Allow media from my own network\" was switched off.",
   "music.refused.localaddress": "The music at {0} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound.",
   "topbar.media.group": "Parcel media",

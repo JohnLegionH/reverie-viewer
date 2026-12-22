@@ -210,7 +210,7 @@ public partial class Main
         {
             _musicFault = null;
             _musicRefusalBox.Title = strings.Get("music.ask.title");
-            _musicRefusalBox.DialogText = strings.Get("music.stopped.broken", fault.Host);
+            _musicRefusalBox.DialogText = strings.Get(fault.Format ? "music.stopped.format" : "music.stopped.broken", fault.Host);
             PopupQuestion(_musicRefusalBox, MusicAskWidth);
         }
     }

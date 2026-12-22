@@ -22,7 +22,7 @@ public interface IMusicPlayback
     /// <summary>Why the stream was not opened, or was stopped, when its address leads to the person's own network and that is not allowed; null otherwise.</summary>
     MusicRefusal? Refusal => null;
 
-    /// <summary>Why the stream was stopped, when it is broken or passes a limit; null otherwise.</summary>
+    /// <summary>Why the stream was stopped, when it is broken, passes a limit or cannot be played; null otherwise.</summary>
     MusicFault? Fault => null;
 }
 
@@ -71,7 +71,7 @@ public sealed class ParcelMusicController
     /// <summary>The music was not played, or was stopped, because its address leads to the person's own network.</summary>
     public event Action<MusicRefusal>? Refused;
 
-    /// <summary>The music was stopped because its stream is broken or too large.</summary>
+    /// <summary>The music was stopped because its stream is broken or too large, or is in a format that cannot be played.</summary>
     public event Action<MusicFault>? Broken;
 
     public ParcelMusicController(IMusicPlayback playback, IMusicPrefs prefs, IMusicAsker asker)

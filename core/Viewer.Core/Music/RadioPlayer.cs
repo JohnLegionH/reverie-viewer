@@ -13,9 +13,9 @@ public enum RadioState { Idle, Connecting, Playing, Failed, NeedsAnswer }
 /// <summary>Music that was not opened, or was stopped, because its address leads to the person's own network: the host of that address, and whether it was already playing.</summary>
 public sealed record MusicRefusal(string Host, bool Stopped);
 
-/// <summary>Music that was stopped because its stream is broken or passes a limit of <see cref="AudioLimits"/>: the host of its address,
-/// and what was wrong (for the log, not for the person).</summary>
-public sealed record MusicFault(string Host, string Why);
+/// <summary>Music that was stopped because its stream is broken or passes a limit of <see cref="AudioLimits"/>, or is in a format the player
+/// cannot play (<paramref name="Format"/>): the host of its address, and what was wrong (for the log, not for the person).</summary>
+public sealed record MusicFault(string Host, string Why, bool Format = false);
 
 /// <summary>
 /// Plays one internet radio stream at a time into a <see cref="PcmQueue"/>. <see cref="Play"/> takes an http or https address: a station's own
@@ -119,7 +119,8 @@ public sealed class RadioPlayer : IDisposable
     /// <summary>Why the player is in the failed state.</summary>
     public string? Error { get { lock (_gate) return _error; } }
 
-    /// <summary>Why the player is in the failed state, when that is because the stream is broken or passes a limit; null otherwise.</summary>
+    /// <summary>Why the player is in the failed state, when that is because the stream is broken, passes a limit or is in a format the player
+    /// cannot play; null otherwise.</summary>
     public MusicFault? Fault { get { lock (_gate) return _fault; } }
 
     /// <summary>How long one decoding step may take (<see cref="AudioLimits.StepTime"/>; a test sets a shorter one).</summary>
@@ -194,7 +195,7 @@ public sealed class RadioPlayer : IDisposable
         int failures = 0;
         string why = "";
         bool decoderFailed = false;   // the last try ended in the decoder's own exception (on a stream that had ended)
-        void Break(string what) => Set(generation, () => { _state = RadioState.Failed; _error = what; _fault = new MusicFault(start.Host, what); });
+        void Break(string what, bool format = false) => Set(generation, () => { _state = RadioState.Failed; _error = what; _fault = new MusicFault(start.Host, what, format); });
         while (!ct.IsCancellationRequested)
         {
             long before = Output.TotalFrames;
@@ -214,6 +215,12 @@ public sealed class RadioPlayer : IDisposable
             catch (SiteNotAllowedException e)
             {
                 Set(generation, () => { _state = RadioState.NeedsAnswer; _siteNeeded = e.Site; });
+                return;
+            }
+            catch (StreamUnplayable e)
+            {
+                if (!ct.IsCancellationRequested)
+                    Break(e.Message, format: true);
                 return;
             }
             catch (StreamBroken e)
@@ -254,6 +261,9 @@ public sealed class RadioPlayer : IDisposable
     /// <summary>The server answered, but not with a stream this player can read: no point in trying again.</summary>
     private sealed class StreamRefused(string message) : Exception(message);
 
+    /// <summary>The server sent sound in a format the player cannot play: the person is told, and it is not tried again by itself.</summary>
+    private sealed class StreamUnplayable(string what) : Exception(what);
+
     /// <summary>The decoder threw on a stream that had ended or dropped: tried again like any drop.</summary>
     private sealed class DecoderFailed(Exception cause) : Exception("the decoder failed: " + cause.GetType().Name, cause);
 
@@ -279,6 +289,9 @@ public sealed class RadioPlayer : IDisposable
             firstBytes.CancelAfter(FirstBytesTimeout);
             var head = await ReadHead(response.Body, firstBytes.Token);
             string type = response.Header("content-type").ToLowerInvariant();
+            // asked first: the data of a format the player cannot play may hold bytes that look like an MP3 or AAC frame header
+            if (FormatSniffer.Unplayable(head) is { } unplayable)
+                throw new StreamUnplayable(unplayable);
             var format = FormatSniffer.Detect(head);
             if (format == AudioFormat.Unknown)
             {
@@ -289,7 +302,7 @@ public sealed class RadioPlayer : IDisposable
                 if (playlist)
                 {
                     if (text.Contains("#EXT-X-", StringComparison.Ordinal))
-                        throw new StreamRefused("this is an HLS stream, which the player does not read");
+                        throw new StreamUnplayable("an HLS stream");
                     if (++depth > MaxPlaylistDepth)
                         throw new StreamRefused("the playlists lead to more playlists");
                     using var whole = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -308,6 +321,8 @@ public sealed class RadioPlayer : IDisposable
                     target = new UriBuilder(response.Uri) { Path = "/;" }.Uri;
                     continue;
                 }
+                if (FormatSniffer.UnplayableType(type))
+                    throw new StreamUnplayable("a stream sent as " + type);
                 throw new StreamRefused("the address is not an audio stream");
             }
             Set(generation, () => { _resolved = response.Uri; _format = format; });

@@ -385,6 +385,43 @@ public sealed class HostileStreamTests
         finally { release.Set(); }
     }
 
+    /// <summary>The start of an Ogg stream whose first packet names its codec.</summary>
+    private static byte[] OggOf(params byte[] codec) =>
+        Join(OggPage(0, 2, Join(codec, new byte[11]), packetEnds: true), OggPage(1, 0, new byte[200], packetEnds: true));
+
+    public static TheoryData<string, string, byte[]> UnplayableStreams => new()
+    {
+        { "Ogg Opus", "application/ogg", OggOf("OpusHead"u8.ToArray()) },
+        { "Ogg FLAC", "application/ogg", OggOf([0x7F, .. "FLAC"u8]) },
+        { "Ogg Speex", "audio/ogg", OggOf("Speex   "u8.ToArray()) },
+        { "FLAC", "audio/flac", Join("fLaC"u8.ToArray(), new byte[3000]) },
+        { "WAV", "audio/wav", Join("RIFF"u8.ToArray(), new byte[4], "WAVEfmt "u8.ToArray(), new byte[3000]) },
+        { "MP4", "audio/mp4", Join([0, 0, 0, 0x20], "ftypM4A "u8.ToArray(), new byte[3000]) },
+        { "WebM", "audio/webm", Join([0x1A, 0x45, 0xDF, 0xA3], new byte[3000]) },
+        { "Windows Media", "video/x-ms-asf", Join([0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11], new byte[3000]) },
+        { "HLS", "application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\na.ts\n"u8.ToArray() },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnplayableStreams))]
+    public async Task A_stream_in_a_format_that_cannot_be_played_says_so(string format, string type, byte[] body)
+    {
+        using var server = new Server($"HTTP/1.0 200 OK\r\nContent-Type: {type}\r\n\r\n", body, close: true);
+        using var player = Player();
+        await StopsWithFault(player, server);
+        Assert.True(player.Fault!.Format, format + " was called broken: " + player.Fault.Why);
+    }
+
+    [Fact]
+    public async Task A_web_page_is_not_called_a_format()
+    {
+        using var server = new Server("HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n", "<html><body>hello</body></html>"u8.ToArray(), close: true);
+        using var player = Player();
+        player.Play(server.Url);
+        await Until(() => player.State == RadioState.Failed);
+        Assert.Null(player.Fault);
+    }
+
     [Fact]
     public async Task A_decoder_that_allocates_past_its_limit_is_stopped() =>
         await DecoderIsStopped(stream => new Reader((s, _) =>
@@ -461,6 +498,17 @@ public sealed class HostileStreamTests
         Assert.Equal(1, playback.Plays);
         music.Toggle();
         Assert.Equal(2, playback.Plays);
+    }
+
+    [Fact]
+    public void The_viewer_says_a_format_it_cannot_play_in_plain_words()
+    {
+        string root = typeof(HostileStreamTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "RepoRoot").Value!;
+        string words = File.ReadAllText(Path.Combine(root, "host", "Viewer.Shell", "Strings", "en.json"));
+        Assert.Contains("\"music.stopped.format\": \"The music at {0} is in a format Reverie can't play.\"", words);
+        string host = File.ReadAllText(Path.Combine(root, "host", "Viewer.Godot", "Main.Music.cs"));
+        Assert.Contains("\"music.stopped.format\"", host);
     }
 
     [Fact]
