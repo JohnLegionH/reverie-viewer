@@ -51,7 +51,7 @@ public sealed class HelperSandboxTests
     }
 
     [Fact]
-    public void The_running_helper_is_at_low_integrity_with_no_administrator_group_and_no_privileges()
+    public void The_running_helper_is_at_low_integrity_with_no_administrator_group_and_no_privilege_but_passing_through_folders()
     {
         if (!OperatingSystem.IsWindows()) return;
         using var client = Running(Scratch(), []);
