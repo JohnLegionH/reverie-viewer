@@ -210,6 +210,10 @@ public sealed partial class AoAddon : IAddon, IAddonDiagnostics
             case "reload": Reload(); break;
             case "review_add": AddReviewed(); break;
             case "review_cancel": _review = null; Layout(); break;
+            case "pick_state":   // the state whose drop area a tool wants
+                if (_show is not null && Enum.TryParse(text, out AoStateId wanted))
+                    _show.Choose(Array.IndexOf(States, wanted));
+                break;
             case "tab":
                 if (int.TryParse(text, out int page) && page is 0 or 1 && _tabs is not null)
                 {

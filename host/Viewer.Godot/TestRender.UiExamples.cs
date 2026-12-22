@@ -117,7 +117,8 @@ public partial class TestRender
         var view = new AddonWindowView(strings, host, addonId);
         var scroll = new ScrollContainer { Name = "addon_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         scroll.AddChild(view);
-        shell.AddFloater(AddonWindowView.FloaterFor(key, made), scroll);
+        var spec = AddonWindowView.FloaterFor(key, made);
+        shell.AddFloater(spec, scroll);
         view.Bind(made);
         if (setsTab)
             ((AddonTabs)made.Controls.Single(c => c is AddonTabs)).Selected = 1;

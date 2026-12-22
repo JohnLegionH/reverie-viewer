@@ -29,7 +29,7 @@ public partial class AoEditorTests
         Assert.Single(r.Host.Windows, w => w.AddonId == "ao");
         Assert.Equal(["use", "sets", "status", "editor_status", "tabs"], r.Editor.Controls.Select(c => c.Id));
         Assert.Equal(["Animations", "Sets"], Tabs(r).Pages.Select(p => p.Title));
-        Assert.Equal(["set_label", "show", "state_Standing", "anims", "anim_0", "stand_row"], PageIds(r, "animations"));
+        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "stand_row"], PageIds(r, "animations"));
         Assert.Equal(["edit_set", "set_row", "drop", "reload"], PageIds(r, "sets"));
     }
 
@@ -89,6 +89,27 @@ public partial class AoEditorTests
         PickState(r, "Walking");
         Assert.Equal(["▶ walk f", "▶ Dance"],
             Flat(r.Editor.Controls).OfType<AddonButtonRow>().Where(c => c.Id.StartsWith("anim_", StringComparison.Ordinal)).Select(c => c.Buttons[0].Text));
+    }
+
+    [Fact]
+    public void A_link_without_a_number_keeps_the_place_the_engine_plays_it_in()
+    {
+        var r = new Rig();
+        var walking = r.Inv.Folder(r.MainSet, "Walking");
+        r.Inv.Link(walking, r.Dance, "");
+        r.Inv.Link(walking, r.WalkF, "0");
+        r.Settle();
+        PickState(r, "Walking");
+        Assert.Equal(["▶ Dance", "▶ walk f"],
+            Flat(r.Editor.Controls).OfType<AddonButtonRow>().Where(c => c.Id.StartsWith("anim_", StringComparison.Ordinal)).Select(c => c.Buttons[0].Text));
+    }
+
+    [Fact]
+    public void Automation_can_pick_the_state_whose_drop_area_it_wants()
+    {
+        var r = new Rig();
+        r.Host.Diagnose("ao", "pick_state", "Walking");
+        Assert.Contains(Flat(r.Editor.Controls), c => c.Id == "state_Walking");
     }
 
     [Fact]

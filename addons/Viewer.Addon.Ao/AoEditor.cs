@@ -405,22 +405,34 @@ public sealed partial class AoAddon
                 continue;
             if (!found.TryGetValue(state, out var list))
                 found[state] = list = [];
-            // listed in play order: a link's number is in its description, a group's in its folder name (":OR<n>");
-            // a group or a track counts as one entry each, listed by its folder's first animation
-            var entries = inventory.Items(folder.Id).Where(i => i.IsLink).Select(i => (Order: Order(i.Description), Item: i)).ToList();
+            // listed in the order the engine plays them (AoEngine): a link's number is in its description, a group's in its folder
+            // name (":OR<n>"); a group or a track counts as one entry each, listed by its folder's first animation
+            var entries = new List<(int Order, AddonItem Item)>();
+            foreach (var item in inventory.Items(folder.Id).Where(i => i.IsLink))
+                Place(entries, Order(item.Description), item);
             foreach (var sub in inventory.Folders(folder.Id))
             {
+                var members = new List<(int Order, AddonItem Item)>();
+                foreach (var item in inventory.Items(sub.Id).Where(i => i.IsLink))
+                    Place(members, Order(item.Description), item);
                 int at = sub.Name.IndexOf(":OR", StringComparison.Ordinal);
-                int order = Order(at < 0 ? "" : sub.Name[(at + 3)..].Split(':')[0]);
-                entries.AddRange(inventory.Items(sub.Id).Where(i => i.IsLink).OrderBy(i => Order(i.Description)).Take(1).Select(i => (order, i)));
+                if (members.Count > 0)
+                    Place(entries, Order(at < 0 ? "" : sub.Name[(at + 3)..].Split(':')[0]), members[0].Item);
             }
-            list.AddRange(entries.OrderBy(x => x.Order).Select(x => x.Item));
+            list.AddRange(entries.Select(x => x.Item));
         }
         return found;
     }
 
     private static int Order(string text) =>
-        int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : int.MaxValue;
+        int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : -1;
+
+    /// <summary>As the engine places a link: one without a number goes at the end; a numbered one before the first with a higher number.</summary>
+    private static void Place(List<(int Order, AddonItem Item)> list, int order, AddonItem item)
+    {
+        int at = order < 0 ? -1 : list.FindIndex(x => x.Order > order);
+        list.Insert(at < 0 ? list.Count : at, (order, item));
+    }
 
     private void Preview(Guid asset)
     {
@@ -470,7 +482,7 @@ public sealed partial class AoAddon
             drop.Pressed += () => Write(async lib => await lib.RemoveFromStateAsync(item.Id) ? "Moved to the Trash." : "That could not be removed.");
             rows.Add(new AddonButtonRow($"anim_{i}", play, drop));
         }
-        AddonControl[] animationsPage = [_setLabel, _show, zone, new AddonList("anims", [.. rows]), _standRow];
+        AddonControl[] animationsPage = [_setLabel, _show, zone, new AddonList($"anims_{state}", [.. rows]), _standRow];
 
         // the second tab: the sets, importing and reading again
         var setsPage = new List<AddonControl>();
