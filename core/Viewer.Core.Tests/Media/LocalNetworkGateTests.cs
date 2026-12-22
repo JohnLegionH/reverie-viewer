@@ -74,7 +74,7 @@ public sealed class LocalNetworkGateTests
     private static string Moved(string to) => $"HTTP/1.1 302 Found\r\nLocation: {to}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
 
     private static HttpClient Through(SiteGate gate) =>
-        new(new HttpClientHandler { Proxy = new WebProxy(gate.Proxy), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
+        new(new HttpClientHandler { Proxy = TestGate.Proxy(gate), UseProxy = true, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
 
     private sealed class Rig : IDisposable
     {
@@ -87,7 +87,7 @@ public sealed class LocalNetworkGateTests
         public Rig(bool allowLocal, Func<string, bool>? allowed = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null, TimeSpan? upstreamTimeout = null)
         {
             AllowLocal = allowLocal;
-            Gate = new SiteGate(allowed ?? (_ => true), Blocked.Enqueue, upstreamTimeout, refused: (a, why) => Refused.Enqueue((a, why)), allowLocal: () => AllowLocal, resolver: resolver, isLocal: isLocal);
+            Gate = new SiteGate(allowed ?? (_ => true), Blocked.Enqueue, TestGate.Token, upstreamTimeout, refused: (a, why) => Refused.Enqueue((a, why)), allowLocal: () => AllowLocal, resolver: resolver, isLocal: isLocal);
             Client = Through(Gate);
         }
 
@@ -419,7 +419,7 @@ public sealed class LocalNetworkGateTests
     public async Task A_gate_made_with_no_switch_at_all_refuses_local_addresses()
     {
         using var site = new Site();
-        using var gate = new SiteGate(_ => true, _ => { });
+        using var gate = new SiteGate(_ => true, _ => { }, TestGate.Token);
         using var client = Through(gate);
         using var reply = await client.GetAsync($"http://127.0.0.1:{site.Port}/a");
         Assert.Equal(HttpStatusCode.Forbidden, reply.StatusCode);

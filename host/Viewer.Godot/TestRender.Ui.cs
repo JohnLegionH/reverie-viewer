@@ -78,7 +78,7 @@ public partial class TestRender
         "gestures-used", "addons", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
-        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
+        "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
         "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable",
@@ -334,7 +334,8 @@ public partial class TestRender
     /// <summary>The Build window with an example box selected (the Edit tool; a hollowed, twisted box), on an in-memory world with no
     /// session or grid. <paramref name="scene"/>: "build" every section closed (each shows its summary); "build-look" only Look open;
     /// "build-search" a search for "hollow" (the Shape section open on its two rows); the colour picker scenes as "build".</summary>
-    private static Viewer.Shell.Build.EditController ExampleBuild(ShellRoot shell, StringTable strings, string scene = "build", Action<EditPanel>? panelOut = null)
+    private static Viewer.Shell.Build.EditController ExampleBuild(ShellRoot shell, StringTable strings, string scene = "build", Action<EditPanel>? panelOut = null,
+        Action<ActionIntent, Action<System.Numerics.Vector3>>? sent = null)   // told of each message, and able to give the box the size it asked for
     {
         static Guid G(int n) => new($"00000000-0000-4000-8000-{n:D12}");
         var world = new Viewer.Core.World.WorldState(new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "render"));
@@ -349,9 +350,14 @@ public partial class TestRender
             "build-torus" => Viewer.Core.Building.ShapeRules.OfKind(Viewer.Core.Building.PrimKind.Torus),
             _ => Viewer.Core.Meshing.PrimShape.Box with { ProfileHollow = 0.5, PathTwist = 0.5 },
         };
-        world.ApplyObject(sim, new Viewer.Core.World.PrimData(1, G(31), 0, 0, new System.Numerics.Vector3(128.5f, 64.25f, 22.1f),
-            Viewer.Core.Building.EditNumbers.FromEulerDegrees(new System.Numerics.Vector3(0, 0, 30)), new System.Numerics.Vector3(10f, 10f, 0.2f), Interaction: new Viewer.Core.World.PrimInteraction(scene == "build-object" ? Viewer.Core.Interaction.ClickAction.Buy : (byte)0, own), Shape: shape));
-        var edit = new Viewer.Shell.Build.EditController(world, _ => new ActionResult(ActionStatus.Sent));
+        var box = new Viewer.Core.World.PrimData(1, G(31), 0, 0, new System.Numerics.Vector3(128.5f, 64.25f, 22.1f),
+            Viewer.Core.Building.EditNumbers.FromEulerDegrees(new System.Numerics.Vector3(0, 0, 30)), new System.Numerics.Vector3(10f, 10f, 0.2f), Interaction: new Viewer.Core.World.PrimInteraction(scene == "build-object" ? Viewer.Core.Interaction.ClickAction.Buy : (byte)0, own), Shape: shape);
+        world.ApplyObject(sim, box);
+        var edit = new Viewer.Shell.Build.EditController(world, intent =>
+        {
+            sent?.Invoke(intent, size => world.ApplyObject(sim, box with { Scale = size }));
+            return new ActionResult(ActionStatus.Sent);
+        });
         // the region takes media on objects; the media scenes put an example page on the shown face (a neutral address)
         edit.MediaServiceAvailable = () => true;
         if (scene is "build-media" or "media-settings")
@@ -582,6 +588,24 @@ public partial class TestRender
                 shell.AddChild(musicRefusal);
                 Main.ShowMusicRefusalBox(musicRefusal, strings, string.Join(".", 192, 168, 1, 20), scene == "music-refused-localstopped");
                 askShown = musicRefusal;
+                break;
+            case "music-refused-broken":   // the word about a stream stopped as broken or too large: the same box, words and width the viewer sets
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var brokenMusic = Main.BuildMediaRefusal(strings);
+                shell.AddChild(brokenMusic);
+                brokenMusic.Title = strings.Get("music.ask.title");
+                brokenMusic.DialogText = strings.Get("music.stopped.broken", "radio.example.org");
+                Main.PopupQuestion(brokenMusic, 460);
+                askShown = brokenMusic;
+                break;
+            case "music-refused-format":   // the word about a stream in a format the viewer cannot play
+                rig.Viewport.GuiEmbedSubwindows = true;
+                var formatMusic = Main.BuildMediaRefusal(strings);
+                shell.AddChild(formatMusic);
+                formatMusic.Title = strings.Get("music.ask.title");
+                formatMusic.DialogText = strings.Get("music.stopped.format", "radio.example.org");
+                Main.PopupQuestion(formatMusic, 460);
+                askShown = formatMusic;
                 break;
             case "media-refused":   // the word about an https address whose certificate did not pass the checks
             case "media-refused-downgrade":   // and about an https address that sent the viewer on to plain http on the same site

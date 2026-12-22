@@ -733,7 +733,7 @@ public sealed partial class EditController
         if (Take(_undone) is { } step)
         {
             _done.Add(step);
-            step.At = long.MinValue / 2;   // a later change starts its own step
+            step.Action = 0;   // a later change starts its own step
             bool sent = Replay(step.Forward);
             Changed?.Invoke();
             return sent;
@@ -750,6 +750,7 @@ public sealed partial class EditController
     /// <summary>Shift+X, Snap Object XY to Grid: each selected root's x and y go to the nearest grid point.</summary>
     public bool SnapSelectionXY()
     {
+        using var one = OneAction();
         var (origin, turn) = GridFrame();
         var inv = Quaternion.Inverse(turn);
         bool any = false;

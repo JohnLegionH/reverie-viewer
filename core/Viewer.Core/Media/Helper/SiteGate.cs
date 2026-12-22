@@ -72,11 +72,11 @@ public sealed class SiteGate : IDisposable
     /// <param name="allowLocal">Whether an address on the person's own network (loopback, private, link-local and the like: see <see cref="LocalAddresses"/>) may be reached; null or false (the default) refuses it before any connection is made. Read for every request, so a change takes effect at once.</param>
     /// <param name="resolver">How a host name is turned into addresses (default: the system's lookup); a test puts its own here. A name is looked up once for a request, and the gate connects only to an address it has checked.</param>
     /// <param name="isLocal">Which addresses count as local (default: <see cref="LocalAddresses.IsLocal"/>); a test that has only loopback addresses to serve from puts its own here.</param>
-    /// <param name="token">The session's token: a request that does not carry it as Basic proxy credentials (see <see cref="EngineProxy"/>) is answered 407 and nothing else is done with it, so another program on the computer cannot fetch through this gate. Null asks for none (tests of the gate's other rules).</param>
+    /// <param name="token">The session's token: a request that does not carry it as Basic proxy credentials (see <see cref="EngineProxy"/>) is answered 407 and nothing else is done with it, so another program on the computer cannot fetch through this gate. With none, or an empty one, every request is answered so.</param>
     /// <param name="judgeType">True for an address that did not name a video file: an answer is not passed on, not one byte of it, and is told through <c>refused</c> as <see cref="GateRefusal.NotVideo"/>, unless it is a redirect that names where it goes or a success (any 2xx, or 101) whose Content-Type says video (see <see cref="IsVideoType"/>); so a 4xx or 5xx answer, a redirect with no Location and a success of another type are all refused. False (the default) passes answers on as before.</param>
-    public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
+    public SiteGate(Func<string, bool> allowed, Action<Uri> blocked, string? token, TimeSpan? upstreamTimeout = null, int maxConnections = DefaultMaxConnections,
         Action<Uri, GateRefusal>? refused = null, X509Certificate2Collection? testRoots = null, bool judgeType = false,
-        Func<bool>? allowLocal = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null, string? token = null)
+        Func<bool>? allowLocal = null, Func<string, CancellationToken, Task<IPAddress[]>>? resolver = null, Func<IPAddress, bool>? isLocal = null)
     {
         (_allowed, _blocked, _refused, _testRoots, _judgeType) = (allowed, blocked, refused, testRoots, judgeType);
         (_allowLocal, _resolver, _isLocal) = (allowLocal ?? (() => false), resolver ?? ((name, token) => Dns.GetHostAddressesAsync(name, token)), isLocal ?? LocalAddresses.IsLocal);
@@ -121,13 +121,13 @@ public sealed class SiteGate : IDisposable
     /// <summary>The address to give the engine as its http proxy.</summary>
     public Uri Proxy => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
 
-    /// <summary>The address to give the engine as its http proxy, with the gate's token as the password the engine answers the gate's challenge with (the plain address when the gate has no token).</summary>
-    public string EngineProxy => _token is null ? $"http://127.0.0.1:{Proxy.Port}" : $"http://{TokenUser}:{_token}@127.0.0.1:{Proxy.Port}";
+    /// <summary>The address to give the engine as its http proxy, with the gate's token as the password the engine answers the gate's challenge with (the plain address when the gate has no token, and then admits nothing).</summary>
+    public string EngineProxy => string.IsNullOrEmpty(_token) ? $"http://127.0.0.1:{Proxy.Port}" : $"http://{TokenUser}:{_token}@127.0.0.1:{Proxy.Port}";
 
     /// <summary>Whether a request's head carries the gate's token: exactly one Proxy-Authorization header, Basic, with this gate's user and token.</summary>
     private bool Admitted(string[] lines)
     {
-        if (_token is null) return true;
+        if (string.IsNullOrEmpty(_token)) return false;
         string? given = null;
         foreach (var line in lines.Skip(1))
         {

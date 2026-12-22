@@ -12,7 +12,8 @@ public sealed record UpdateFound(string Version, Uri Page, bool Security, bool V
 
 /// <summary>
 /// The opt-in check for a newer release when Reverie starts. The person is asked once, with No as the default; only after a Yes does
-/// a start make the request Check for updates makes, at most once a day. Nothing is downloaded or installed, and a request that
+/// a start make the request Check for updates makes, at most once a day once a request has been answered (one that got no answer is made again at the next start).
+/// Nothing is downloaded or installed, and a request that
 /// fails says nothing. The release notes mark what the notice says with whole lines (see BUILDING.md, "Release notes").
 /// </summary>
 public static class UpdateAtStart
@@ -28,7 +29,7 @@ public static class UpdateAtStart
     /// <summary>A whole line of the release notes that says the release also updates the video pack.</summary>
     public const string VideoPackMarker = "Video-Pack-Update: yes";
 
-    /// <summary>When the last request was made (UTC), kept in the settings file.</summary>
+    /// <summary>When the last answered request was made (UTC), kept in the settings file.</summary>
     public const string LastCheckKey = "check_updates_last";
 
     private static readonly TimeSpan Interval = TimeSpan.FromHours(24);
@@ -74,11 +75,13 @@ public static class UpdateAtStart
     }
 
     /// <summary>
-    /// The start's check: null when the person has not said yes, when a request was made less than a day ago, when the release is not
-    /// newer, and on any failure. The time of the request is stored before it is made, so a failure also waits for the next day.
-    /// Call it where the settings may be written; only the request is awaited.
+    /// The start's check: null when the person has not said yes, when a request was answered less than a day ago, when the release is
+    /// not newer, and on any failure. The time is stored only for a request whose answer could be read, so after a failure the next
+    /// start asks again. <paramref name="write"/> runs that store where the settings may be written (default: where the answer arrives).
+    /// Call this where the settings may be read; only the request is awaited.
     /// </summary>
-    public static Task<UpdateFound?> RunAsync(SettingsService settings, Func<string, Task<(int Status, string? Body)>> get, string currentVersion, DateTimeOffset now)
+    public static Task<UpdateFound?> RunAsync(SettingsService settings, Func<string, Task<(int Status, string? Body)>> get, string currentVersion, DateTimeOffset now,
+        Action<Action>? write = null)
     {
         if (!settings.Get(Settings.CheckForUpdatesAtStart))
             return Task.FromResult<UpdateFound?>(null);
@@ -86,16 +89,20 @@ public static class UpdateAtStart
         if (DateTimeOffset.TryParse(settings.GetText(LastCheckKey), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var last)
             && now >= last && now - last < Interval)
             return Task.FromResult<UpdateFound?>(null);
-        settings.SetText(LastCheckKey, now.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-        return AskAsync(get, currentVersion);
+        string stamp = now.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        Action store = () => settings.SetText(LastCheckKey, stamp);
+        return AskAsync(get, currentVersion, () => { if (write is null) store(); else write(store); });
     }
 
-    private static async Task<UpdateFound?> AskAsync(Func<string, Task<(int Status, string? Body)>> get, string currentVersion)
+    private static async Task<UpdateFound?> AskAsync(Func<string, Task<(int Status, string? Body)>> get, string currentVersion, Action answered)
     {
         try
         {
             var (status, body) = await get(UpdateCheck.LatestReleaseApi).ConfigureAwait(false);
             var result = UpdateCheck.Interpret(status, body, currentVersion);
+            if (result.Outcome == UpdateOutcome.CouldNotCheck)
+                return null;
+            answered();
             if (result.Outcome != UpdateOutcome.Available)
                 return null;
             var lines = Lines(body!);

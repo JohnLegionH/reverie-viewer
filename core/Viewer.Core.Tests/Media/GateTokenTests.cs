@@ -126,6 +126,19 @@ public sealed class GateTokenTests : IDisposable
         NothingHappened();
     }
 
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData(null, "Proxy-Authorization: Basic cmV2ZXJpZTo=\r\n")]
+    [InlineData("", "Proxy-Authorization: Basic cmV2ZXJpZTo=\r\n")]
+    public void A_gate_with_no_token_refuses_everything(string? token, string header)
+    {
+        using var gate = new SiteGate(_ => true, _blocked.Enqueue, allowLocal: () => true, isLocal: _ => true,
+            resolver: (_, _) => { Interlocked.Increment(ref _lookups); return Task.FromResult(new[] { IPAddress.Loopback }); }, token: token);
+        Assert.StartsWith("HTTP/1.1 407 ", Ask(gate, Get, header));
+        NothingHappened();
+    }
+
     [Fact]
     public void With_the_token_the_address_is_fetched_and_the_token_is_not_passed_to_the_site()
     {

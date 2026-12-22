@@ -17,10 +17,10 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "The release's tag (a draft's tag works), for example v0.1.4"
+        description: "The release's tag (a draft's tag works), for example v0.1.5"
         required: true
       version:
-        description: "The version in the package names, for example 0.1.4"
+        description: "The version in the package names, for example 0.1.5"
         required: true
       package_sha256:
         description: "SHA-256 of the linux-x86_64 package as it was built"

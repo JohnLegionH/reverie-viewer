@@ -13,7 +13,7 @@ namespace Viewer.Core.Tests;
 
 /// <summary>
 /// The opt-in update notice: the question asked once (No unless chosen), nothing requested until the answer is Yes, at most one
-/// request a day, silence on failure, and the notice's words from the release's marker lines. No test reaches the internet: the
+/// answered request a day, silence on failure, and the notice's words from the release's marker lines. No test reaches the internet: the
 /// request goes to a stand-in or a server on the loopback address.
 /// </summary>
 public class UpdateAtStartTests
@@ -105,13 +105,24 @@ public class UpdateAtStartTests
     [InlineData(500, "x")]
     [InlineData(200, "not json")]
     [InlineData(0, null)]
-    public async Task An_error_is_silent_and_counts_for_the_day(int status, string? body)
+    public async Task An_error_is_silent_and_the_next_start_tries_again(int status, string? body)
     {
         var (get, asked) = StandIn(status, body);
         var s = Said(true);
         Assert.Null(await UpdateAtStart.RunAsync(s, get, "0.1.0", Noon));
         Assert.Null(await UpdateAtStart.RunAsync(s, get, "0.1.0", Noon.AddHours(1)));
-        Assert.Single(asked);
+        Assert.Equal(2, asked.Count);
+    }
+
+    [Fact]
+    public async Task A_request_that_threw_does_not_count_and_an_answer_after_it_does()
+    {
+        var s = Said(true);
+        Assert.Null(await UpdateAtStart.RunAsync(s, _ => throw new HttpRequestException("offline"), "0.1.0", Noon));
+        var (get, asked) = StandIn(200, Release("v0.1.0"));
+        Assert.Null(await UpdateAtStart.RunAsync(s, get, "0.1.0", Noon.AddMinutes(1)));
+        Assert.Null(await UpdateAtStart.RunAsync(s, get, "0.1.0", Noon.AddMinutes(2)));
+        Assert.Single(asked);   // "nothing newer" is an answer, and counts for the day
     }
 
     [Fact]

@@ -11,14 +11,15 @@ namespace Viewer.Shell.Build;
 /// <summary>
 /// What Ctrl+Z steps back through. For every change the Build window sends, place, turn and size among them, the value the object had is
 /// kept here and sent again. Stock OpenSim's own undo is not used for these: it keeps no state for a second change of size or turn at one
-/// place (UndoState.Compare), so one step back would skip a change. Changes sent close together (one button press, one color drag) are one
-/// step, and so is a whole handle drag. A step for an object that is not selected waits. The region is asked only about an object the
+/// place (UndoState.Compare), so one step back would skip a change. One finished edit is one step, however soon the next follows; the messages
+/// of one call, of one held press (a color drag, a held spinner) or of one handle drag are one step. A step for an object that is not selected waits. The region is asked only about an object the
 /// window has kept no step for: its undo of any other would take back a value the window itself sent again.
 /// </summary>
 public sealed partial class EditController
 {
     private const int UndoDepth = 64;
-    private const long OneActionMs = 250;
+    /// <summary>The number of the press being held (a mouse button or an arrow key on a spinner), 0 when none. Each press has its own.</summary>
+    public Func<long>? HeldPress { get; set; }
 
     private sealed class Step
     {
@@ -26,12 +27,27 @@ public sealed partial class EditController
         public readonly Dictionary<uint, Guid> Objects = new();
         public readonly HashSet<Guid> Roots = new();
         public readonly List<ActionIntent> Back = new(), Forward = new();
-        public long At;
+        public long Action;   // what a later message must share to join this step, 0 nothing
     }
 
     private readonly List<Step> _done = new(), _undone = new();
 
     private Step? _dragStep;   // the step the handle drag under way adds to
+    private long _calls;       // counts the outermost calls that send several messages
+    private int _inCall;
+
+    /// <summary>Everything sent until this is disposed is one step, unless a press is held, which makes its own.</summary>
+    public IDisposable OneAction()
+    {
+        if (_inCall++ == 0)
+            _calls++;
+        return new EndOfCall(this);
+    }
+
+    private sealed class EndOfCall(EditController owner) : IDisposable
+    {
+        public void Dispose() => owner._inCall--;
+    }
 
     // every object a step was ever kept for, and its linkset's root: the region's undo and redo are not asked about these again
     private readonly HashSet<Guid> _kept = new();
@@ -40,9 +56,10 @@ public sealed partial class EditController
     {
         if (back is not { Count: > 0 })
             return;
-        long now = _clock();
+        long press = HeldPress?.Invoke() ?? 0;
+        long action = press != 0 ? press : _inCall > 0 ? -_calls : 0;   // presses count up from 1, calls down from -1
         var step = _manip is not null && _dragStep is not null && _done.Contains(_dragStep) ? _dragStep
-            : _done.Count > 0 && now - _done[^1].At <= OneActionMs ? _done[^1] : null;
+            : action != 0 && _done.Count > 0 && _done[^1].Action == action ? _done[^1] : null;
         if (step is null)
         {
             _done.Add(step = new Step());
@@ -51,7 +68,7 @@ public sealed partial class EditController
         }
         if (_manip is not null)
             _dragStep = step;
-        step.At = now;
+        step.Action = action;
         foreach (var local in locals)
             if (Find(local) is { } o && Find(RootOf(local)) is { } root)
             {

@@ -13,7 +13,7 @@ namespace Viewer.Core.DecodeProbe;
 /// kind, level), its case is written to the work folder, the child is killed with its whole tree, and the next child
 /// starts after that seed. Sources are taken in turn until the time is up.
 ///   fuzz --sources FILE|DIR[...] --seconds N --work DIR [--deadline-ms 10000] [--mem-cap-mib 1536] [--levels 0,2] [--batch 200]
-/// The work folder receives only the cases found and summary.json.
+/// DIR receives only the cases found and summary.json. A run that ran no case exits 1.
 /// </summary>
 public static class DecodeFuzz
 {
@@ -37,13 +37,15 @@ public static class DecodeFuzz
         string slowestCase = "";
         var self = typeof(Program).Assembly.Location;
         var host = Environment.ProcessPath ?? "dotnet";
-        for (int turn = 0; until.Elapsed < budget; turn++)
+        // the dotnet host is given the assembly to run; the probe's own executable (what "dotnet run" starts) is that program already
+        string[] program = Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase) ? [self] : [];
+        for (int turn = 0; sources.Count > 0 && until.Elapsed < budget; turn++)
         {
             int si = turn % sources.Count;
             string src = sources[si];
             int from = next[si], to = from + batch - 1;
             var psi = new ProcessStartInfo(host) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-            foreach (var a in new[] { self, "mutate", "--source", src, "--seeds", $"{from}-{to}", "--levels", levels }) psi.ArgumentList.Add(a);
+            foreach (var a in (string[])[.. program, "mutate", "--source", src, "--seeds", $"{from}-{to}", "--levels", levels]) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
             p.ErrorDataReceived += (_, _) => { };
             p.BeginErrorReadLine();
@@ -115,7 +117,10 @@ public static class DecodeFuzz
         var json = JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(Path.Combine(work, "summary.json"), json);
         Console.Out.WriteLine(json);
-        return 0;
+        if (cases > 0)
+            return 0;
+        Console.Error.WriteLine("fuzz ran no case");
+        return 1;
     }
 
     private static void Kill(Process p)

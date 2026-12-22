@@ -161,6 +161,48 @@ public sealed class MediaMessageTests
     }
 
     [Fact]
+    public async Task A_newer_version_drops_the_waiting_request_it_replaces()
+    {
+        var hold = new TaskCompletionSource<IReadOnlyList<FaceMediaEntry>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new ConcurrentQueue<Guid>();
+        using var fetcher = new PrimMediaFetcher<object>((_, id, _) => { asked.Enqueue(id); return hold.Task; }, (_, _, _, _) => { }, (_, _) => Task.CompletedTask);
+        var sim = new object();
+        fetcher.Want(sim, Guid.NewGuid(), "v1");
+        fetcher.Want(sim, Guid.NewGuid(), "v1");
+        await Until(() => asked.Count == 2);
+        var waiting = Guid.NewGuid();
+        for (int version = 1; version <= 50; version++)
+            Assert.True(fetcher.Want(sim, waiting, "v" + version));
+        await Until(() => fetcher.Outstanding <= 3);
+        Assert.Equal(3, fetcher.Outstanding);   // two being fetched, one waiting
+        Assert.True(fetcher.Forget(waiting));
+        await Until(() => fetcher.Outstanding <= 2);
+        Assert.Equal(2, fetcher.Outstanding);   // a removed object's waiting request goes too
+        Assert.Equal(2, asked.Count);
+    }
+
+    [Fact]
+    public async Task The_queue_is_capped_and_an_object_turned_away_is_taken_on_its_next_update()
+    {
+        var hold = new TaskCompletionSource<IReadOnlyList<FaceMediaEntry>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var got = new ConcurrentQueue<Guid>();
+        using var fetcher = new PrimMediaFetcher<object>((_, _, _) => hold.Task, (_, id, _, _) => got.Enqueue(id), (_, _) => Task.CompletedTask);
+        var sim = new object();
+        int taken = 0;
+        for (int i = 0; i < PrimMediaFetcher<object>.MaxOutstanding + 50; i++)
+            if (fetcher.Want(sim, Guid.NewGuid(), "v1")) taken++;
+        Assert.Equal(PrimMediaFetcher<object>.MaxOutstanding, taken);
+        Assert.Equal(PrimMediaFetcher<object>.MaxOutstanding, fetcher.Outstanding);
+        var late = Guid.NewGuid();
+        Assert.False(fetcher.Want(sim, late, "v1"));
+        hold.SetResult([]);
+        await Until(() => fetcher.Outstanding == 0);
+        Assert.True(fetcher.Want(sim, late, "v1"));
+        await Until(() => got.Contains(late));
+        Assert.Contains(late, got);
+    }
+
+    [Fact]
     public async Task An_object_whose_media_was_removed_gets_no_late_answer_and_is_asked_about_again_later()
     {
         var answer = new TaskCompletionSource<IReadOnlyList<FaceMediaEntry>?>();

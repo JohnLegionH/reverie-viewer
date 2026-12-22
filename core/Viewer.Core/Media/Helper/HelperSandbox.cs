@@ -176,7 +176,7 @@ internal static class HelperSandbox
             if (logon is null) throw new HelperRefusedException("the viewer's token names no logon", 1312);
             try
             {
-                Check(CreateRestrictedToken(own, 0x1 /* no privileges */, disabled.Count, [.. disabled], 0, IntPtr.Zero,
+                Check(CreateRestrictedToken(own, 0x1 /* DISABLE_MAX_PRIVILEGE: every privilege but passing through folders goes */, disabled.Count, [.. disabled], 0, IntPtr.Zero,
                     0, [], out var reduced), "a restricted token");
 
                 var label = new SidAndAttributes { Sid = Sid(LowIntegrity, held), Attributes = 0x20 };

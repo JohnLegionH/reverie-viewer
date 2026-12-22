@@ -144,6 +144,7 @@ public sealed partial class EditController
     /// the counts match. True when anything was sent.</summary>
     public bool PasteFaces()
     {
+        using var one = OneAction();
         var targets = FaceTargets();
         if (_clipFaces is not { Count: > 0 } clip || targets.Count != 1 || !Access(targets[0].Prim.Id.LocalId).CanReshape)
             return false;

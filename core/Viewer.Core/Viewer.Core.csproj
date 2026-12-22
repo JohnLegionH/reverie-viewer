@@ -8,7 +8,7 @@
   -->
   <PropertyGroup>
     <RootNamespace>Viewer.Core</RootNamespace>
-    <Version>0.1.4</Version>
+    <Version>0.1.5</Version>
     <AssemblyName>Viewer.Core</AssemblyName>
     <!-- JoltPhysicsSharp 2.19.x HeightFieldShapeSettings takes float*. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -54,6 +54,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Viewer.Core.Tests" />
     <InternalsVisibleTo Include="Viewer.Core.LifecycleSmoke" />
+    <InternalsVisibleTo Include="Viewer.Core.DecodeProbe" />
   </ItemGroup>
 
   <ItemGroup>

@@ -299,7 +299,7 @@
         "dependencies": {
           "JoltPhysics.Native": "[1.0.4, 1.0.4]",
           "Viewer.Addons.Api": "[0.1.0, )",
-          "Viewer.Core": "[0.1.4, )",
+          "Viewer.Core": "[0.1.5, )",
           "Viewer.Motion": "[0.1.0, )",
           "Viewer.Overrider": "[0.1.0, )"
         }

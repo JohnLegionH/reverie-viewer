@@ -38,6 +38,7 @@ public sealed partial class EditController
     /// the official viewer's setIsFlexible does.</summary>
     public bool SetFlexible(bool on, FlexibleParams? settings = null)
     {
+        using var one = OneAction();
         if (Reshapable() is not { } id || Find(id) is not { } o || !FeatureRules.CanFlex(o.Shape))
             return false;
         int wanted = on ? FeatureRules.PathFlexible : FeatureRules.PathLine;
@@ -79,6 +80,7 @@ public sealed partial class EditController
     /// <summary>The physics shape type and values for every selected prim that may be modified, each with its own flags.</summary>
     public bool SetPhysics(PhysicsParams physics)
     {
+        using var one = OneAction();
         var p = FeatureRules.Clamp(physics);
         bool any = false;
         foreach (var l in ModifiablePrims())
@@ -94,6 +96,7 @@ public sealed partial class EditController
     /// <summary>The material (Stone 0 to Rubber 6) for every selected prim that may be modified.</summary>
     public bool SetMaterial(int material)
     {
+        using var one = OneAction();
         if (material is < 0 or > 6)
             return false;
         bool any = false;

@@ -359,6 +359,8 @@ function Esc([string]$s) { [System.Security.SecurityElement]::Escape($s) }
 # nothing on purpose.
 function Exit-Render([int]$code) {
     Write-JUnit
+    # a failed case fails the run, whichever section ends it
+    if ($code -eq 0 -and @($cases | Where-Object Status -eq "FAIL").Count -gt 0) { $code = 1 }
     # a case with no result never reads as a pass; a case with no golden fails the run only under -FailOnNoGolden
     if ($code -eq 0 -and (@($cases | Where-Object Status -eq "NO RESULT").Count -gt 0 -or ($FailOnNoGolden -and @($cases | Where-Object Status -eq "NO GOLDEN").Count -gt 0))) { $code = 1 }
     if (-not $PlanOnly -and @($cases | Where-Object Status -ne "SKIP").Count -eq 0) {
@@ -749,7 +751,7 @@ function Invoke-UiSceneCases {
     # every interface window and the in-world frame, each on its own, in the Classic look on each backend; the login screen and the in-world
     # frame also in High contrast. Goldens: fixtures\ui\golden-ui-<scene>-<look>-<backend>.png (-Propose writes a missing one; approved after
     # viewing). The negative control draws the in-world frame with the accent and the text colour replaced (--tr-alter=wrongtoken): the diff MUST fail.
-    $scenes = @("inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog", "permission", "inspect", "land", "personal", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview", "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "build", "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting", "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue", "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo", "gestures-used", "addons", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv", "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog", "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200", "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off", "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200", "media-hint-pack", "media-note-novideo", "media-note-packbusy", "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable", "preferences-videopack-removing", "preferences-videopack-removefailed", "preferences-videopack-removefailed-150", "preferences-videopack-removefailed-200", "preferences-videopack-none-150", "preferences-videopack-none-200", "preferences-videopack-installed-150", "preferences-videopack-installed-200", "hover", "hover-150", "hover-200", "hover-off", "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200")
+    $scenes = @("inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog", "permission", "inspect", "land", "personal", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview", "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "build", "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting", "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue", "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo", "gestures-used", "addons", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv", "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog", "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200", "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off", "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200", "media-hint-pack", "media-note-novideo", "media-note-packbusy", "preferences-videopack-none", "preferences-videopack-installed", "preferences-videopack-downloading", "preferences-videopack-unavailable", "preferences-videopack-removing", "preferences-videopack-removefailed", "preferences-videopack-removefailed-150", "preferences-videopack-removefailed-200", "preferences-videopack-none-150", "preferences-videopack-none-200", "preferences-videopack-installed-150", "preferences-videopack-installed-200", "hover", "hover-150", "hover-200", "hover-off", "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200")
     $plan = @()
     if ($UiSceneOnly) { $scenes = @($scenes | Where-Object { $_ -eq $UiSceneOnly }) }
     foreach ($sc in $scenes) { $plan += ,@($sc, "classic") }
@@ -866,6 +868,18 @@ function Invoke-FloaterDragCases {
             $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $c -and -not @($c.problems).Count
             Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $(@($c.steps).Count) steps$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + (@($r.Json.failures) -join ' | ') })" $r.Seconds
         }
+    }
+}
+
+function Invoke-HeldPressCases {
+    # the Build window's undo steps (--tr-heldpress), with input events given to the engine, never to the desktop: a held size spinner is one step,
+    # two drags in the face colour picker are two, two quick clicks are two, and a press released outside the window does not join the next edit.
+    foreach ($be in $Backends) {
+        $name = "ui_build_heldpress_$be"
+        $r = Invoke-Render $be "heldpress-$be" "--tr-heldpress"
+        $c = $r.Json.held_press
+        $ok = $r.Exit -eq 0 -and $r.Json.backend.driver -eq $be -and $c -and @($c.steps).Count -eq 4 -and -not @($c.problems).Count
+        Add-Case $name ($(if ($ok) { "PASS" } else { "FAIL" })) "backend=$($r.Json.backend.driver) $(@($c.steps) -join ' | ')$(if (-not $ok) { '; exit ' + $r.Exit + ' ' + (@($r.Json.failures) -join ' | ') })" $r.Seconds
     }
 }
 
@@ -1835,6 +1849,7 @@ if ($UiChromeOnly) {   # -UiChromeOnly: just the interface-size cases (to propos
     Invoke-UiChromeCases
     Invoke-FloaterDragCases
     Invoke-ColourWindowCases
+    Invoke-HeldPressCases
     Exit-Render 0
 }
 if ($UiOnly) {   # -UiOnly: just the interface scene cases (to propose or check their goldens)
@@ -1842,6 +1857,7 @@ if ($UiOnly) {   # -UiOnly: just the interface scene cases (to propose or check 
     Invoke-UiChromeCases
     Invoke-FloaterDragCases
     Invoke-ColourWindowCases
+    Invoke-HeldPressCases
     Exit-Render 0
 }
 if ($DialogOnly) {   # -DialogOnly: just the script dialog cases (to propose or check their goldens)
@@ -2488,6 +2504,7 @@ Invoke-UiSceneCases
 Invoke-UiChromeCases
 Invoke-FloaterDragCases
 Invoke-ColourWindowCases
+Invoke-HeldPressCases
 Invoke-HandleCases
 Invoke-ProportionsCases
 

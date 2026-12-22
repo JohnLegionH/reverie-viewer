@@ -113,7 +113,7 @@ exit 0
         };
         if (extraEnv is not null) foreach (var (k, v) in extraEnv) env[k] = v;
         int code; string output;
-        try { (code, output) = ChildProcess.Run("powershell.exe", args, TimeSpan.FromMinutes(4), env); }
+        try { (code, output) = ChildProcess.Run("powershell.exe", args, ChildProcess.HangLimit, env); }
         catch (TimeoutException e) { code = -1; output = e.Message; }
         string[] calls = File.Exists(launches) ? File.ReadAllLines(launches) : [];
         string junitPath = Path.Combine(outDir, "Render.junit.xml");
@@ -134,7 +134,7 @@ exit 0
     public void A_section_runs_in_one_process_per_backend()
     {
         var r = Run(null, "-EditLookOnly");
-        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(1, r.ExitCode);   // the stand-in draws nothing to compare, so its cases fail, and failed cases fail the run
         var served = r.Launches.Where(IsServe).ToArray();
         Assert.Equal(2, served.Length);   // vulkan and d3d12, started once each
         Assert.Contains(served, l => l.Contains("--rendering-driver vulkan"));
@@ -168,7 +168,7 @@ exit 0
     public void OneProcessPerCase_keeps_the_old_path_with_a_process_for_every_case()
     {
         var r = Run(null, "-EditLookOnly", "-Backends", "vulkan", "-OneProcessPerCase");
-        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(1, r.ExitCode);   // the stand-in draws nothing to compare, so its cases fail, and failed cases fail the run
         Assert.NotEmpty(r.Launches);
         Assert.DoesNotContain(r.Launches, IsServe);
         var by = ServedBy(r.OutDir);
@@ -249,7 +249,7 @@ exit 0
             "Write-Output ('HARNESS=' + $r.HarnessError + ' EXIT=' + $r.Exit + ' DETAIL=' + $r.HarnessDetail)\r\n";
         string path = Path.Combine(root, "fn.ps1");
         File.WriteAllText(path, script);
-        var (_, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], TimeSpan.FromMinutes(1));
+        var (_, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path], ChildProcess.HangLimit);
         _out.WriteLine(output);
         Assert.Contains("HARNESS=True EXIT=97", output);
         Assert.Contains("could not put the request in place", output);
@@ -323,7 +323,7 @@ exit 0
         string source = Environment.GetEnvironmentVariable("NV_RENDER_TOOLS_UNDER_TEST") is { Length: > 0 } other ? other : Path.Combine(TestPaths.RepoRoot, "tools");
         string script = Path.Combine(root, "fn.ps1");
         File.WriteAllText(script, ". '" + Path.Combine(source, "render-serve.ps1").Replace("'", "''") + "'\r\n" + body + "\r\n");
-        var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], TimeSpan.FromMinutes(1));
+        var (code, output) = ChildProcess.Run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], ChildProcess.HangLimit);
         _out.WriteLine(output);
         return output;
     }

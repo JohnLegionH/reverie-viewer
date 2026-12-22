@@ -29,6 +29,52 @@ public class ContentStoreTests : IDisposable
 
     private static byte[] Data(int n, int seed) { var b = new byte[n]; new Random(seed).NextBytes(b); return b; }
 
+    [Theory]
+    [InlineData((long)ContentStore.MaxEntryFileBytes + 1)]
+    [InlineData(2_200_000_000L)]
+    public void An_entry_file_longer_than_any_entry_is_a_miss_and_is_not_read_into_memory(long length)
+    {
+        var store = Store();
+        var v = store.View("grid-a", "s1");
+        var id = Guid.NewGuid();
+        v.Put("texture", id, Secret);
+        string file = Assert.Single(Directory.GetFiles(_root, "*.nvc"));
+        using (var fs = new FileStream(file, FileMode.Open, FileAccess.Write)) fs.SetLength(length);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        bool hit = true;
+        var error = Record.Exception(() => hit = v.TryGet("texture", id, out _));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Null(error);
+        Assert.False(hit);
+        Assert.True(allocated < 1 << 20, $"{allocated} bytes allocated");
+        Assert.Equal(1, store.CorruptEntriesRemoved);
+    }
+
+    [Fact]
+    public void A_file_without_the_entry_mark_is_not_read_into_memory()
+    {
+        var store = Store();
+        var v = store.View("grid-a", "s1");
+        var id = Guid.NewGuid();
+        v.Put("texture", id, Secret);
+        string file = Assert.Single(Directory.GetFiles(_root, "*.nvc"));
+        using (var fs = new FileStream(file, FileMode.Open, FileAccess.Write)) { fs.Write("XXXXX"u8); fs.SetLength(32 << 20); }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.False(v.TryGet("texture", id, out _));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 1 << 20, $"{allocated} bytes allocated");
+    }
+
+    [Fact]
+    public void Bytes_too_long_for_an_entry_are_not_stored()
+    {
+        var v = Store().View("grid-a", "s1");
+        var id = Guid.NewGuid();
+        v.Put("texture", id, new byte[ContentStore.MaxEntryFileBytes]);
+        Assert.False(v.TryGet("texture", id, out _));
+        Assert.Empty(Directory.GetFiles(_root, "*.nvc"));
+    }
+
     [Fact]
     public void An_entry_round_trips_and_nothing_is_plaintext_at_rest()
     {

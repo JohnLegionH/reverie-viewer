@@ -428,6 +428,8 @@ public partial class TestRender : Node
             return await AoTabsRun();   // the overrider's window and its tabs: everything in view (TestRender.AoTabs.cs)
         if (Array.IndexOf(args, "--tr-buildkeys") >= 0)
             return await BuildKeysRun();   // the keyboard after a value is set in the Build window (TestRender.BuildKeys.cs)
+        if (Array.IndexOf(args, "--tr-heldpress") >= 0)
+            return await HeldPressRun();   // one held press is one undo step, with events given to the engine (TestRender.HeldPress.cs)
         if (Arg(args, "--tr-windowfit=") is { } fitOut)
             return await WindowFitRun(fitOut);   // every window and Preferences page in ten setups: nothing hidden where the view has room (TestRender.WindowFit.cs)
         if (Arg(args, "--tr-ui=") is { } uiScene)
