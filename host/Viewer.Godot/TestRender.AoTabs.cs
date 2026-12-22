@@ -21,6 +21,9 @@ public partial class TestRender
         "state_Standing", "state_Walking",
     ];
 
+    /// <summary>The controls for a state's cycle, time and order, and for a set's own options.</summary>
+    private static readonly string[] AoOptionControls = ["order_row", "cycle", "random", "cycle_time", "default_set", "sit_override", "mouselook_stand"];
+
     /// <summary>
     /// --tr-aotabs: the overrider's window, with a set in the inventory, opened in views of 1920x1009, 2560x1369, 1707x913 (the same
     /// screen at 150 %) and 1200x660 units: at most 360 wide, every control of the earlier windows there, and on both tabs, also with
@@ -56,6 +59,8 @@ public partial class TestRender
             var seen = new HashSet<string>(view.FindChildren("*", "Control", true, false).Select(n => n.Name.ToString()));
             foreach (var id in OldAoControls.Where(id => id != "state_Walking" && !seen.Contains(id)))
                 _failures.Add($"{tag}: the control '{id}' of the earlier windows does not exist");
+            foreach (var id in AoOptionControls.Where(id => !seen.Contains(id)))
+                _failures.Add($"{tag}: the control '{id}' does not exist");
             bool small = h < 600;
             foreach (var tab in new[] { "animations", "sets" })
             {
