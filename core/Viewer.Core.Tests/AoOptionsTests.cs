@@ -76,6 +76,54 @@ public partial class AoEditorTests
     }
 
     [Fact]
+    public void Leaving_the_time_box_saves_the_time_as_Enter_does()
+    {
+        var r = new Rig();
+        var standing = r.Inv.Path("#Firestorm", "#AO", "Main:**", "Standing");
+        var time = Assert.IsType<AddonTextField>(Only(r, "cycle_time"));
+        r.Run(() => { time.Type("8"); time.Leave(); });
+        r.Settle();
+        Assert.Equal("Standing:CT8.00", NameOf(r, standing));
+    }
+
+    [Fact]
+    public void The_time_box_writes_only_a_time_that_differs_from_the_saved_one()
+    {
+        var r = new Rig();
+        var time = Assert.IsType<AddonTextField>(Only(r, "cycle_time"));
+        int before = r.Inv.Writes;
+        r.Run(() => time.Leave());
+        r.Settle();
+        Assert.Equal(before, r.Inv.Writes);
+        r.Run(() => { time.Type("8"); time.Submit(); });
+        r.Settle();
+        int saved = r.Inv.Writes;
+        Assert.True(saved > before);
+        r.Run(() => time.Leave());
+        r.Settle();
+        Assert.Equal(saved, r.Inv.Writes);
+    }
+
+    [Theory]
+    [InlineData("-1", true)]
+    [InlineData("soon", true)]
+    [InlineData("1000", false)]
+    [InlineData("", false)]
+    public void A_time_that_is_not_valid_goes_back_to_the_last_good_one(string typed, bool enter)
+    {
+        var r = new Rig();
+        var time = Assert.IsType<AddonTextField>(Only(r, "cycle_time"));
+        r.Run(() => { time.Type("7.5"); time.Submit(); });
+        r.Settle();
+        int writes = r.Inv.Writes;
+        r.Run(() => { time.Type(typed); if (enter) time.Submit(); else time.Leave(); });
+        r.Settle();
+        Assert.Equal(writes, r.Inv.Writes);
+        Assert.Equal("7.5", Assert.IsType<AddonTextField>(Only(r, "cycle_time")).Value);
+        Assert.Contains("0 to 999", r.Control<AddonLabel>("editor_status").Text);
+    }
+
+    [Fact]
     public void Playback_follows_the_cycle_and_the_time_set_here()
     {
         var r = new Rig();

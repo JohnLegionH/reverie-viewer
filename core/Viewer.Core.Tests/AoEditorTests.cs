@@ -26,7 +26,10 @@ public partial class AoEditorTests
         public readonly List<Guid> Trashed = [];
         public int Writes;
         public Guid RootId { get; } = Guid.NewGuid();
-        public bool IsComplete(Guid folder) => true;
+        /// <summary>Folders whose contents the grid has not given yet, and the writes it refuses.</summary>
+        public readonly HashSet<Guid> Incomplete = [];
+        public Func<string, bool> Refuses = _ => false;
+        public bool IsComplete(Guid folder) => !Incomplete.Contains(folder);
         public void Fetch(Guid folder) { }
         /// <summary>When on, folders made through the writer stay out of sight until <see cref="Arrive"/> (the grid's answer comes later).</summary>
         public bool Lag;
@@ -90,8 +93,8 @@ public partial class AoEditorTests
             if (Lag) _unseen.Add(id);
             return Task.FromResult(id);
         }
-        public Task<bool> LinkAsync(Guid folder, Guid target, string description) { Writes++; Link(folder, target, description); return Task.FromResult(true); }
-        public Task<bool> RenameFolderAsync(Guid folder, string name) { Writes++; FolderById[folder] = (FolderById[folder].Parent, name); return Task.FromResult(true); }
+        public Task<bool> LinkAsync(Guid folder, Guid target, string description) { Writes++; if (Refuses("link")) return Task.FromResult(false); Link(folder, target, description); return Task.FromResult(true); }
+        public Task<bool> RenameFolderAsync(Guid folder, string name) { Writes++; if (Refuses(name)) return Task.FromResult(false); FolderById[folder] = (FolderById[folder].Parent, name); return Task.FromResult(true); }
         public Task<bool> MoveToTrashAsync(Guid id, bool isFolder) { Writes++; Trashed.Add(id); return Task.FromResult(true); }
         public Task<bool> SetDescriptionAsync(Guid item, string description)
         {

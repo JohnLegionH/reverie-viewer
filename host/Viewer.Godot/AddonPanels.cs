@@ -407,6 +407,7 @@ public sealed partial class AddonWindowView : BoxContainer
                 // Enter and Esc in the field are the add-on's to answer (a name prompt makes or cancels on them)
                 edit.SetMeta(ShellRoot.TakesEscapeMeta, true);
                 edit.TextSubmitted += _ => _host.Run(_addonId, field.Submit);
+                edit.FocusExited += () => { if (!_syncing) _host.Run(_addonId, field.Leave); };
                 edit.GuiInput += e =>
                 {
                     if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })

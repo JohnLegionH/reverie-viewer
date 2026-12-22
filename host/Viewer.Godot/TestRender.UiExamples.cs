@@ -35,7 +35,7 @@ public partial class TestRender
         private int _made = 100;
         private Guid Next() => new($"00000000-0000-4000-8000-{++_made:D12}");
 
-        public ExampleAoInventory()
+        public ExampleAoInventory(int moreStands = 0)
         {
             Guid ao = Folder(Folder(RootId, "#Firestorm"), "#AO"), main = Folder(ao, "Main:**");
             Folder(Folder(ao, "Dancing"), "Standing");
@@ -43,6 +43,8 @@ public partial class TestRender
             string[] stands = ["Relaxed stand", "Weight on one leg", "Looking around, a long animation name that is cut"];
             for (int i = 0; i < stands.Length; i++)
                 Link(standing, stands[i], i);
+            for (int i = 0; i < moreStands; i++)
+                Link(standing, $"Another stand {i + 1}", stands.Length + i);
             Guid walking = Folder(main, "Walking");
             Link(walking, "Easy walk", 0);
         }
@@ -82,7 +84,7 @@ public partial class TestRender
     {
         // the overrider's window is drawn with sets to show: "addon-ao" its first tab, "addon-ao-sets" its second
         bool overrider = scene.StartsWith("addon-ao", StringComparison.Ordinal), setsTab = scene.StartsWith("addon-ao-sets", StringComparison.Ordinal);
-        var services = new RenderAddonServices { Sets = overrider ? new ExampleAoInventory() : null };
+        var services = new RenderAddonServices { Sets = overrider ? new ExampleAoInventory(scene == "addon-ao-long" ? 30 : 0) : null };
         var host = new AddonHost(services, new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "render"))
         {
             Restraints = new RlvGate(new RenderRlvWorld(), (_, _) => true),

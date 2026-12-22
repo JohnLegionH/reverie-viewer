@@ -81,6 +81,9 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
 {
     public const string FirestormFolder = "#Firestorm", AoFolder = "#AO", UnsortedFolder = "Unsorted";
 
+    /// <summary>The longest inventory name a grid keeps: it cuts a longer one short, and the options at its end with it.</summary>
+    public const int MaxNameLength = 63;
+
     // set options this editor sets; any other option of a set (":**" for the default set) is kept after them
     private static readonly string[] SetFlags = ["SO", "SM", "DM"];
 
@@ -119,36 +122,55 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
     public async Task<Guid> NewSetAsync(string name)
     {
         name = name.Trim();
-        if (!NameUsable(name, except: Guid.Empty))
+        if (!NameUsable(name, except: Guid.Empty) || name.Length > MaxNameLength)
             return Guid.Empty;
         Guid ao = await EnsureAoFolderAsync();
         return ao == Guid.Empty ? Guid.Empty : await _writer.CreateFolderAsync(ao, name);
     }
 
-    /// <summary>A copy of a set under a new name: the same states and options, with new links to the same animations.</summary>
-    public async Task<Guid> DuplicateSetAsync(Guid set, string name)
+    /// <summary>True when the set's folder and every folder in it have their contents; those that do not are asked for. A copy
+    /// made before then would be missing what has not arrived.</summary>
+    public bool IsWholeSetKnown(Guid set)
+    {
+        bool known = true;
+        if (!_inventory.IsComplete(set))
+        {
+            _inventory.Fetch(set);
+            known = false;
+        }
+        foreach (var folder in _inventory.Folders(set))
+            known &= IsWholeSetKnown(folder.Id);
+        return known;
+    }
+
+    /// <summary>A copy of a set under a new name: the same states and options, with new links to the same animations. Refused
+    /// while the set is still loading. <paramref name="incomplete"/> is called when a link or folder could not be made.</summary>
+    public async Task<Guid> DuplicateSetAsync(Guid set, string name, Action? incomplete = null)
     {
         name = name.Trim();
         if (!NameUsable(name, except: Guid.Empty) || SetName(set) is not { } sourceName)
             return Guid.Empty;
         // the copy is never the default set
         var copyName = new AoFolderName(name, sourceName.Options.Where(o => o != "**").ToArray());
+        if (copyName.Format().Length > MaxNameLength || !IsWholeSetKnown(set))
+            return Guid.Empty;
         Guid copy = await _writer.CreateFolderAsync(FindAoFolder(), copyName.Format());
-        if (copy != Guid.Empty)
-            await CopyContentsAsync(set, copy);
+        if (copy != Guid.Empty && !await CopyContentsAsync(set, copy))
+            incomplete?.Invoke();
         return copy;
     }
 
-    private async Task CopyContentsAsync(Guid from, Guid to)
+    private async Task<bool> CopyContentsAsync(Guid from, Guid to)
     {
+        bool all = true;
         foreach (var item in _inventory.Items(from).Where(i => i.IsLink))
-            await _writer.LinkAsync(to, item.LinkedId, item.Description);
+            all &= await _writer.LinkAsync(to, item.LinkedId, item.Description);
         foreach (var folder in _inventory.Folders(from))
         {
             Guid made = await _writer.CreateFolderAsync(to, folder.Name);
-            if (made != Guid.Empty)
-                await CopyContentsAsync(folder.Id, made);
+            all &= made != Guid.Empty && await CopyContentsAsync(folder.Id, made);
         }
+        return all;
     }
 
     /// <summary>Renames a set and keeps its options.</summary>
@@ -157,7 +179,8 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
         name = name.Trim();
         if (!NameUsable(name, except: set) || SetName(set) is not { } found)
             return false;
-        return await _writer.RenameFolderAsync(set, (found with { Name = name }).Format());
+        string wanted = (found with { Name = name }).Format();
+        return wanted.Length <= MaxNameLength && await _writer.RenameFolderAsync(set, wanted);
     }
 
     /// <summary>Moves a set's folder to the Trash; refused unless the user confirmed.</summary>
@@ -200,20 +223,38 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
 
     public async Task<bool> SetStateOptionsAsync(Guid set, AoStateId state, bool cycle, bool random, float cycleTime)
     {
-        Guid folder = _inventory.Folders(set).FirstOrDefault(f => StateNames.GetStateByName(AoFolderName.Parse(f.Name).Name)?.Num == state).Id;
-        var name = folder == Guid.Empty ? new AoFolderName(StateNames.GetState(state).Name, []) : AoFolderName.Parse(NameOf(set, folder));
-        var options = new List<string>();
-        if (cycleTime > 0)
-            options.Add("CT" + cycleTime.ToString("F2", CultureInfo.InvariantCulture));
-        if (cycle) options.Add("CY");
-        if (random) options.Add("RN");
-        options.AddRange(name.Options.Where(o => o is not ("CY" or "RN") && !o.StartsWith("CT", StringComparison.Ordinal)));
-        string wanted = (name with { Options = options }).Format();
+        // more than one folder can stand for a state ("Stand" and "Standing"): each is given the same options
+        var folders = _inventory.Folders(set).Where(f => StateNames.GetStateByName(AoFolderName.Parse(f.Name).Name)?.Num == state).ToList();
+        string Wanted(AoFolderName name)
+        {
+            var options = new List<string>();
+            if (cycleTime > 0)
+                options.Add("CT" + cycleTime.ToString("F2", CultureInfo.InvariantCulture));
+            if (cycle) options.Add("CY");
+            if (random) options.Add("RN");
+            options.AddRange(name.Options.Where(o => o is not ("CY" or "RN") && Time(o) is null));
+            return (name with { Options = options }).Format();
+        }
         // a state with no folder yet gets one that already carries its options: a folder just made may not be listed for a while
-        return folder == Guid.Empty
-            ? await _writer.CreateFolderAsync(set, wanted) != Guid.Empty
-            : await _writer.RenameFolderAsync(folder, wanted);
+        if (folders.Count == 0)
+        {
+            string made = Wanted(new AoFolderName(StateNames.GetState(state).Name, []));
+            return made.Length <= MaxNameLength && await _writer.CreateFolderAsync(set, made) != Guid.Empty;
+        }
+        var renames = folders.Select(f => (f.Id, Old: f.Name, New: Wanted(AoFolderName.Parse(f.Name)))).ToList();
+        if (renames.Any(r => r.New.Length > MaxNameLength))
+            return false;
+        bool done = true;
+        foreach (var (id, old, renamed) in renames)
+            if (renamed != old)
+                done &= await _writer.RenameFolderAsync(id, renamed);
+        return done;
     }
+
+    /// <summary>The seconds of a cycle time option ("CT10.00"); null for any other option.</summary>
+    private static float? Time(string option) =>
+        option.StartsWith("CT", StringComparison.Ordinal) && float.TryParse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds)
+            ? seconds : null;
 
     /// <summary>The options in a set folder's name; all off when the folder is not a set.</summary>
     public AoSetOptions SetOptions(Guid set)
@@ -238,7 +279,7 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
                     cycle = true;
                 else if (option == "RN")
                     random = true;
-                else if (option.StartsWith("CT", StringComparison.Ordinal) && float.TryParse(option[2..], NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds))
+                else if (Time(option) is { } seconds)
                     time = seconds;
             }
         }
@@ -252,14 +293,18 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
         if (!sets.Any(s => s.Id == set))
             return false;
         bool done = true;
-        foreach (var (id, name) in sets)
+        // the set being marked goes first: when its mark cannot be written, the others keep theirs
+        foreach (var (id, name) in sets.OrderByDescending(s => s.Id == set))
         {
             bool marked = name.Options.Contains("**");
             bool wanted = id == set ? isDefault : marked && !isDefault;
             if (marked == wanted)
                 continue;
             string[] options = wanted ? [.. name.Options, "**"] : [.. name.Options.Where(o => o != "**")];
-            done &= await _writer.RenameFolderAsync(id, (name with { Options = options }).Format());
+            string renamed = (name with { Options = options }).Format();
+            done &= renamed.Length <= MaxNameLength && await _writer.RenameFolderAsync(id, renamed);
+            if (!done && id == set)
+                return false;
         }
         return done;
     }
@@ -308,6 +353,15 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
         if (from < 0 || to < 0 || to >= steps.Count || to == from)
             return false;
         (steps[from], steps[to]) = (steps[to], steps[from]);
+        string Numbered(Guid group, string number)
+        {
+            var name = AoFolderName.Parse(NameOf(stateFolder, group));
+            string[] options = ["OR" + number, .. name.Options.Where(o => !o.StartsWith("OR", StringComparison.Ordinal))];
+            return (name with { Options = options }).Format();
+        }
+        if (steps.Select((step, index) => (step, index)).Any(s => s.step.IsGroup && s.step.Order != s.index
+            && Numbered(s.step.Id, s.index.ToString(CultureInfo.InvariantCulture)).Length > MaxNameLength))
+            return false;
         bool done = true;
         for (int index = 0; index < steps.Count; index++)
         {
@@ -320,9 +374,7 @@ public sealed class AoLibrary(IAoInventory inventory, IAoInventoryWriter writer)
                 done &= await _writer.SetDescriptionAsync(step.Id, number);
                 continue;
             }
-            var name = AoFolderName.Parse(NameOf(stateFolder, step.Id));
-            string[] options = ["OR" + number, .. name.Options.Where(o => !o.StartsWith("OR", StringComparison.Ordinal))];
-            done &= await _writer.RenameFolderAsync(step.Id, (name with { Options = options }).Format());
+            done &= await _writer.RenameFolderAsync(step.Id, Numbered(step.Id, number));
         }
         return done;
     }

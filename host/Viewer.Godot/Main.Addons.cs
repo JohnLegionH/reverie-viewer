@@ -163,10 +163,7 @@ public partial class Main
         /// is built from it.</summary>
         public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name)
         {
-            if (session.IsEnded || session.Inventory.Folder(folder) is not { } held || !Actions.Rename(folder, name).Submitted)
-                return System.Threading.Tasks.Task.FromResult(false);
-            session.Inventory.Apply(new InventoryChanged([held with { Name = name.Replace('|', ' ').Trim() }], [], [], []));
-            return System.Threading.Tasks.Task.FromResult(true);
+            return System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.RenameFolderShown(folder, name).Submitted);
         }
 
         /// <summary>Sends the item whole with its new description, as Firestorm numbers a set's links (updateServer). The model
@@ -179,7 +176,7 @@ public partial class Main
             var result = session.Actions.Submit(new InventoryItemUpdateIntent(changed));
             bool sent = result.Status is ActionStatus.Sent or ActionStatus.OutcomeUnknown;
             if (sent)
-                session.Inventory.Apply(new InventoryChanged([], [changed], [], []));
+                session.Inventory.ShowLocally(new InventoryChanged([], [changed], [], []));
             return System.Threading.Tasks.Task.FromResult(sent);
         }
 

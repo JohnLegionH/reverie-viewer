@@ -684,6 +684,10 @@ public sealed class AddonTextField(string id) : AddonControl(id)
     public void Submit() => Submitted?.Invoke();
     /// <summary>The viewer calls this when the user presses Esc in the field.</summary>
     public void Cancel() => Cancelled?.Invoke();
+    /// <summary>Raised when the keyboard leaves the field, however it left.</summary>
+    public event Action? Left;
+    /// <summary>The viewer calls this when the field loses the keyboard.</summary>
+    public void Leave() => Left?.Invoke();
     /// <summary>Asks the viewer to put the keyboard in this field.</summary>
     public void Focus() { FocusRequests++; FocusRequested?.Invoke(); }
 }

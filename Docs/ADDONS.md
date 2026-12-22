@@ -222,7 +222,7 @@ throws. The mouse wheel scrolls the window rather than moving the slider; with t
 viewer draws in its own style: `AddonLabel`, `AddonButton` (`Pressed`), `AddonToggle` (`Toggled`), `AddonChoice` (a list
 to pick from, `Chosen`), `AddonButtonRow`, `AddonTextField` (a one-line text box; `Value` is what the user typed) and
 `AddonDropZone` (a place the user drops rows dragged from the inventory window on; `Dropped` gives each animation or
-folder dropped, as `AddonDropped`: its id, whether it is a folder, and its name). A text field also raises `Submitted`
+folder dropped, as `AddonDropped`: its id, whether it is a folder, and its name). A text field raises `Left` when the keyboard leaves it, and `Submitted`
 when the user presses Enter in it and `Cancelled` on Esc, and its `Focus()` asks for the keyboard. Changing a control's
 `Text`, `Enabled`, `On`, `Items`, `Selected` or `Value` redraws it; `Insert`, `Remove` and `SetControls` change a
 window's controls. A long window scrolls. `AddMenuItem(label, action)` adds an item to the Me menu; a label of the form

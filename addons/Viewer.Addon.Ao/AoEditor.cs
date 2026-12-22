@@ -120,8 +120,9 @@ public sealed partial class AoAddon
         _cycle.Toggled += on => SaveStateOptions(o => o with { Cycle = on });
         _random = new AddonToggle("random") { Text = "Random order" };
         _random.Toggled += on => SaveStateOptions(o => o with { Random = on });
-        _cycleTime = new AddonTextField("cycle_time") { Text = "Cycle time in seconds (Enter saves):" };
+        _cycleTime = new AddonTextField("cycle_time") { Text = "Cycle time in seconds:" };
         _cycleTime.Submitted += SaveCycleTime;
+        _cycleTime.Left += SaveCycleTime;
         _cycleTime.Cancelled += () => { _timeShown = null; Layout(); };
         _defaultSet = new AddonToggle("default_set") { Text = "Default set" };
         _defaultSet.Toggled += on => SaveOptions(async (lib, set) => await lib.SetDefaultSetAsync(set, on));
@@ -191,14 +192,24 @@ public sealed partial class AoAddon
         }
         var prompt = _prompt;
         _prompt = Prompt.None;
-        const string Refused = "Choose a name no other set has, without a colon.";
+        const string Refused = NameRefused;
         switch (prompt)
         {
             case Prompt.New:
                 Write(async lib => Picked(await lib.NewSetAsync(name)) ? $"Set \"{name}\" made." : $"No set was made: \"{name}\" is taken or has a colon. " + Refused);
                 break;
             case Prompt.Copy:
-                Write(async lib => EditedSet() is { } set && Picked(await lib.DuplicateSetAsync(set, name)) ? $"Set copied as \"{name}\"." : "No copy was made. " + Refused);
+                Write(async lib =>
+                {
+                    if (EditedSet() is not { } set)
+                        return "Make a set first.";
+                    if (!lib.IsWholeSetKnown(set))
+                        return "No copy was made: your inventory is still loading that set. Try again in a moment.";
+                    bool short_ = false;
+                    if (!Picked(await lib.DuplicateSetAsync(set, name, () => short_ = true)))
+                        return "No copy was made. " + Refused;
+                    return short_ ? $"\"{name}\" was made, but not all of the set could be copied into it." : $"Set copied as \"{name}\".";
+                });
                 break;
             case Prompt.Rename:
                 Rename(name);
@@ -256,15 +267,22 @@ public sealed partial class AoAddon
         return sets is [var first, ..] ? first.Id : null;
     }
 
+    private const string NameRefused = "Choose a name no other set has, without a colon, and no more than 63 characters with the set's options.";
+
     private void Rename(string name)
     {
         Write(async lib =>
         {
+            bool inUse = EditedSet() is { } edited && _engine?.CurrentSet?.InventoryId == edited;
             if (EditedSet() is not { } set || !await lib.RenameSetAsync(set, name))
-                return "Choose a name no other set has, without a colon.";
-            _context?.SetSetting(SetKey, name);
-            if (_engine is { } engine)
-                engine.SavedSetName = name;
+                return NameRefused;
+            // only the set in use is remembered by its name
+            if (inUse)
+            {
+                _context?.SetSetting(SetKey, name);
+                if (_engine is { } engine)
+                    engine.SavedSetName = name;
+            }
             return "Set renamed.";
         });
     }
@@ -291,8 +309,14 @@ public sealed partial class AoAddon
             || !(seconds >= 0 && seconds <= 999))
         {
             Status("Type a number of seconds from 0 to 999. 0 means no timed change.");
+            _timeShown = null;   // the field goes back to the time that is saved
+            Layout();
             return;
         }
+        // leaving a field nobody typed in, or leaving it after Enter, writes nothing
+        if (Library() is { } library && EditedSet() is { } edited
+            && Math.Abs(library.StateOptions(edited, _shown).CycleTime - seconds) < 0.005f)
+            return;
         _timeShown = null;
         SaveStateOptions(o => o with { CycleTime = seconds });
     }
@@ -572,9 +596,11 @@ public sealed partial class AoAddon
             var yes = new AddonButton("confirm_yes") { Text = "Move it to the Trash" };
             var no = new AddonButton("confirm_no") { Text = "Keep it" };
             Guid target = _confirmRemove;
+            // the question names the set it removes, whichever set is being edited by now
+            string? doomed = setFolders.Where(s => s.Id == target).Select(s => s.Name.Name).FirstOrDefault();
             yes.Pressed += () => { _confirmRemove = Guid.Empty; Write(async lib => await lib.RemoveSetAsync(target, confirmed: true) ? "Set moved to the Trash." : "That set could not be removed."); };
             no.Pressed += () => { _confirmRemove = Guid.Empty; Layout(); };
-            setsPage.Add(new AddonLabel("confirm_text") { Text = $"Remove \"{setName}\"? Its folder goes to the Trash; nothing is purged." });
+            setsPage.Add(new AddonLabel("confirm_text") { Text = $"Remove \"{doomed}\"? Its folder goes to the Trash; nothing is purged." });
             setsPage.Add(new AddonButtonRow("confirm_row", yes, no));
         }
         setsPage.Add(_drop);

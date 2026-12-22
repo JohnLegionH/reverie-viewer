@@ -285,7 +285,7 @@ The window has the switch and the set list at the top, and two tabs below them. 
 - Drop animations or a folder from your inventory onto the drop area to add them to that state.
 - To change the order, press an animation's ▶ button to choose it, then press **Move up** or **Move down**.
 - **Cycle** makes the state change from one animation to the next. **Random order** picks them at random while Cycle is on.
-- **Cycle time in seconds** is how long each one plays (0 to 999; 0 means no timed change). Press Enter to save it.
+- **Cycle time in seconds** is how long each one plays (0 to 999; 0 means no timed change). It is saved when you press Enter or leave the box; anything else in the box goes back to the saved time. A set or state name, with its options, can be at most 63 characters.
 
 ### The Sets tab
 

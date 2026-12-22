@@ -101,9 +101,70 @@ public partial class TestRender
             rig.Viewport.QueueFree();
             await Frames(2);
         }
+        await AoListKeepsItsPlace(strings);
+        await AoTimeSavedOnLeaving(strings);
         foreach (var f in _failures)
             GD.Print("FAIL " + f);
         GD.Print($"ao tabs: {_failures.Count} failures");
         return _failures.Count == 0 ? 0 : 1;
+    }
+
+    private async Task<(ShellRoot Shell, SubViewport Viewport, AddonWindowView? View)> AoOpen(StringTable strings, string scene)
+    {
+        var rig = MakeRig(new Vector2I(1707, 913));
+        var shell = new ShellRoot(new ShellController(strings, () => { })) { FixedClockText = TestClockText };
+        rig.Viewport.AddChild(shell);
+        await Frames(2);
+        ExampleAddons(shell, strings, scene);
+        await Frames(8);
+        return (shell, rig.Viewport, shell.FindChildren("addon_window", "", true, false).FirstOrDefault() as AddonWindowView);
+    }
+
+    /// <summary>A long list of animations, scrolled down, stays where it was when a press redraws the window.</summary>
+    private async Task AoListKeepsItsPlace(StringTable strings)
+    {
+        var (shell, viewport, view) = await AoOpen(strings, "addon-ao-long");
+        ScrollContainer? List() => view?.FindChild("anim_0", true, false)?.GetParent()?.GetParent() as ScrollContainer;
+        if (List() is not { } before)
+            _failures.Add("ao list: no list of animations");
+        else
+        {
+            before.ScrollVertical = 200;
+            await Frames(4);
+            int at = before.ScrollVertical;
+            (view!.FindChild("anim_12", true, false)?.FindChild("anim_12_play", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+            await Frames(8);
+            var after = List();
+            if (at == 0 || after is null || after == before)
+                _failures.Add($"ao list: the check did not scroll ({at}) or did not redraw the list");
+            else if (after.ScrollVertical != at)
+                _failures.Add($"ao list: scrolled to {at}, after a redraw at {after.ScrollVertical}");
+        }
+        shell.QueueFree();
+        viewport.QueueFree();
+        await Frames(2);
+    }
+
+    /// <summary>The cycle time field tells the add-on when the keyboard leaves it, so what was typed is taken without Enter.</summary>
+    private async Task AoTimeSavedOnLeaving(StringTable strings)
+    {
+        var (shell, viewport, view) = await AoOpen(strings, "addon-ao");
+        if (view?.FindChild("cycle_time", true, false)?.FindChildren("*", nameof(LineEdit), true, false).FirstOrDefault() is not LineEdit edit)
+            _failures.Add("ao time: no cycle time field");
+        else
+        {
+            edit.GrabFocus();
+            await Frames(2);
+            edit.Text = "soon";
+            edit.EmitSignal(LineEdit.SignalName.TextChanged, edit.Text);
+            edit.ReleaseFocus();
+            await Frames(4);
+            // a time that is not valid goes back to the saved one as soon as the field is left
+            if (edit.Text != "0")
+                _failures.Add($"ao time: left with '{edit.Text}' in it, expected the saved '0'");
+        }
+        shell.QueueFree();
+        viewport.QueueFree();
+        await Frames(2);
     }
 }

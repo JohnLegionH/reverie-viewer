@@ -200,6 +200,22 @@ public sealed class InventoryActions
             : Run(new InventoryMoveIntent(id, item.ParentId, newName), item.ParentId);
     }
 
+    /// <summary>Renames a folder and shows the new name at once without reading the parent again, for a caller whose next change
+    /// is built from the name: a read sent straight after the rename can be answered before the grid has applied it.</summary>
+    public InventoryActionResult RenameFolderShown(Guid id, string newName)
+    {
+        if (WhyNotRename(id) is { } why)
+            return Refused(why);
+        if (_model.Folder(id) is not { } folder)
+            return Refused("inventory.not_found");
+        var intent = new InventoryFolderRenameIntent(id, folder.ParentId, (int)folder.Kind, newName);
+        var result = _submit(intent);
+        bool sent = result.Status is ActionStatus.Sent or ActionStatus.OutcomeUnknown;
+        if (sent)
+            _model.ShowLocally(new InventoryChanged([folder with { Name = newName.Replace('|', ' ').Trim() }], [], [], []));
+        return new InventoryActionResult(sent, result.Code ?? (result.Issues is { Count: > 0 } issues ? issues[0].Code : null), result);
+    }
+
     public InventoryActionResult Move(Guid id, Guid newParent)
     {
         if (WhyNotMove(id, newParent) is { } why)
