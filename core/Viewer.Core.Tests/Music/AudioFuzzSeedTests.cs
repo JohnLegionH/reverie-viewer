@@ -33,6 +33,32 @@ public sealed class AudioFuzzSeedTests
         Assert.Contains("PLAY Failed a decoding step took too long", output);
     }
 
+    /// <summary>The probe's own executable is what <c>dotnet run</c> starts; the driver's children must run their cases from there too.</summary>
+    [Fact]
+    public void The_fuzz_driver_started_as_its_own_executable_runs_cases()
+    {
+        var (exit, output) = Drive("5");
+        Assert.DoesNotContain("HIT crash", output);
+        Assert.DoesNotContain("\"cases\": 0,", output);
+        Assert.True(exit == 0, output);
+    }
+
+    [Fact]
+    public void A_fuzz_run_that_runs_no_case_fails()
+    {
+        var (exit, output) = Drive("0");
+        Assert.Contains("\"cases\": 0,", output);
+        Assert.True(exit != 0, output);
+    }
+
+    private static (int Exit, string Output) Drive(string seconds)
+    {
+        string executable = Path.ChangeExtension(Probe(), OperatingSystem.IsWindows() ? ".exe" : null);
+        var work = Directory.CreateTempSubdirectory("audio-fuzz-").FullName;
+        return ChildProcess.Run(executable, new[] { "audio-fuzz", "--format", "mp3", "--sources", Path.Combine(AppContext.BaseDirectory, "Music", "Data", "tone.mp3"),
+            "--seconds", seconds, "--batch", "5", "--work", work }, TimeSpan.FromMinutes(2));
+    }
+
     private static string Probe() => Path.Combine(typeof(AudioFuzzSeedTests).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
         .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "DecodeProbeDir").Value!, "Viewer.Core.DecodeProbe.dll");
 

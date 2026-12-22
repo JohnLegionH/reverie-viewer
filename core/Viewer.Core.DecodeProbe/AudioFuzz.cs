@@ -19,7 +19,7 @@ namespace Viewer.Core.DecodeProbe;
 /// Lines: "START seed:kind", then "RESULT seed:kind outcome ms alloc_mib". An outcome is "ok", "limit:why" (a limit stopped it) or
 /// "decoder:ExceptionType" (the decoder threw, which the viewer turns into a stopped stream). A hit is what the guard did not stop:
 /// a case past the deadline, a child past the memory cap or ended, or a case that allocated more than 256 MiB.
-/// Only the inputs of the hits and summary.json are written to DIR.
+/// Only the inputs of the hits and summary.json are written to DIR. A run of audio-fuzz that ran no case exits 1.
 /// </summary>
 public static class AudioFuzz
 {
@@ -240,13 +240,15 @@ public static class AudioFuzz
         long cases = 0, slowest = 0, mostAllocated = 0, peak = 0;
         var self = typeof(Program).Assembly.Location;
         var host = Environment.ProcessPath ?? "dotnet";
-        for (int turn = 0; until.Elapsed < budget; turn++)
+        // the dotnet host is given the assembly to run; the probe's own executable (what "dotnet run" starts) is that program already
+        string[] program = Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase) ? [self] : [];
+        for (int turn = 0; sources.Count > 0 && until.Elapsed < budget; turn++)
         {
             int si = turn % sources.Count;
             string src = sources[si];
             int from = next[si], to = from + batch - 1;
             var psi = new ProcessStartInfo(host) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-            foreach (var a in new[] { self, "audio-mutate", "--format", format, "--source", src, "--seeds", $"{from}-{to}" }) psi.ArgumentList.Add(a);
+            foreach (var a in (string[])[.. program, "audio-mutate", "--format", format, "--source", src, "--seeds", $"{from}-{to}"]) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
             p.ErrorDataReceived += (_, _) => { };
             p.BeginErrorReadLine();
@@ -317,7 +319,10 @@ public static class AudioFuzz
         var json = JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(Path.Combine(work, "summary.json"), json);
         Console.Out.WriteLine(json);
-        return 0;
+        if (cases > 0)
+            return 0;
+        Console.Error.WriteLine("audio-fuzz ran no case");
+        return 1;
     }
 
     private static void Keep(string work, string source, int seed, string format, string what)
