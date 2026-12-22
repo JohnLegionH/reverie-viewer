@@ -58,12 +58,17 @@ public class LocaleAddInTests : IDisposable
         Assert.Equal(leftOut, exclude.Contains("native_locale/*"));
     }
 
-    /// <summary>A made-up export folder: the add-in beside the program and a pack that names its extension file.</summary>
-    private string MadeUpExport(bool dll, bool named, bool spoiled = false)
+    /// <summary>
+    /// A made-up export folder: the add-in beside the program, and a pack that holds the extension file's path as a line of the
+    /// engine's extension list ("listed"), only as the file's own entry, which loads nothing ("entry"), or not at all ("none").
+    /// </summary>
+    private string MadeUpExport(bool dll, string pack, bool spoiled = false)
     {
-        var dir = Path.Combine(_dir, $"export-{dll}-{named}-{spoiled}");
+        const string path = "res://native_locale/reverie_locale.gdextension";
+        var dir = Path.Combine(_dir, $"export-{dll}-{pack}-{spoiled}");
         Directory.CreateDirectory(dir);
-        File.WriteAllBytes(Path.Combine(dir, "Reverie.pck"), Encoding.ASCII.GetBytes(named ? "x res://native_locale/reverie_locale.gdextension y" : "x y"));
+        var holds = pack switch { "listed" => $"x {path}\ny", "entry" => $"x {path}\0y", _ => "x y" };
+        File.WriteAllBytes(Path.Combine(dir, "Reverie.pck"), Encoding.ASCII.GetBytes(holds));
         if (dll)
         {
             Assert.True(File.Exists(Repo(Dll)), "the built add-in is missing: " + Dll);
@@ -88,17 +93,18 @@ public class LocaleAddInTests : IDisposable
     }
 
     [Theory]
-    [InlineData("windows", true, true, false, 0)]
-    [InlineData("windows", false, true, false, 1)]   // the library is missing
-    [InlineData("windows", true, false, false, 1)]   // the pack does not name the extension, so the engine would not load it
-    [InlineData("windows", true, true, true, 1)]     // not the committed build
-    [InlineData("linux", false, false, false, 0)]
-    [InlineData("linux", true, false, false, 1)]
-    [InlineData("linux", false, true, false, 1)]
-    public void TheExportCheck(string os, bool dll, bool named, bool spoiled, int exit)
+    [InlineData("windows", true, "listed", false, 0)]
+    [InlineData("windows", false, "listed", false, 1)]  // the library is missing
+    [InlineData("windows", true, "entry", false, 1)]    // the path is in the pack but not in the extension list: not loaded
+    [InlineData("windows", true, "listed", true, 1)]    // not the committed build
+    [InlineData("linux", false, "none", false, 0)]
+    [InlineData("linux", true, "none", false, 1)]
+    [InlineData("linux", false, "listed", false, 1)]
+    [InlineData("linux", false, "entry", false, 1)]
+    public void TheExportCheck(string os, bool dll, string pack, bool spoiled, int exit)
     {
         if (!OperatingSystem.IsWindows()) return;
-        var run = RunCheck(MadeUpExport(dll, named, spoiled), os);
+        var run = RunCheck(MadeUpExport(dll, pack, spoiled), os);
         Assert.True(run.Exit == exit, $"exit {run.Exit}, expected {exit}: {run.Output}");
     }
 }
