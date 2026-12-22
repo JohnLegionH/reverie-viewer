@@ -41,7 +41,7 @@ The viewer tries Vulkan first, then Direct3D 12. If your choice is not good enou
 
 Use `--backend=vulkan` for Vulkan. Use `--backend=auto` to go back to the viewer's own choice. The two dashes before `--backend` matter. This choice lasts for one run.
 
-Once the viewer is open, you can keep the choice: **Me > Preferences…** (Ctrl+P), **Graphics**, **Rendering backend**. Choose **Automatic**, **Vulkan** or **Direct3D 12**, then press **OK** and start the viewer again. The same page says which backend is in use. Direct3D 12 is for Windows. Linux uses Vulkan.
+Once the viewer is open, you can keep the choice: **Me > Preferences…** (Ctrl+P), **Graphics**, the **Advanced** tab, **Rendering backend**. Choose **Automatic**, **Vulkan** or **Direct3D 12**, then press **OK** and start the viewer again. The same page says which backend is in use. Direct3D 12 is for Windows. Linux uses Vulkan.
 
 If the viewer has to use another backend than the one you chose, it tells you once in your notifications.
 
@@ -103,7 +103,7 @@ The main file is `settings.json`. The folder also holds your grid list (`grids.j
 
 ### Reset settings
 
-**One page of Preferences.** Open **Me > Preferences…** (Ctrl+P), click the page, and choose **Reset to defaults**. On the **Interface** page it is called **Reset to preset**. Then press **OK**.
+**One page of Preferences.** Open **Me > Preferences…** (Ctrl+P), click the category, and choose **Reset to defaults**. In the **Interface** category it is called **Reset to preset**. Then press **OK**.
 
 **All settings.**
 

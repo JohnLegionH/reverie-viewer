@@ -158,7 +158,7 @@ You can pick a different sky for yourself. Nobody else sees your choice.
 
 To go back to what the region sends, choose **Use Shared Environment**.
 
-Your choice stays when you teleport, and is kept for the next login until you choose **Use Shared Environment**; turn off **Keep my sky choice for the next login** under **Preferences > Graphics** to start each login on the region's sky. **Use the region's sky again after a teleport** (also under Graphics) puts the region's own sky back each time a teleport ends. That one starts off. If a sky cannot be loaded, the sky you had stays.
+Your choice stays when you teleport, and is kept for the next login until you choose **Use Shared Environment**; turn off **Keep my sky choice for the next login** under **Preferences > Graphics > Advanced** to start each login on the region's sky. **Use the region's sky again after a teleport** (on the same tab) puts the region's own sky back each time a teleport ends. That one starts off. If a sky cannot be loaded, the sky you had stays.
 
 ### The F9 cycle
 
@@ -251,7 +251,7 @@ There is no setting for the wall in Preferences yet.
 
 ### Region restarts
 
-Regions restart now and then. Before one does, the grid sends a warning. The viewer shows it as a notice, with the grid's own words, and plays the "Region restart" sound. You can change that sound in **Preferences > Sound**.
+Regions restart now and then. Before one does, the grid sends a warning. The viewer shows it as a notice, with the grid's own words, and plays the "Region restart" sound. You can change that sound in **Preferences > Sound > World sounds**.
 
 ## Next
 
