@@ -412,6 +412,27 @@ public sealed class HostileStreamTests
         Assert.True(player.Fault!.Format, format + " was called broken: " + player.Fault.Why);
     }
 
+    public static TheoryData<string, byte[]> FirstByteSignatures => new()
+    {
+        { "FLAC", Join("fLaC"u8.ToArray(), new byte[3000]) },
+        { "WAV", Join("RIFF"u8.ToArray(), new byte[4], "WAVEfmt "u8.ToArray(), new byte[3000]) },
+        { "MP4", Join([0, 0, 0, 0x20], "ftypM4A "u8.ToArray(), new byte[3000]) },
+        { "WebM or Matroska", Join([0x1A, 0x45, 0xDF, 0xA3], new byte[3000]) },
+        { "Windows Media", Join([0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11], new byte[3000]) },
+    };
+
+    /// <summary>Stations often send a content type that names no format, so the first bytes must be enough.</summary>
+    [Theory]
+    [MemberData(nameof(FirstByteSignatures))]
+    public async Task A_format_is_told_by_its_first_bytes_alone(string format, byte[] body)
+    {
+        using var server = new Server("HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n", body, close: true);
+        using var player = Player();
+        await StopsWithFault(player, server);
+        Assert.True(player.Fault!.Format, format + " was called broken: " + player.Fault.Why);
+        Assert.Contains(format, player.Fault.Why);
+    }
+
     [Fact]
     public async Task A_web_page_is_not_called_a_format()
     {
