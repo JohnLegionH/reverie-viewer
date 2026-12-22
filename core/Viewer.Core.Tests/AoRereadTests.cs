@@ -157,6 +157,24 @@ public partial class AnimationOverriderTests
     }
 
     [Fact]
+    public void The_set_in_use_is_not_played_while_part_of_it_is_unread()
+    {
+        var r = new Region();
+        var main = MakeSet(r, r.W.Inventory.AoFolder(), "Main");
+        r.Login();
+        r.Pass(5);
+        r.W.Inventory.Incomplete.Add(main.States[AoStateId.Walking].Folder);   // the stands are read, the walks are not
+        r.W.Engine.Reload();
+        r.Settle();
+        r.Pass(5);
+        Assert.Empty(r.On);
+
+        r.W.Inventory.Incomplete.Clear();
+        r.Pass(5);
+        Assert.Contains(Assert.Single(r.On), main.States[AoStateId.Standing].Order);
+    }
+
+    [Fact]
     public void Walking_off_while_the_sets_are_read_is_followed_when_they_are_read()
     {
         var r = new Region();
