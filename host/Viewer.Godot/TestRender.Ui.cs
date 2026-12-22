@@ -439,6 +439,8 @@ public partial class TestRender
             scene = soundOpen ? "preferences-sound" : scene;
         if (pct != 100 && scene.StartsWith("build", StringComparison.Ordinal))
             scene = scene[..^4];   // a Build case at 150 or 200 %: the same window, drawn larger
+        else if (pct != 100 && scene.StartsWith("addon-ao", StringComparison.Ordinal))
+            scene = scene[..^4];   // the overrider's window at 150 or 200 %
         else if (pct != 100 && scene.StartsWith("media-settings", StringComparison.Ordinal))
             scene = "media-settings";
         else if (pct != 100 && scene.StartsWith("snapshot", StringComparison.Ordinal))

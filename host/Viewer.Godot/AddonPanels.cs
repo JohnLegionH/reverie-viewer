@@ -476,7 +476,13 @@ public sealed partial class AddonWindowView : BoxContainer
             {
                 var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(_row ? 0 : 240, 0) };
                 made = label;
-                void Sync() { label.Text = control.Text; label.AccessibilityName = control.Text; }
+                void Sync()
+                {
+                    label.Text = control.Text;
+                    label.AccessibilityName = control.Text;
+                    if (_tabbed)
+                        label.Visible = control.Text.Length > 0;   // no empty line in a window that has to stay short
+                }
                 control.Changed += Sync;
                 _unhook.Add(() => control.Changed -= Sync);
                 Sync();
