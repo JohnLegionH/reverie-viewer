@@ -186,7 +186,7 @@ public sealed partial class AddonWindowView : BoxContainer
     /// tab has to scroll.</summary>
     internal static FloaterSpec FloaterFor(string key, AddonWindow window) =>
         window.Controls.Any(c => c is AddonTabs)
-            ? new FloaterSpec(key, key + ".title", new UiSize(360, 560), new UiSize(300, 360), OpensAtDefault: true)
+            ? new FloaterSpec(key, key + ".title", new UiSize(360, 600), new UiSize(300, 360), OpensAtDefault: true)
             : new FloaterSpec(key, key + ".title", new UiSize(380, 420), new UiSize(260, 200));
 
     /// <summary>The add-on's window as it is now (a new one each time the add-on starts), or null while the add-on is off.</summary>
