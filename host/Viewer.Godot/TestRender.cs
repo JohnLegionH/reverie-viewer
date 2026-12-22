@@ -424,6 +424,8 @@ public partial class TestRender : Node
             return await LoginCardRun(loginCard, Arg(args, "--tr-golden="), Arg(args, "--tr-alter=") == "unbounded");   // the login card at the test window's size (TestRender.LoginCard.cs)
         if (Array.IndexOf(args, "--tr-buildtabs") >= 0)
             return await BuildTabsRun();   // the Build window's tabs: every control in view (TestRender.BuildTabs.cs)
+        if (Array.IndexOf(args, "--tr-aotabs") >= 0)
+            return await AoTabsRun();   // the overrider's window and its tabs: everything in view (TestRender.AoTabs.cs)
         if (Array.IndexOf(args, "--tr-buildkeys") >= 0)
             return await BuildKeysRun();   // the keyboard after a value is set in the Build window (TestRender.BuildKeys.cs)
         if (Arg(args, "--tr-windowfit=") is { } fitOut)

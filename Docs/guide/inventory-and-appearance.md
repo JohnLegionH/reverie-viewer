@@ -267,23 +267,28 @@ If no sets are found, the AO window says so.
 
 ### Use it
 
-1. Open **Me > Animation Overrider**. This is the sets editor.
-2. Press **On/off switch and stand controls...** to open the small **Animation Overrider** window.
-3. In the small window, tick **Use my animation set**.
-4. Choose a set in **Set:**.
-5. Press **Previous** or **Next** to change the animation of what your avatar is doing now, such as the stand.
-6. If you changed the folders in your inventory, press **Read my sets again**.
+1. Open **Me > Animation Overrider**, or choose **Edit sets...** from the **AO** button's menu.
+2. Tick **Use my animation set** at the top.
+3. Choose a set in **Set:**.
+4. On the **Animations** tab, press **Previous** or **Next** to change the animation of what your avatar is doing now, such as the stand.
 
-![The animation overrider's sets editor](../../fixtures/ui/golden-ui-addon-ao-classic-vulkan.png)
+The window has the switch and the set list at the top, and two tabs below them. It remembers its place, size, tab and state.
 
-### Edit sets
+![The animation overrider's window](../../fixtures/ui/golden-ui-addon-ao-classic-vulkan.png)
 
-In the sets editor:
+### The Animations tab
 
+- Choose a state in **State:**. The number beside each state is how many animations it has.
+- Its animations are listed in the order they play. Press the ▶ button beside a name to try it. **Remove** moves it to the Trash.
+- Drop animations or a folder from your inventory onto the drop area to add them to that state.
+
+### The Sets tab
+
+- **Set:** picks the set being edited.
 - **New set**, **Copy**, **Rename** and **Remove set** work on sets. New set, Copy and Rename ask for a name. Type it and press Enter. Esc cancels. A name cannot contain a colon, and no two sets may share a name.
 - Remove set moves the set to the Trash, after a question.
-- **Animations of:** shows the animations of one state. Press the ▶ button beside a name to try it. **Remove** moves it to the Trash.
-- Drop animations or a whole folder from your inventory onto the drop area to add them. A list shows where each animation will go. Check it, then press **Add**. Nothing changes before that.
+- Drop animations or a whole folder from your inventory onto the drop area to import them. A list shows where each animation will go. Check it, then press **Add**. Nothing changes before that.
+- If you changed the folders in your inventory, press **Read my sets again**.
 
 ## Not in Reverie yet
 

@@ -18,10 +18,51 @@ public partial class TestRender
     /// <summary>What the add-on host needs of the viewer in a picture: nothing is sent and there is no inventory.</summary>
     private sealed class RenderAddonServices : IAddonServices
     {
-        public double Now => 0;
+        public double Clock;
+        public ExampleAoInventory? Sets;
+        public double Now => Clock;
         public void SendAnimations(System.Collections.Generic.IReadOnlyList<(Guid Animation, bool Start)> requests) { }
         public bool Say(string text) => false;
-        public IAddonInventory? Inventory => null;
+        public IAddonInventory? Inventory => Sets;
+        public IAddonInventoryWriter? InventoryWriter => Sets;
+    }
+
+    /// <summary>Two animation sets in the folders the overrider reads, for its window's pictures; nothing is written.</summary>
+    private sealed class ExampleAoInventory : IAddonInventory, IAddonInventoryWriter
+    {
+        private readonly System.Collections.Generic.List<(Guid Parent, AddonFolder Folder)> _folders = [];
+        private readonly System.Collections.Generic.List<(Guid Parent, AddonItem Item)> _items = [];
+        private int _made = 100;
+        private Guid Next() => new($"00000000-0000-4000-8000-{++_made:D12}");
+
+        public ExampleAoInventory()
+        {
+            Guid ao = Folder(Folder(RootId, "#Firestorm"), "#AO"), main = Folder(ao, "Main:**");
+            Folder(Folder(ao, "Dancing"), "Standing");
+            Guid standing = Folder(main, "Standing");
+            string[] stands = ["Relaxed stand", "Weight on one leg", "Looking around, a long animation name that is cut"];
+            for (int i = 0; i < stands.Length; i++)
+                Link(standing, stands[i], i);
+            Guid walking = Folder(main, "Walking");
+            Link(walking, "Easy walk", 0);
+        }
+
+        private Guid Folder(Guid parent, string name) { var id = Next(); _folders.Add((parent, new AddonFolder(id, name))); return id; }
+        private void Link(Guid folder, string name, int order) =>
+            _items.Add((folder, new AddonItem(Next(), name, order.ToString(System.Globalization.CultureInfo.InvariantCulture), true, true, Next(), Next())));
+
+        public Guid RootId { get; } = new("00000000-0000-4000-8000-000000000001");
+        public bool IsComplete(Guid folder) => true;
+        public void Fetch(Guid folder) { }
+        public void Refresh(Guid folder) { }
+        public System.Collections.Generic.IReadOnlyList<AddonFolder> Folders(Guid folder) => _folders.Where(f => f.Parent == folder).Select(f => f.Folder).ToArray();
+        public System.Collections.Generic.IReadOnlyList<AddonItem> Items(Guid folder) => _items.Where(i => i.Parent == folder).Select(i => i.Item).ToArray();
+        public Guid AssetOf(Guid linkItemId) => _items.FirstOrDefault(i => i.Item.Id == linkItemId).Item.AssetId;
+        public System.Threading.Tasks.Task<string?> ReadNotecardTextAsync(Guid itemId) => System.Threading.Tasks.Task.FromResult<string?>(null);
+        public System.Threading.Tasks.Task<Guid> CreateFolderAsync(Guid parent, string name) => System.Threading.Tasks.Task.FromResult(Guid.Empty);
+        public System.Threading.Tasks.Task<bool> LinkAsync(Guid folder, Guid target, string description) => System.Threading.Tasks.Task.FromResult(false);
+        public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name) => System.Threading.Tasks.Task.FromResult(false);
+        public System.Threading.Tasks.Task<bool> MoveToTrashAsync(Guid id, bool isFolder) => System.Threading.Tasks.Task.FromResult(false);
     }
 
     /// <summary>An empty world for the restraints in a picture.</summary>
@@ -39,7 +80,10 @@ public partial class TestRender
     /// started as the viewer starts them. No session or grid.</summary>
     private static void ExampleAddons(ShellRoot shell, StringTable strings, string scene)
     {
-        var host = new AddonHost(new RenderAddonServices(), new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "render"))
+        // the overrider's window is drawn with sets to show: "addon-ao" its first tab, "addon-ao-sets" its second
+        bool overrider = scene.StartsWith("addon-ao", StringComparison.Ordinal), setsTab = scene.StartsWith("addon-ao-sets", StringComparison.Ordinal);
+        var services = new RenderAddonServices { Sets = overrider ? new ExampleAoInventory() : null };
+        var host = new AddonHost(services, new Viewer.Core.Diagnostics.CoreLog(new DiscardSink(), "render"))
         {
             Restraints = new RlvGate(new RenderRlvWorld(), (_, _) => true),
         };
@@ -59,15 +103,24 @@ public partial class TestRender
             shell.Shell.Floaters.Open(AddonsPanel.FloaterId);
             return;
         }
-        string addon = scene == "addon-ao" ? "ao" : "rlv", window = scene == "addon-ao" ? "editor" : "restrictions";
+        if (overrider)
+        {
+            host.LoggedIn();
+            host.Frame();
+            services.Clock += 5;
+            host.Frame();   // the sets are read on the second look
+        }
+        string addon = overrider ? "ao" : "rlv", window = overrider ? "main" : "restrictions";
         var (addonId, made) = host.Windows.First(w => w.AddonId == addon && w.Window.Id == window);
         string key = $"addon.{addonId}.{made.Id}";
         strings.Define(key + ".title", made.Title);
         var view = new AddonWindowView(strings, host, addonId);
         var scroll = new ScrollContainer { Name = "addon_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         scroll.AddChild(view);
-        shell.AddFloater(new FloaterSpec(key, key + ".title", new UiSize(380, 420), new UiSize(260, 200)), scroll);
+        shell.AddFloater(AddonWindowView.FloaterFor(key, made), scroll);
         view.Bind(made);
+        if (setsTab)
+            ((AddonTabs)made.Controls.Single(c => c is AddonTabs)).Selected = 1;
         // the restraints window shows the wall-clock time a restriction was set: the picture shows the picture clock's time instead
         foreach (var child in view.GetChildren())
             if (child is Label label && System.Text.RegularExpressions.Regex.IsMatch(label.Text, @"set at [0-9]{2}:[0-9]{2}:[0-9]{2}"))

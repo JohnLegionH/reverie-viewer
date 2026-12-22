@@ -75,7 +75,7 @@ public partial class TestRender
         "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
-        "gestures-used", "addons", "addon-ao", "addon-rlv",
+        "gestures-used", "addons", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
@@ -708,7 +708,7 @@ public partial class TestRender
                     else if (scene == "build-contents")
                         rig.Viewport.GuiEmbedSubwindows = true;   // the right-click menu is drawn inside the picture
                 }
-                if (scene is "addons" or "addon-ao" or "addon-rlv")
+                if (scene is "addons" or "addon-rlv" || scene.StartsWith("addon-ao", StringComparison.Ordinal))
                     ExampleAddons(shell, strings, scene);
                 if (scene.StartsWith("upload-", StringComparison.Ordinal))
                     ExampleUploads(shell);
@@ -750,6 +750,7 @@ public partial class TestRender
                     "media-settings" => MediaSettingsWindow.FloaterId,
                     "build" or "build-look" or "build-media" or "build-placement" or "build-search" or "build-contents" or "build-create" or "build-object" or "build-features" or "build-arrange" => EditPanel.FloaterId,
                     "colourpicker" or "texturepicker" or "gridoptions" or "takefolder" or "objectcontents" or "buy" or "objectinfo" or "addons" or "addon-ao" or "addon-rlv" => "",
+                    _ when scene.StartsWith("addon-ao", StringComparison.Ordinal) => "",
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
                     "upload-model" => ModelFeature.ModelFloaterId,

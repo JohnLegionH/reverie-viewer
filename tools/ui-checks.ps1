@@ -272,11 +272,11 @@ try {
     [void](Api $v "windows" '{"action":"move","name":"preferences","x":320,"y":160}')
 
     # the overrider's set editor at its default size (a new run's settings: no remembered place)
-    $ed = Api $v "windows" '{"action":"open","name":"addon.ao.editor"}'
+    $ed = Api $v "windows" '{"action":"open","name":"addon.ao.main"}'
     Start-Sleep -Milliseconds 1200
-    $fit = Api $v "windows" '{"action":"fit","name":"addon.ao.editor"}'
+    $fit = Api $v "windows" '{"action":"fit","name":"addon.ao.main"}'
     Record "ao_editor_fits" ($ed.done -and $fit -and @($fit.problems).Count -eq 0) "editor open $($ed.done) at [$($fit.rect -join ',')]; problems: [$(@($fit.problems) -join '; ')]"
-    [void](Api $v "windows" '{"action":"close","name":"addon.ao.editor"}')
+    [void](Api $v "windows" '{"action":"close","name":"addon.ao.main"}')
 
     # the inventory sorted by date, kept for the restart below
     $sorted = Api $v "inventory_view" '{"action":"sort","sort":"date"}'
@@ -329,7 +329,7 @@ if ($Live) {
             $shots = Join-Path $Sandbox "windows"
             New-Item -ItemType Directory -Force -Path $shots | Out-Null
             $mainBad = @(); $mainRows = @()
-            foreach ($id in @("inventory", "preferences", "addon.ao.editor", "nearby_chat", "conversations", "people", "world_map", "appearance", "outfits", "about_land", "personal_lighting")) {
+            foreach ($id in @("inventory", "preferences", "addon.ao.main", "nearby_chat", "conversations", "people", "world_map", "appearance", "outfits", "about_land", "personal_lighting")) {
                 $o = Api $v "windows" (@{ action = "open"; name = $id })
                 if (-not $o.done) { $mainRows += "  $id`: did not open"; continue }
                 Start-Sleep -Milliseconds 1500
@@ -346,7 +346,7 @@ if ($Live) {
             if ($InventoryWrites) {
                 # the AO set editor: New set asks for a name with the keyboard in the field; Esc closes it; Enter makes the set, which is then listed and picked
                 $name = "Check set " + (Get-Date -Format "HHmmss")
-                [void](Api $v "windows" '{"action":"open","name":"addon.ao.editor"}')   # a person presses New set in the open editor
+                [void](Api $v "windows" '{"action":"open","name":"addon.ao.main"}')   # a person presses New set in the open editor
                 Start-Sleep -Milliseconds 800
                 $ask = Api $v "overrider" '{"action":"newset_ask"}'
                 # the real keys through the engine's input path: the keyboard must be in the prompt's field, Enter must reach it

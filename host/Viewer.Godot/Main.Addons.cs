@@ -389,7 +389,7 @@ public partial class Main
                 // a long window scrolls inside its floater
                 var scroll = new ScrollContainer { Name = "addon_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
                 scroll.AddChild(view);
-                _shell.AddFloater(new FloaterSpec(key, key + ".title", new UiSize(380, 420), new UiSize(260, 200)), scroll);
+                _shell.AddFloater(AddonWindowView.FloaterFor(key, window), scroll);
                 shown = (view, null);
             }
             if (!ReferenceEquals(shown.Window, window))
