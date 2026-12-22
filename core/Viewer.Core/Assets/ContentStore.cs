@@ -42,6 +42,8 @@ public sealed record ContentStoreOptions
 ///   - the key: 32 random bytes, protected at rest by an <see cref="IKeyProtector"/> (Windows DPAPI, CurrentUser;
 ///     elsewhere an owner-only file until Stage 3);
 ///   - atomic writes (temp file + rename); a corrupt, truncated or foreign entry is a miss: it is removed and refetched;
+///   - no entry file is longer than <see cref="MaxEntryFileBytes"/>: longer bytes are not stored, and a file's length and first
+///     bytes are checked before the file is read into memory;
 ///   - a size cap with least-recently-used eviction (a hit refreshes the entry's time); eviction and repair touch only
 ///     this store's own "*.nvc" files in its own directory;
 ///   - safe with concurrent sessions and processes: writes never expose a partial file, and readers tolerate files that
@@ -56,6 +58,11 @@ public sealed class ContentStore
 {
     private const string Magic = "NVCS1";
     private const string Extension = ".nvc";
+    /// <summary>The longest entry file: far above the grid's largest assets.</summary>
+    internal const int MaxEntryFileBytes = 64 << 20;
+    private const int HeadBytes = 5 + 12 + 16;   // the mark, the nonce, the tag
+    private const int HashBytes = 32;
+    private const int MaxPayloadBytes = MaxEntryFileBytes - HeadBytes - HashBytes;
     private readonly byte[] _key;
     private readonly object _evictLock = new();
     private readonly object[] _partialLocks = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();   // striped by entry path
@@ -85,13 +92,13 @@ public sealed class ContentStore
     internal bool TryGet(string path, out byte[] bytes)
     {
         bytes = [];
-        byte[] file;
+        byte[]? file;
         try { file = ReadShared(path); }
         catch (FileNotFoundException) { return false; }
         catch (IOException) { return false; }   // being written or evicted by another instance: a miss
         // Windows refuses to open a file whose deletion is pending (another instance evicting or discarding it)
         catch (UnauthorizedAccessException) { return false; }
-        if (!TryOpen(file, Path.GetFileName(path), out bytes))
+        if (file is null || !TryOpen(file, Path.GetFileName(path), out bytes))
         {
             Interlocked.Increment(ref _corrupt);
             TryDelete(path);
@@ -110,6 +117,8 @@ public sealed class ContentStore
     /// </summary>
     internal void Put(string path, ReadOnlySpan<byte> bytes)
     {
+        if (bytes.Length > MaxPayloadBytes)
+            return;
         var sealedBytes = Seal(bytes, Path.GetFileName(path));
         string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllBytes(tmp, sealedBytes);
@@ -161,6 +170,8 @@ public sealed class ContentStore
     /// <summary>Writes a partial entry (atomically, replacing a shorter one; a longer one already there stays).</summary>
     internal void PutPartial(string path, ReadOnlySpan<byte> bytes, long? total)
     {
+        if (bytes.Length > MaxPayloadBytes - 8)
+            return;
         var payload = new byte[8 + bytes.Length];
         BinaryPrimitives.WriteInt64BigEndian(payload, total ?? -1);
         bytes.CopyTo(payload.AsSpan(8));
@@ -185,7 +196,7 @@ public sealed class ContentStore
 
     private bool ExistingIsValid(string path)
     {
-        try { return TryOpen(ReadShared(path), Path.GetFileName(path), out _); }
+        try { return ReadShared(path) is { } file && TryOpen(file, Path.GetFileName(path), out _); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
@@ -206,8 +217,8 @@ public sealed class ContentStore
     private bool TryOpen(byte[] file, string name, out byte[] bytes)
     {
         bytes = [];
-        int head = Magic.Length + 12 + 16;
-        if (file.Length < head + 32 || Encoding.ASCII.GetString(file, 0, Magic.Length) != Magic)
+        int head = HeadBytes;
+        if (file.Length < head + HashBytes || Encoding.ASCII.GetString(file, 0, Magic.Length) != Magic)
             return false;
         var plain = new byte[file.Length - head];
         try
@@ -257,12 +268,21 @@ public sealed class ContentStore
     public long SizeBytes => new DirectoryInfo(Root).EnumerateFiles("*" + Extension).Sum(f => { try { return f.Length; } catch { return 0L; } });
     public int EntryCount => new DirectoryInfo(Root).EnumerateFiles("*" + Extension).Count();
 
-    /// <summary>Reads while letting other instances replace or evict the file (share delete), so writers are not blocked.</summary>
-    private static byte[] ReadShared(string path)
+    /// <summary>Reads while letting other instances replace or evict the file (share delete), so writers are not blocked.
+    /// Null, with nothing of the file's size allocated, for a file that cannot be an entry: a length no entry has, or another mark.</summary>
+    private static byte[]? ReadShared(string path)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var b = new byte[fs.Length];
-        fs.ReadExactly(b);
+        long length = fs.Length;
+        if (length < HeadBytes + HashBytes || length > MaxEntryFileBytes)
+            return null;
+        Span<byte> mark = stackalloc byte[5];
+        fs.ReadExactly(mark);
+        if (!mark.SequenceEqual("NVCS1"u8))
+            return null;
+        var b = new byte[length];
+        mark.CopyTo(b);
+        fs.ReadExactly(b.AsSpan(mark.Length));
         return b;
     }
 
