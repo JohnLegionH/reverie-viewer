@@ -118,7 +118,7 @@ Press **Ctrl+Shift+K** to search every window, command and setting by name, also
 - Add-ons can play sound files from their own folder (add-on interface 0.6): looped or once, around you or from a place, delayed or muffled, under the Ambient level and the master mute. Only you hear them, and they stop when the add-on stops, at logout, and when you teleport or change region. For add-ons that come with the viewer only, for now; on Second Life they are off unless the add-on declares Second Life. See [ADDONS.md](ADDONS.md#sounds-06).
 - Add-ons window: **Me > Add-ons**. The animation overrider and RLV are built in; add-ons from outside are off until you turn them on. RLV is off until you turn it on, and its switch takes effect at your next login. An add-on from outside goes in the `Addons` folder of the viewer's settings folder, and asks you to accept what it may do when you turn it on.
 - Check for updates, About: Reverie menu, **Help > About this viewer**.
-- Check for new versions at start: off unless you say yes to the question asked once (**Preferences > General > Check for new versions when Reverie starts**). At most once a day by your computer's clock; a newer release shows one notice with its version, saying when it is a security update or updates the video pack. Nothing is downloaded or installed.
+- Check for new versions at start: off unless you say yes to the question asked once (**Preferences > General > Check for new versions when Reverie starts**). At most once a day by your computer's clock (a check that got no answer is tried again at the next start); a newer release shows one notice with its version, saying when it is a security update or updates the video pack. Nothing is downloaded or installed.
 
 ## Keyboard shortcuts
 

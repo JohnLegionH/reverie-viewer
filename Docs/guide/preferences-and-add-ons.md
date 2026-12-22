@@ -28,7 +28,7 @@ Some settings carry a note under them:
 
 The first time it starts, Reverie asks **Check for new versions when Reverie starts?** No is the default. **Preferences > General >
 Check for new versions when Reverie starts** shows and changes your choice. With it on, Reverie asks GitHub for the latest release
-when it starts, at most once a day by your computer's clock, and shows one notice when there is a newer one, with a link that asks before your web browser
+when it starts, at most once a day by your computer's clock (a check that got no answer is tried again at the next start), and shows one notice when there is a newer one, with a link that asks before your web browser
 opens it. Nothing is downloaded or installed. **Check for updates** in the Reverie menu works whatever you chose.
 
 ### Find a setting by name

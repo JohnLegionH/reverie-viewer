@@ -42,7 +42,8 @@ public partial class Main
     private async System.Threading.Tasks.Task CheckForUpdatesAtStart(SettingsService settings)
     {
         var found = await UpdateAtStart.RunAsync(settings, UpdateCheck.HttpGet(new OutboundPolicy(new OutboundOptions()), Log),
-            Viewer.Core.Identity.ViewerIdentity.Current.Version, DateTimeOffset.UtcNow).ConfigureAwait(false);
+            Viewer.Core.Identity.ViewerIdentity.Current.Version, DateTimeOffset.UtcNow,
+            write => EngineCalls.Post(write)).ConfigureAwait(false);
         if (found is not null)
             EngineCalls.Post(() => _updateFound = found);
     }
