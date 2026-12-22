@@ -24,6 +24,7 @@
 #   2. copies the avatar data folder (NV_CHARACTER_DIR) beside the executable as character\, with its NOTICE.txt, as S-1 does;
 #   3. checks the physics native: Windows, every joltc*.dll is the patched build (assert-joltc.ps1); Linux, libjoltc.so is
 #      byte-identical to the vendored native\joltc\<rid>\libjoltc.so and no joltc*.dll is there;
+#   3b. checks the Windows locale add-in (assert-locale-addin.ps1): in every Windows export, in no Linux one;
 #   4. scans every export for the developer tools, for the helper's files and a release-built helper, and for any engine, pack or clip
 #      (ShippingExportsScanTests, NV_SHIP_EXPORTS = -Exports): 8 passed, 0 skipped;
 #   4b. checks every export comes with no grid filled in (assert-no-grid-address.ps1) and carries no Linden Lab or InWorldz logo
@@ -206,6 +207,13 @@ foreach ($p in $Platforms) {
         }
     }
     Write-Output "  joltc   $p  ok"
+}
+
+# ---- 3b. the Windows locale add-in: in every Windows export, in no Linux one ----
+foreach ($p in $Platforms) {
+    $a = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "assert-locale-addin.ps1") -Path (Join-Path $Exports $p) -Os $targets[$p].Os
+    if ($LASTEXITCODE -ne 0) { $a | ForEach-Object { Write-Output "    $_" }; Write-Output "package: STOPPED, the locale add-in check failed for $p"; exit 1 }
+    Write-Output "  addin   $p  $(($a | Select-Object -Last 1))"
 }
 
 # ---- 4. developer tools absent from every shipping export ----
