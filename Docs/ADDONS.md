@@ -274,7 +274,7 @@ not be read, answers null. An add-on never gets the notecard's file or any other
 `InventoryWriter` changes the inventory inside the one folder the manifest names in `inventory_folder`, and nowhere
 else: `CreateFolderAsync` (inside the folder, or the folders of its own path, one after another, when they are missing),
 `LinkAsync` (a link inside the folder to any of the user's items: making it changes nothing of the item),
-`RenameFolderAsync` and `MoveToTrashAsync` (inside the folder, never the folder itself). Moving to the Trash never purges.
+`RenameFolderAsync`, `SetDescriptionAsync` (the description of an item inside the folder) and `MoveToTrashAsync` (inside the folder, never the folder itself). Moving to the Trash never purges.
 A change that would fall outside answers false (or an empty id) and changes nothing. Needs `inventory.write`.
 
 ### Restraints (not yet public)

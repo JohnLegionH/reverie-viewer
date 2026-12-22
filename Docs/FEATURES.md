@@ -54,7 +54,7 @@ Press **Ctrl+Shift+K** to search every window, command and setting by name, also
 - Outfits: **Content > Outfits** (Ctrl+O).
 - Edit your shape, skin, hair, eyes and clothing: **Me > Appearance**, or the dock's Appearance button.
 - System hair and skirt: an avatar's system hair and a worn system skirt are drawn on their own bakes, alpha blended as the official viewer draws them (a soft edge shows what is behind it; nothing is drawn below an alpha of 0.2). The skirt appears only when one is worn.
-- Animation overrider (AO): built in, on by default; switch it with the **AO** button on the dock (a click turns it on or off; its arrow or a right-click lists your sets and **Edit sets...**), or turn the whole add-on off in **Me > Add-ons**. Its window has the switch and the set list above an **Animations** tab (one state at a time) and a **Sets** tab (sets, importing, reading them again). It reads sets from the `#AO` folder inside the `#Firestorm` folder of your inventory.
+- Animation overrider (AO): built in, on by default; switch it with the **AO** button on the dock (a click turns it on or off; its arrow or a right-click lists your sets and **Edit sets...**), or turn the whole add-on off in **Me > Add-ons**. Its window has the switch and the set list above an **Animations** tab (one state at a time) and a **Sets** tab (sets and their options, importing, reading them again). The Animations tab also sets a state's cycle, cycle time and random order and moves an animation up or down. It reads sets from the `#AO` folder inside the `#Firestorm` folder of your inventory.
 
 ## Building and scripting
 

@@ -29,8 +29,8 @@ public partial class AoEditorTests
         Assert.Single(r.Host.Windows, w => w.AddonId == "ao");
         Assert.Equal(["use", "sets", "status", "editor_status", "tabs"], r.Editor.Controls.Select(c => c.Id));
         Assert.Equal(["Animations", "Sets"], Tabs(r).Pages.Select(p => p.Title));
-        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "stand_row"], PageIds(r, "animations"));
-        Assert.Equal(["edit_set", "set_row", "drop", "reload"], PageIds(r, "sets"));
+        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "order_row", "cycle", "random", "cycle_time", "stand_row"], PageIds(r, "animations"));
+        Assert.Equal(["edit_set", "set_row", "default_set", "sit_override", "mouselook_stand", "drop", "reload"], PageIds(r, "sets"));
     }
 
     [Fact]
