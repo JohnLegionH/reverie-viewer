@@ -33,7 +33,10 @@
 //   passed over instead of being moved away, and sort orders are not written back;
 // - sets are not edited, imported or saved, and the step each state played last is not kept between runs;
 // - an animation is stopped by asking the region; the avatar's own copy stops when the region's list comes back;
-// - timers are values read against a clock the caller passes in, checked by Tick.
+// - timers are values read against a clock the caller passes in, checked by Tick;
+// - the set to use is taken up only once it has been read whole, and no other stands in for it until then; what the avatar
+//   does in the meantime is noted;
+// - reading the sets again is done in the look that reads the last set, not the one after it.
 
 using System.Collections.Immutable;
 using System.Globalization;
@@ -75,6 +78,7 @@ public sealed class AoEngine
     private bool _underWater;
     private Guid _aoFolder;
     private Guid _keptSet;   // the folder of the set in use while the sets are read again
+    private bool _readingAgain;
     private Guid _lastMotion = AoAnims.Stand;
     private Guid _lastOverriddenMotion = AoAnims.Stand;
     private Guid _ignoreMotionStopOnce;
@@ -701,9 +705,21 @@ public sealed class AoEngine
     /// </summary>
     public Guid Override(Guid motion, bool start)
     {
+        // while the sets are being read nothing is played, but what the avatar does is still noted, so that the set
+        // taken up afterwards plays for it
+        if (_currentSet is null)
+        {
+            if (start && AoSet.ReplacesMotion(motion))
+            {
+                SetLastMotion(motion);
+                SetLastOverriddenMotion(motion);
+            }
+            return Guid.Empty;
+        }
+
         if (!_enabled)
         {
-            if (start && _currentSet is not null)
+            if (start)
             {
                 var known = _currentSet.GetStateByRemapId(motion);
                 if (known is not null)
@@ -717,9 +733,6 @@ public sealed class AoEngine
         }
 
         if (_sets.Count == 0)
-            return Guid.Empty;
-
-        if (_currentSet is null)
             return Guid.Empty;
 
         // ignore stopping this motion once so we can stop the default animation
@@ -1324,7 +1337,8 @@ public sealed class AoEngine
                     continue;
                 setsToWrite.Add((currentCategory.Id, newSet));
             }
-            allComplete = false;
+            if (!_readingAgain)
+                allComplete = false;   // as the source does: the first reading is done at the look after the last set is read
 
             for (int num = 1; num < parameters.Length; num++)
             {
@@ -1337,22 +1351,12 @@ public sealed class AoEngine
                 else if (parameters[num] == "DM")
                     newSet.MouselookStandDisable = true;
                 else if (parameters[num] == "**")
-                {
                     _defaultSet = newSet;
-                    _currentSet = newSet;
-                }
             }
         }
 
         foreach (var (categoryId, newSet) in setsToWrite)
         {
-            if (_defaultSet is null)
-            {
-                // No default is set, so instead use the set used last
-                if (SavedSetName is not null && SavedSetName == newSet.Name)
-                    _currentSet = newSet;
-            }
-
             if (_inventory.IsComplete(categoryId))
             {
                 newSet.Complete = true;
@@ -1397,15 +1401,25 @@ public sealed class AoEngine
             else
             {
                 _inventory.Fetch(categoryId);
+                allComplete = false;
             }
+        }
+
+        // The set to use: after reading again, the one that was in use; else the default set; else, with no default, the one
+        // used last. It is taken up only once it is read whole, and a set in use is never changed for another here: what a
+        // stand-in had started would be left playing beside the right set's animation.
+        if (_currentSet is null)
+        {
+            var wanted = _sets.FirstOrDefault(s => s.InventoryId == _keptSet) ?? _defaultSet ??
+                (SavedSetName is null ? null : GetSetByName(SavedSetName));
+            if (wanted is { Complete: true })
+                _currentSet = wanted;
         }
 
         if (allComplete)
         {
-            // read again after a change: the set that was in use stays in use, whichever set is the default
-            if (_keptSet != Guid.Empty && _sets.FirstOrDefault(s => s.InventoryId == _keptSet) is { } kept)
-                _currentSet = kept;
             _keptSet = Guid.Empty;
+            _readingAgain = false;
 
             _enabled = UseAo;
 
@@ -1432,7 +1446,7 @@ public sealed class AoEngine
 
         StopActiveTracks();
         StopAlwaysAnimations();
-        if (Loaded && _currentSet is not null)   // a second reading before the first is done keeps what the first one noted
+        if (_currentSet is not null)   // a second reading before the set is taken up keeps what the first one noted
             _keptSet = _currentSet.InventoryId;
         _sets.Clear();
         _currentSet = null;
@@ -1440,12 +1454,13 @@ public sealed class AoEngine
         Loaded = false;
 
         _aoFolder = Guid.Empty;
+        _readingAgain = true;
         _inventoryTimer = true;
         _lastPoll = _clock();
         if (_started)
             PollInventory();
 
-        if (wasEnabled)
+        if (wasEnabled && !Loaded)   // a reading done at once has already started the set
             Enable(true);
     }
 

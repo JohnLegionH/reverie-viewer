@@ -290,6 +290,10 @@ public sealed class AoSet
         return null;
     }
 
+    /// <summary>Whether some state of a set replaces this default animation.</summary>
+    internal static bool ReplacesMotion(Guid id) =>
+        id != Guid.Empty && StateIds.Contains(id == AoAnims.SitGround ? AoAnims.SitGroundConstrained : id);
+
     public AoState? GetStateByRemapId(Guid id)
     {
         // "Always" state has a null remap id and must never be picked up by motion mapping
