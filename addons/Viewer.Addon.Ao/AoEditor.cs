@@ -352,6 +352,10 @@ public sealed partial class AoAddon
             Status("Log in to change your animation sets.");
             return;
         }
+        // hold on to the set the change is made on: while the engine reads the sets again after a change it has no current
+        // set, and the editor would fall back to the first one listed
+        if (EditedSet() is { } on)
+            _editing = on;
         _ = Run();
 
         async Task Run()

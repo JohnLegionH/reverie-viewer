@@ -192,6 +192,28 @@ public partial class AoEditorTests
     }
 
     [Fact]
+    public void A_second_change_made_before_the_sets_are_read_again_stays_on_the_same_set()
+    {
+        var r = new Rig();
+        var other = SecondSet(r);
+        var main = r.MainSet;
+        r.Inv.FolderById[main] = (r.Inv.FolderById[main].Parent, "Main");
+        r.Inv.FolderById[other] = (r.Inv.FolderById[other].Parent, "Other:**");   // the set in use, not the first listed
+        r.Host.LoggedOut();
+        r.Host.LoggedIn();
+        r.Settle();
+        r.Settle();
+        Assert.Contains("\"Other\"", r.Control<AddonLabel>("set_label").Text);
+        r.Inv.Incomplete.Add(r.Inv.Path("#Firestorm", "#AO"));   // as on a grid: the engine is still reading after the change
+        var sits = Switch(r, "sit_override");
+        r.Run(() => sits.Turn(true));
+        var mouselook = Switch(r, "mouselook_stand");
+        r.Run(() => mouselook.Turn(true));
+        Assert.Equal("Other:SO:DM:**", NameOf(r, other));
+        Assert.Equal("Main", NameOf(r, main));
+    }
+
+    [Fact]
     public void A_new_name_shown_at_once_is_not_undone_by_a_read_already_on_its_way()
     {
         var requests = new List<Guid>();
