@@ -146,7 +146,10 @@ public sealed partial class EditController
 
     private bool SendFaces(SetObjectFacesIntent intent)
     {
+        var (locals, back) = Before(intent);
         var result = _submit(intent);
+        if (result.Status == ActionStatus.Sent)
+            Record(intent, back, locals);
         FaceRefusal = result.Status == ActionStatus.Failed && result.Code == "faces_unknown" ? "edit.tex.faces_unknown" : null;
         return result.Status == ActionStatus.Sent;
     }

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using Viewer.Core.Building;
 using Viewer.Core.Inventory;
@@ -32,7 +33,8 @@ public sealed class EditTextureTab
     private readonly SpinBox _transparency, _glow, _scaleU, _scaleV, _perMetre, _rotation, _offsetU, _offsetV;
     private readonly SpinBox _pbrScaleU, _pbrScaleV, _pbrOffsetU, _pbrOffsetV, _pbrRotation;
     private readonly CheckBox _fullbright;
-    private readonly OptionButton _mapping;
+    private readonly OptionButton _mapping, _shininess, _bumpiness;
+    private readonly AssetSwatch _textureSwatch, _materialSwatch;
     private readonly Button _paste;
     private FacePickerWindows? _pickers;
     private readonly Label _refusal;
@@ -54,26 +56,26 @@ public sealed class EditTextureTab
         _inventory = inventory;
         _owner = owner;
 
-        // the name beside its label; the button on the line below, so the name keeps its room in the smallest window
-        var texRow = new VBoxContainer { Name = "texture_row" };
-        var texLine = new HBoxContainer();
-        texLine.AddChild(LabelCell("texture_label", "edit.tex.texture"));
-        _texture = new Label { Name = "texture_name", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
-        _texture.AccessibilityName = strings.Get("edit.tex.texture");
-        texLine.AddChild(_texture);
-        texRow.AddChild(texLine);
-        var choose = Btn("texture_choose", "edit.tex.choose", () => OpenPicker(ItemKind.Texture));
-        texRow.AddChild(choose);
-        page.AddChild(texRow);
-
         // the face's colour as a swatch; a press opens the shared colour picker window (which stays open while the person clicks
         // elsewhere). Its changes go to the selected faces, and Cancel puts back each face's own colour (the official selectionRevertColors)
         _colour = new ColourButton { Name = "colour", TitleKey = "edit.picker.colour.title", TooltipText = strings.Get("colour.swatch.tip") };
         _colour.AccessibilityName = strings.Get("edit.tex.colour");
         _colour.Request = FaceColourRequest;
-        page.AddChild(Line("colour", "edit.tex.colour", _colour));
-        _transparency = Spin(page, "transparency", "edit.tex.transparency", 0, 100, 1, v => new FaceChange(Transparency: (float)v));
-        _glow = Spin(page, "glow", "edit.tex.glow", 0, 1, 0.01, v => new FaceChange(Glow: (float)v));
+        var colourRow = new HBoxContainer { Name = "colour_row" };
+        var colourLine = Line("colour", "edit.tex.colour", _colour);
+        colourLine.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        colourRow.AddChild(colourLine);
+        page.AddChild(colourRow);
+        var seeThrough = new HBoxContainer { Name = "see_through_row" };
+        page.AddChild(seeThrough);
+        _transparency = Spin(seeThrough, "transparency", "edit.tex.transparency", 0, 100, 1, v => new FaceChange(Transparency: (float)v));
+        _glow = Spin(seeThrough, "glow", "edit.tex.glow", 0, 1, 0.01, v => new FaceChange(Glow: (float)v));
+        foreach (var line in seeThrough.GetChildren().OfType<Control>())
+        {
+            line.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            if (line.GetChild(0) is Label label)
+                label.CustomMinimumSize = Vector2.Zero;
+        }
         // the label stands in the label column like its neighbours, with the tick box (no text of its own) beside it; a click on the label ticks it
         _fullbright = new CheckBox { Name = "fullbright" };
         _fullbright.AccessibilityName = strings.Get("edit.tex.fullbright");
@@ -85,40 +87,95 @@ public sealed class EditTextureTab
             fullbrightLabel.MouseFilter = Control.MouseFilterEnum.Stop;
             fullbrightLabel.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } && !_fullbright.Disabled) _fullbright.ButtonPressed = !_fullbright.ButtonPressed; };
         }
-        page.AddChild(fullbrightLine);
+        if (fullbrightLine.GetChild(0) is Control cell)
+            cell.CustomMinimumSize = Vector2.Zero;
+        colourRow.AddChild(fullbrightLine);
+
+        _refusal = new Label { Name = "faces_refusal", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
+        _refusal.AccessibilityName = strings.Get("edit.tex.faces_unknown");
+        page.AddChild(_refusal);   // above the groups: color, transparency, glow and full bright work in every one
+
+        // Textures, PBR or Media: one group at a time (the official selector, panel_tools_texture.xml "combobox matmedia")
+        var selector = new HBoxContainer { Name = "tex_mode" };
+        selector.AddThemeConstantOverride("separation", 2);
+        page.AddChild(selector);
+        foreach (var mode in Enum.GetValues<TextureMode>())
+        {
+            string name = mode.ToString().ToLowerInvariant();
+            var chosen = mode;
+            var button = Btn("texmode_" + name, "edit.tex.mode." + name, () => ShowMode(chosen));
+            button.ToggleMode = true;
+            button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            selector.AddChild(button);
+            var box = new VBoxContainer { Name = "tex_group_" + name };
+            box.AddThemeConstantOverride("separation", 1);
+            page.AddChild(box);
+            _modes[mode] = (button, box);
+        }
+        var textures = _modes[TextureMode.Textures].Box;
+        var pbr = _modes[TextureMode.Pbr].Box;
+        var media = _modes[TextureMode.Media].Box;
+
+        // the picture's row and, beside it, the name and Upload: two rows to the search, so finding one does not hide the other
+        var texBlock = new HBoxContainer { Name = "texture_block" };
+        var texRow = new HBoxContainer { Name = "texture_row" };
+        texBlock.AddChild(texRow);
+        texRow.AddChild(LabelCell("texture_label", "edit.tex.texture"));
+        _textureSwatch = Swatch("texture_choose", "edit.tex.texture.tip", ItemKind.Texture, a => _edit()?.EditFaces(new FaceChange(TextureId: a)));
+        texRow.AddChild(_textureSwatch);
+        var texSide = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        texBlock.AddChild(texSide);
+        _texture = new Label { Name = "texture_name", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        _texture.AccessibilityName = strings.Get("edit.tex.texture");
+        texSide.AddChild(_texture);
+        var upload = Btn("upload_image", "edit.tex.upload", () => _mediaShell?.Shell.Commands.Execute(Viewer.Shell.BuildMenu.ImageCommand));
+        upload.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        texSide.AddChild(upload);
+        textures.AddChild(texBlock);
 
         _mapping = new OptionButton { Name = "mapping" };
         _mapping.AccessibilityName = strings.Get("edit.tex.mapping");
         _mapping.AddItem(strings.Get("edit.tex.mapping.default"), (int)TexGen.Default);
         _mapping.AddItem(strings.Get("edit.tex.mapping.planar"), (int)TexGen.Planar);
         _mapping.ItemSelected += i => { if (!_filling) _edit()?.EditFaces(new FaceChange(TexGen: (TexGen)_mapping.GetItemId((int)i))); };
-        page.AddChild(Line("mapping", "edit.tex.mapping", _mapping));
-        _scaleU = Spin(page, "scale_u", "edit.tex.scale_u", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatU: (float)v), TexturePanelSpecs.RepeatArrowStep);
-        _scaleV = Spin(page, "scale_v", "edit.tex.scale_v", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatV: (float)v), TexturePanelSpecs.RepeatArrowStep);
-        _perMetre = Spin(page, "per_metre", "edit.tex.per_metre", 0, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), null, TexturePanelSpecs.RepeatArrowStep);
+        textures.AddChild(Line("mapping", "edit.tex.mapping", _mapping));
+        // shininess and bumpiness of the face, as the official Texture tab's two lists (panel_tools_texture.xml); a prim without a material
+        _shininess = Choice("shininess", ShininessKeys, v => new FaceChange(Shininess: v));
+        _bumpiness = Choice("bumpiness", BumpinessKeys, v => new FaceChange(Bumpiness: v));
+        var surface = new HBoxContainer { Name = "surface_row" };
+        foreach (var (name, box) in new[] { ("shininess", _shininess), ("bumpiness", _bumpiness) })
+        {
+            var line = new HBoxContainer { Name = name + "_line", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            line.AddChild(new Label { Name = name + "_label", Text = strings.Get("edit.tex." + name), VerticalAlignment = VerticalAlignment.Center });
+            line.AddChild(box);
+            surface.AddChild(line);
+        }
+        textures.AddChild(surface);
+        _scaleU = Spin(textures, "scale_u", "edit.tex.scale_u", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatU: (float)v), TexturePanelSpecs.RepeatArrowStep);
+        _scaleV = Spin(textures, "scale_v", "edit.tex.scale_v", -100, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), v => new FaceChange(RepeatV: (float)v), TexturePanelSpecs.RepeatArrowStep);
+        _perMetre = Spin(textures, "per_metre", "edit.tex.per_metre", 0, 100, TexturePanelSpecs.StepFor(TexturePanelSpecs.RepeatDecimals), null, TexturePanelSpecs.RepeatArrowStep);
         _perMetre.ValueChanged += v => { if (!_filling) _edit()?.SetRepeatsPerMetre((float)v); };
-        _rotation = Spin(page, "texture_rotation", "edit.tex.rotation", -360, 360, TexturePanelSpecs.StepFor(TexturePanelSpecs.RotationDecimals), v => new FaceChange(RotationDegrees: (float)v), TexturePanelSpecs.RotationArrowStep);
-        _offsetU = Spin(page, "offset_u", "edit.tex.offset_u", -1, 1, TexturePanelSpecs.StepFor(TexturePanelSpecs.OffsetDecimals), v => new FaceChange(OffsetU: (float)v), TexturePanelSpecs.OffsetArrowStep);
-        _offsetV = Spin(page, "offset_v", "edit.tex.offset_v", -1, 1, TexturePanelSpecs.StepFor(TexturePanelSpecs.OffsetDecimals), v => new FaceChange(OffsetV: (float)v), TexturePanelSpecs.OffsetArrowStep);
+        _rotation = Spin(textures, "texture_rotation", "edit.tex.rotation", -360, 360, TexturePanelSpecs.StepFor(TexturePanelSpecs.RotationDecimals), v => new FaceChange(RotationDegrees: (float)v), TexturePanelSpecs.RotationArrowStep);
+        _offsetU = Spin(textures, "offset_u", "edit.tex.offset_u", -1, 1, TexturePanelSpecs.StepFor(TexturePanelSpecs.OffsetDecimals), v => new FaceChange(OffsetU: (float)v), TexturePanelSpecs.OffsetArrowStep);
+        _offsetV = Spin(textures, "offset_v", "edit.tex.offset_v", -1, 1, TexturePanelSpecs.StepFor(TexturePanelSpecs.OffsetDecimals), v => new FaceChange(OffsetV: (float)v), TexturePanelSpecs.OffsetArrowStep);
         // says why a face edit was not sent (the prim's own texture data is not held), until the next edit goes through
-        _refusal = new Label { Name = "faces_refusal", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
-        _refusal.AccessibilityName = strings.Get("edit.tex.faces_unknown");
-        page.AddChild(_refusal);
 
         var alignRow = new HBoxContainer { Name = "align_row" };
         alignRow.AddChild(new Label { Text = strings.Get("edit.tex.align_label") });
         alignRow.AddChild(Btn("align", "edit.tex.align", () => _edit()?.AlignPlanarFaces()));
-        page.AddChild(alignRow);
+        // align, copy and paste share one line; each is still hidden by the search on its own
+        var faceRow = new HBoxContainer { Name = "face_row" };
+        textures.AddChild(faceRow);
+        faceRow.AddChild(alignRow);
 
         var clip = new HBoxContainer { Name = "face_clipboard" };
         clip.AddChild(Btn("face_copy", "edit.copy", () => _edit()?.CopyFaces()));
         _paste = Btn("face_paste", "edit.paste", () => _edit()?.PasteFaces());
         clip.AddChild(_paste);
-        page.AddChild(clip);
+        faceRow.AddChild(clip);
 
         // media on the selected faces: the address (or None, or Multiple media) with Add, Edit and Remove, after the official panel's
         // media row (llpanelface.cpp refreshMedia, onClickBtnAddMedia, onClickBtnDeleteMedia)
-        page.AddChild(new HSeparator());
         var mediaRow = new VBoxContainer { Name = "media_row" };
         var mediaLine = new HBoxContainer();
         mediaLine.AddChild(LabelCell("media_label", "edit.media.label"));
@@ -136,29 +193,30 @@ public sealed class EditTextureTab
         mediaRow.AddChild(mediaButtons);
         _mediaNote = new Label { Name = "media_note", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         mediaRow.AddChild(_mediaNote);
-        page.AddChild(mediaRow);
+        media.AddChild(mediaRow);
 
-        page.AddChild(new HSeparator());
         // the material's name beside its label; its two buttons wrap on the line below, so no button is squeezed
         var matRow = new VBoxContainer { Name = "material_row" };
         var matName = new HBoxContainer();
         matName.AddChild(LabelCell("material_label", "edit.tex.material"));
+        _materialSwatch = Swatch("material_choose", "edit.tex.material.tip", ItemKind.Material, a => _edit()?.ApplyMaterial(a));
+        matName.AddChild(_materialSwatch);
         _material = new Label { Name = "material_name", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, AutowrapMode = TextServer.AutowrapMode.WordSmart };   // a long name wraps, it is not cut
         _material.AccessibilityName = strings.Get("edit.tex.material");
         matName.AddChild(_material);
         matRow.AddChild(matName);
         var matButtons = new HFlowContainer();
-        matButtons.AddChild(Btn("material_choose", "edit.tex.material.choose", () => OpenPicker(ItemKind.Material)));
         matButtons.AddChild(Btn("material_remove", "edit.tex.material.remove", () => _edit()?.RemoveMaterial()));
         matRow.AddChild(matButtons);
-        page.AddChild(matRow);
-        _pbrScaleU = Spin(page, "pbr_scale_u", "edit.tex.pbr_scale_u", -100, 100, 0.01, null);
-        _pbrScaleV = Spin(page, "pbr_scale_v", "edit.tex.pbr_scale_v", -100, 100, 0.01, null);
-        _pbrOffsetU = Spin(page, "pbr_offset_u", "edit.tex.pbr_offset_u", -1, 1, 0.001, null);
-        _pbrOffsetV = Spin(page, "pbr_offset_v", "edit.tex.pbr_offset_v", -1, 1, 0.001, null);
-        _pbrRotation = Spin(page, "pbr_rotation", "edit.tex.pbr_rotation", -360, 360, 0.1, null);
+        pbr.AddChild(matRow);
+        _pbrScaleU = Spin(pbr, "pbr_scale_u", "edit.tex.pbr_scale_u", -100, 100, 0.01, null);
+        _pbrScaleV = Spin(pbr, "pbr_scale_v", "edit.tex.pbr_scale_v", -100, 100, 0.01, null);
+        _pbrRotation = Spin(pbr, "pbr_rotation", "edit.tex.pbr_rotation", -360, 360, 0.1, null);
+        _pbrOffsetU = Spin(pbr, "pbr_offset_u", "edit.tex.pbr_offset_u", -1, 1, 0.001, null);
+        _pbrOffsetV = Spin(pbr, "pbr_offset_v", "edit.tex.pbr_offset_v", -1, 1, 0.001, null);
         foreach (var b in new[] { _pbrScaleU, _pbrScaleV, _pbrOffsetU, _pbrOffsetV, _pbrRotation })
             b.ValueChanged += _ => SendPbrTransform();
+        ShowMode(TextureMode.Textures);
     }
 
     private Button Btn(string name, string key, Action pressed)
@@ -167,6 +225,38 @@ public sealed class EditTextureTab
         b.AccessibilityName = b.Text;
         b.Pressed += pressed;
         return b;
+    }
+
+    private static readonly string[] ShininessKeys = ["none", "low", "medium", "high"];
+
+    /// <summary>The official bumpiness list, in the order its values are sent (0 to 17).</summary>
+    private static readonly string[] BumpinessKeys =
+        ["none", "brightness", "darkness", "woodgrain", "bark", "bricks", "checker", "concrete", "crustytile", "cutstone", "discs", "gravel", "petridish", "siding", "stonetile", "stucco", "suction", "weave"];
+
+    private OptionButton Choice(string name, string[] keys, Func<byte, FaceChange> change)
+    {
+        var box = new OptionButton { Name = name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, ClipText = true, FitToLongestItem = false };
+        box.AccessibilityName = _s.Get("edit.tex." + name);
+        for (int i = 0; i < keys.Length; i++)
+            box.AddItem(_s.Get($"edit.tex.{name}.{keys[i]}"), i);
+        box.ItemSelected += i => { if (!_filling) _edit()?.EditFaces(change((byte)box.GetItemId((int)i))); };
+        return box;
+    }
+
+    /// <summary>A face's picture: a press opens the chooser, an item of its kind dropped on it goes to the faces.</summary>
+    private AssetSwatch Swatch(string name, string tipKey, ItemKind kind, Action<Guid> apply)
+    {
+        var swatch = new AssetSwatch(name, _s.Get(tipKey)) { Takes = data => AssetSwatch.AssetOf(data, _inventory(), kind) };
+        swatch.Pressed += () => OpenPicker(kind);
+        swatch.Dropped += apply;
+        return swatch;
+    }
+
+    /// <summary>Where the swatches' pictures come from; given by the host.</summary>
+    public void AttachPictures(Func<Guid, Task<Viewer.Core.Imaging.DecodedTexture?>> texture, Func<Guid, (bool, PbrMaterial?)> material)
+    {
+        _textureSwatch.TextureImage = _materialSwatch.TextureImage = texture;
+        _materialSwatch.MaterialAsset = material;
     }
 
     /// <summary>A number box. <paramref name="step"/> is the finest value it holds and shows (the box rounds a value to it, so it is the last
@@ -187,7 +277,32 @@ public sealed class EditTextureTab
     }
 
     /// <summary>The label column of the Look section: wide enough for its longest name ("Repeats per meter"), so every control starts at the same x.</summary>
-    private const float LabelColumn = 150;
+    private const float LabelColumn = EditPanel.LabelColumn;
+
+    private readonly Dictionary<TextureMode, (Button Button, VBoxContainer Box)> _modes = new();
+
+    /// <summary>The group shown: Textures, PBR or Media (the official selector).</summary>
+    public TextureMode Mode { get; private set; }
+
+    public void ShowMode(TextureMode mode)
+    {
+        Mode = mode;
+        foreach (var (id, m) in _modes)
+        {
+            m.Box.Visible = id == mode;
+            m.Button.SetPressedNoSignal(id == mode);
+            m.Button.ThemeTypeVariation = id == mode ? ReverieStyle.SegmentSelected : ReverieStyle.Segment;
+        }
+    }
+
+    /// <summary>The group a control stands in (null: it shows in every group).</summary>
+    public TextureMode? ModeHolding(Node control)
+    {
+        foreach (var (id, m) in _modes)
+            if (m.Box.IsAncestorOf(control))
+                return id;
+        return null;
+    }
 
     private Label LabelCell(string name, string key) => new() { Name = name, Text = _s.Get(key), CustomMinimumSize = new Vector2(LabelColumn, 0), VerticalAlignment = VerticalAlignment.Center };
 
@@ -395,6 +510,8 @@ public sealed class EditTextureTab
                 Set(_glow, shown.Glow);
                 _fullbright.SetPressedNoSignal(shown.Fullbright);
                 _mapping.Select(_mapping.GetItemIndex((int)shown.TexGen));
+                _shininess.Select(shown.Shiny);
+                _bumpiness.Select(Math.Min(shown.Bump, (byte)(BumpinessKeys.Length - 1)));
                 Set(_scaleU, shown.RepeatU);
                 Set(_scaleV, shown.RepeatV);
                 Set(_rotation, shown.Rotation * 180.0 / Math.PI);
@@ -407,6 +524,10 @@ public sealed class EditTextureTab
                 c.Editable = editable;
             _fullbright.Disabled = !editable;
             _mapping.Disabled = !editable;
+            _shininess.Disabled = _bumpiness.Disabled = !editable;
+            _textureSwatch.Disabled = _materialSwatch.Disabled = !editable;
+            _textureSwatch.Show(f?.TextureId ?? Guid.Empty, material: false);
+            _materialSwatch.Show(e?.ShownMaterial ?? Guid.Empty, material: true);
             _colour.Disabled = !editable;
             _paste.Disabled = !(e?.CanPasteFaces ?? false) || !editable;
             RefreshMedia(e);

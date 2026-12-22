@@ -190,7 +190,7 @@ public class FaceSaveTests
         string tab = File.ReadAllText(Path.Combine(root, "host", "Viewer.Godot", "EditTextureTab.cs"));
         foreach (string name in new[] { "scale_u", "scale_v", "texture_rotation", "offset_u", "offset_v" })
         {
-            var line = tab.Split('\n').Single(l => l.Contains("\"" + name + "\"") && l.Contains("Spin(page"));
+            var line = tab.Split('\n').Single(l => l.Contains("\"" + name + "\"") && l.Contains("Spin(textures"));
             Assert.Contains("TexturePanelSpecs", line);
         }
         Assert.Contains("CustomArrowStep", tab);

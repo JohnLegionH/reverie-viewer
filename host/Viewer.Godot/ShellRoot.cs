@@ -133,6 +133,8 @@ public partial class ShellRoot : Control
         foreach (var spec in shell.Floaters.Specs)
             AddFrame(spec);
         shell.Floaters.Changed += SyncFloaters;
+        // a window is made large enough for its content each time it opens, so a closed one is measured again at its next opening
+        shell.Floaters.Closed += id => { _fitted.Remove(id); _fitDue.Remove(id); };
 
         ModalLayer = new Control { Name = "modal_layer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 200 };
         ModalLayer.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -510,11 +512,22 @@ public partial class ShellRoot : Control
     {
         if (ChordOf(k) is not { } chord)
             return false;
-        bool typing = GetViewport().GuiGetFocusOwner() is LineEdit { Editable: true } or TextEdit { Editable: true };
+        // typing is a box being edited: a line box keeps the keyboard after Enter without being edited any more
+        bool typing = GetViewport().GuiGetFocusOwner() switch
+        {
+            LineEdit line => line.Editable && line.IsEditing(),
+            TextEdit text => text.Editable && !NothingToUndo(text, chord),
+            _ => false,
+        };
         if (MenuShortcuts.Route(MenuViews(), chord, typing) is not { CommandId: { } command })
             return false;
         return Shell.Commands.Execute(command);
     }
+
+    /// <summary>Ctrl+Z or Ctrl+Y over an empty field with nothing typed to take back or bring back (the chat bar an Enter opened): the
+    /// field has no use for the key, so it goes to the menus' Undo and Redo.</summary>
+    private static bool NothingToUndo(TextEdit text, KeyChord chord) =>
+        chord is { Control: true, Alt: false, Key: "Z" or "Y" } && text.Text.Length == 0 && !text.HasUndo() && !text.HasRedo();
 
     /// <summary>A key event as a menu shortcut's chord: a letter, a digit, a full stop or a comma with its modifier keys; null for any other key.</summary>
     public static KeyChord? ChordOf(InputEventKey k)
@@ -794,6 +807,7 @@ public partial class ShellRoot : Control
         float bottom = regions.ChatBar.H > 0 ? regions.ChatBar.Y - grown : size.Y;
         Dock.Position = new Vector2(MathF.Round((size.X - dock.X) / 2), bottom - ReverieTheme.DockEdge - dock.Y);
         Dock.Size = dock;
+        Shell.Floaters.DockLift = grown;
         Shell.Floaters.SetDockTop(_inWorld ? Dock.Position.Y : null);
         if (CommandList is { IsOpen: true })
             PlaceCommandList();
@@ -851,8 +865,8 @@ public partial class ShellRoot : Control
         {
             var f = _frames[open[i].Id];
             f.ThemeTypeVariation = open[i].Focused ? UiTheme.WindowPanelActive : UiTheme.WindowPanel;   // the focused window has its own opacity
-            // a window opens big enough for its content when the main view has room (once, measured once it has laid out); where it
-            // has not, or after a drag made it smaller, the content scrolls
+            // a window opens big enough for its content when the main view has room (every time it opens, measured once it has laid out);
+            // where it has not, or after a drag made it smaller, the content scrolls and the window says so
             if (_fitted.Add(open[i].Id))
                 _fitDue[open[i].Id] = Engine.GetProcessFrames() + FitAfterFrames;
             f.ShowMinimized();

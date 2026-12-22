@@ -408,7 +408,7 @@ function Link-Pair([uint32]$rootLocal, [uint32]$childLocal) {
     [bool](Wait-Until { $o = Build @{ action = "state" }; $c = @($o.own_prims | Where-Object { [uint32]$_.local -eq $childLocal -and [uint32]$_.parent -eq $rootLocal }); if ($c.Count -eq 1) { $true } } 20)
 }
 function Mirror-ByPointer() {
-    if (-not (CtlPoint "mirror")) { [void](ClickCtl "section_arrange"); Start-Sleep -Milliseconds 500 }
+    if (-not (CtlPoint "mirror")) { [void](ClickCtl "tab:arrange"); Start-Sleep -Milliseconds 500 }
     ClickCtl "mirror"
 }
 # control: a linkset of box prims alone

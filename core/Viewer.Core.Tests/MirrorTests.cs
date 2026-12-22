@@ -390,18 +390,10 @@ public class MirrorTests
     // ---------------- the window ----------------
 
     [Fact]
-    public void Mirror_has_its_rows_in_the_arrange_section_and_is_found_by_search()
+    public void Mirror_has_its_rows_on_the_Arrange_tab_and_is_found_by_search()
     {
-        Assert.Contains(BuildLayout.Rows, r => r.Section == BuildSection.Arrange && r.Id == "mirror_axis");
-        Assert.Contains(BuildLayout.Rows, r => r.Section == BuildSection.Arrange && r.Id == "mirror_plane");
+        Assert.Contains(BuildLayout.Rows, r => r.Tab == BuildTab.Arrange && r.Id == "mirror_axis");
+        Assert.Contains(BuildLayout.Rows, r => r.Tab == BuildTab.Arrange && r.Id == "mirror_plane");
         Assert.Contains(BuildLayout.Search("mirror", S), h => h.Id == "mirror_axis");
-    }
-
-    [Fact]
-    public void The_arrange_summary_lists_mirror_and_says_what_needs_more()
-    {
-        Assert.Equal("3 linksets: align, distribute, mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 3), S));
-        Assert.Equal("2 linksets: align, mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 2), S));
-        Assert.Equal("1 linkset: mirror", BuildLayout.Summary(BuildSection.Arrange, new BuildFacts(Linksets: 1), S));
     }
 }

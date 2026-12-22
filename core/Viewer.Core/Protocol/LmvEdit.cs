@@ -157,6 +157,10 @@ internal static class LmvEdit
                 f.Fullbright = s.Fullbright;
             if (!SameByte(s.Glow, stored.Glow))
                 f.Glow = s.Glow;
+            if (s.Shiny != (byte)stored.Shiny >> 6)
+                f.Shiny = (Shininess)(s.Shiny << 6);
+            if (s.Bump != (byte)stored.Bump)
+                f.Bump = (Bumpiness)s.Bump;
         }
         // a face that takes media or loses it has its media flag set or cleared (llselectmgr.cpp selectionSetMedia: setTEMediaFlags)
         if (mediaFlags is not null)

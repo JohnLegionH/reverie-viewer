@@ -120,6 +120,7 @@ public class CameraControlsPlaceTests
     {
         var places = new MemoryFloaterPlaces();
         places.Set(Controls, new UiRect(332, 323, 360, 241));
+        places.SetChosen(Controls, true);   // left there by the person
         var m = WithDock(places);
         m.Open(Controls);
         Assert.Equal(new UiRect(332, 323, 360, 241), m.RectOf(Controls)!.Value);

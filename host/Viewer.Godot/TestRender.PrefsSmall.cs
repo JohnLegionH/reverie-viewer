@@ -26,8 +26,13 @@ public partial class TestRender
         int examined = 0, statesChecked = 0, sectionToggles = 0;
         var dropdown = prefs.FindChild("categories_dropdown", true, false) as OptionButton;
         var list = prefs.FindChild("categories_scroll", true, false) as ScrollContainer;
-        // the category list is a drop-down in a window too narrow for the list beside a page (150 % and 200 % here), the list otherwise
-        bool expectDropdown = pct >= 150;
+        // the category list is a drop-down in a window too narrow for the list beside a page (150 % and 200 % here) or too short for every
+        // category button (held above the dock), the list otherwise
+        float buttons = PreferencesPanel.Categories.Sum(id => (prefs.FindChild("category_" + id, true, false) as Control)?.GetCombinedMinimumSize().Y ?? 0);
+        var body = prefs.GetNodeOrNull<Control>("body");
+        if (body is null)
+            problems.Add($"at {pct} % in {window}: the Preferences body is not found");
+        bool expectDropdown = pct >= 150 || (body is not null && buttons > body.Size.Y + slack);
         if ((dropdown is { Visible: true }) != expectDropdown)
             problems.Add($"at {pct} % in {window}: the category drop-down is {(expectDropdown ? "not shown" : "shown")}, expected the opposite");
         if (list is { Visible: true } == expectDropdown)

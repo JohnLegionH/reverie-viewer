@@ -286,7 +286,15 @@ public sealed partial class EditController
 
     // ---------------- edits ----------------
 
-    private bool Send(ActionIntent i) => _submit(i).Status == ActionStatus.Sent;
+    private bool Send(ActionIntent i)
+    {
+        var (locals, back) = Before(i);
+        if (_submit(i).Status != ActionStatus.Sent)
+            return false;
+        Record(i, back, locals);
+        Shown(i);
+        return true;
+    }
 
     private uint? Placeable() => Primary is { } p && Access(p).CanPlace ? p : null;
     private uint? Reshapable() => Primary is { } p && Access(p).CanReshape ? p : null;
@@ -499,6 +507,7 @@ public sealed partial class EditController
         if (starts.Count == 0)
             return false;
         _manip = starts;
+        _dragStep = null;
         _held = null;
         _turned = null;
         _manipPivot = Pivot ?? starts[0].Position;
@@ -697,17 +706,44 @@ public sealed partial class EditController
     /// <summary>Redo is on when a selected object can be modified (llselectmgr.cpp canRedo).</summary>
     public bool CanRedo => UndoTargets().Any(t => t.Access.CanModify);
 
-    /// <summary>Undo (Ctrl+Z): the region steps each selected object back to the state it kept before its last change.</summary>
+    /// <summary>Undo (Ctrl+Z): the last change's old values are sent again. With none left, nothing is sent for an object the window has kept
+    /// a step for; the region steps any other selected object back.</summary>
     public bool Undo()
     {
-        var ids = UndoTargets().Where(t => t.Access.CanModify || t.Access.CanMove).Select(t => t.Id).ToArray();
+        if (Take(_done) is { } step)
+        {
+            _undone.Add(step);
+            bool sent = Replay(Enumerable.Reverse(step.Back));
+            Changed?.Invoke();
+            return sent;
+        }
+        return SendUndo();
+    }
+
+    private bool SendUndo()
+    {
+        var ids = UndoTargets().Where(t => (t.Access.CanModify || t.Access.CanMove) && !_kept.Contains(t.Id)).Select(t => t.Id).ToArray();
         return ids.Length > 0 && Send(new UndoObjectsIntent(ids));
     }
 
-    /// <summary>Redo (Ctrl+Y): the region repeats a change it undid on each selected object.</summary>
+    /// <summary>Redo (Ctrl+Y): the last change undone is sent again. With none left, nothing is sent for an object the window has kept a step
+    /// for; the region repeats a change it undid on any other selected object.</summary>
     public bool Redo()
     {
-        var ids = UndoTargets().Where(t => t.Access.CanModify).Select(t => t.Id).ToArray();
+        if (Take(_undone) is { } step)
+        {
+            _done.Add(step);
+            step.At = long.MinValue / 2;   // a later change starts its own step
+            bool sent = Replay(step.Forward);
+            Changed?.Invoke();
+            return sent;
+        }
+        return SendRedo();
+    }
+
+    private bool SendRedo()
+    {
+        var ids = UndoTargets().Where(t => t.Access.CanModify && !_kept.Contains(t.Id)).Select(t => t.Id).ToArray();
         return ids.Length > 0 && Send(new RedoObjectsIntent(ids));
     }
 

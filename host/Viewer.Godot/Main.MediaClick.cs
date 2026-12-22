@@ -110,6 +110,16 @@ public partial class Main
             _mediaNotes.Enqueue(("media.note.off", 0));   // nothing would play: say so, not nothing
             return;
         }
+        if (media.Helper.CannotStart)
+        {
+            _mediaNotes.Enqueue(("media.note.refused", 0));
+            return;
+        }
+        if (media.Helper.GaveUp)
+        {
+            _mediaNotes.Enqueue(("media.note.noplayer", 0));
+            return;
+        }
         // a face whose site was refused (or whose address the gate stopped) plays nothing: a click on it asks about the site again, it does not stop it
         if (media.PlannedFaces.Contains(key) && StalledFaceAddress(media, key) is { } stalled)
         {

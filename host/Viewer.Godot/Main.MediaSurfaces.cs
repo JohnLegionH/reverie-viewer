@@ -59,6 +59,9 @@ public partial class Main
     /// <summary>The side of a surface a video plays on, in pixels (the helper's largest is 1024).</summary>
     private const int VideoSurfaceSide = 512;
 
+    // the helper's own folder on Windows
+    private static string MediaHelperFolder() => System.IO.Path.Combine(OS.GetUserDataDir(), "media-helper");
+
     private void LookForMediaHelper()
     {
         _mediaHelperLooked = true;
@@ -84,6 +87,8 @@ public partial class Main
             && MediaHelperClient.ForProgram(program, Log) is { } shipped)
             _media = new MediaSurfaces(shipped);
 #endif
+        if (_media is { } found)
+            found.Helper.Folder = MediaHelperFolder();
     }
 
     /// <summary>The folder of the video pack to play with, or null: none is installed (a development build looks at the pack store, or at NV_VIDEO_PACK).</summary>
@@ -151,6 +156,10 @@ public partial class Main
                 _mediaRefusals.Enqueue((why, address));
         };
         media.Helper.Sound += (key, data) => _mediaMixer.Push(key, data.Span);
+        // the system would not start the helper with reduced rights (the log says why): the person is told that video cannot play
+        media.Helper.StartRefused += () => _mediaNotes.Enqueue(("media.note.refused", 0));
+        // and when helpers have died so often that no more are started
+        media.Helper.GivenUp += () => _mediaNotes.Enqueue(("media.note.noplayer", 0));
         media.Helper.LeftOwnNetwork += key => media.Video?.LeftOwnNetwork(key);
         // the helper stopped a video because it leads to another site (a redirect, a playlist or manifest entry): the person is asked about that
         // site as about any other, and nothing was requested from it; the surface plays again when it is allowed

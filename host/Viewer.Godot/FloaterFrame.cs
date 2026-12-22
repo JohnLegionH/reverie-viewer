@@ -77,7 +77,10 @@ public partial class FloaterFrame : PanelContainer
         bar.AddChild(CloseButton);
         TitleBar.GuiInput += e => OnBarInput(e);
 
-        if (spec.Resizable)
+        // a window without the grip's row is resized by its edges and corners alone, and keeps the row's height for its content
+        if (spec.Resizable && !spec.GripRow)
+            AddResizeHandles();
+        else if (spec.Resizable)
         {
             _grip = new Control { Name = "grip", CustomMinimumSize = new Vector2(14, 14), MouseDefaultCursorShape = CursorShape.Fdiagsize, MouseFilter = MouseFilterEnum.Stop };
             _grip.AccessibilityName = strings.Get("floater.resize.named", title);
@@ -115,6 +118,133 @@ public partial class FloaterFrame : PanelContainer
         Body.AddChild(scroll);
         if (_foot is not null)
             Body.MoveChild(_foot, -1);   // the grip stays the last row
+        AddScrollHint(scroll);
+    }
+
+    private Label? _hint;
+    private Control? _hintPad;
+    private Control? _hintRow;
+    private ScrollContainer? _hintScroll;
+    private bool _watching;
+
+    /// <summary>Where the content is larger than the window, the window says so in words (a thin scroll bar alone is easy to miss):
+    /// "Scrolls: more below" while there is more under the view, "Scrolls: more above" at the end, "Scrolls sideways" for a wide page.
+    /// The words sit in the grip's row where the window has one, else in a row of their own that exists only while it scrolls.
+    /// They follow the layout: each scroll area in the window says when it has laid out its content or been scrolled, which happens
+    /// before the frame that shows it is drawn, so nothing is asked on a timer.</summary>
+    private void AddScrollHint(ScrollContainer scroll)
+    {
+        _hintScroll = scroll;
+        _hint = new Label { Name = "scroll_hint", AccessibilityName = _strings.Get("floater.scroll.below"), MouseFilter = MouseFilterEnum.Ignore, ThemeTypeVariation = UiTheme.CaptionLabel, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        // the same left margin as the window's content
+        var pad = new MarginContainer { Name = "scroll_hint_pad", Visible = false, SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+        pad.AddThemeConstantOverride("margin_left", (int)PanelPadding.Inner);
+        pad.AddChild(_hint);
+        _hintPad = pad;
+        if (_foot is not null)
+        {
+            _foot.AddChild(pad);
+            _foot.MoveChild(pad, 0);
+        }
+        else
+        {
+            var row = new HBoxContainer { Name = "scroll_hint_row", Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+            row.AddChild(pad);
+            Body.AddChild(row);
+            _hintRow = row;
+        }
+        VisibilityChanged += WatchWhileShown;
+        WatchWhileShown();
+    }
+
+    /// <summary>While the window shows, every scroll area in it is watched, also one added later.</summary>
+    private void WatchWhileShown()
+    {
+        if (!IsInsideTree() || !IsVisibleInTree())
+        {
+            StopWatching();
+            return;
+        }
+        if (!_watching)
+        {
+            _watching = true;
+            GetTree().NodeAdded += OnNodeAdded;
+        }
+        // nothing is measured here: the areas have not laid out yet, and each says when it has
+        foreach (var area in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>())
+            Watch(area);
+    }
+
+    private void StopWatching()
+    {
+        if (!_watching)
+            return;
+        _watching = false;
+        GetTree().NodeAdded -= OnNodeAdded;
+    }
+
+    private void OnNodeAdded(Node node)
+    {
+        if (node is ScrollContainer area && IsAncestorOf(area))
+            Watch(area);
+    }
+
+    private const string WatchedForScrollWords = "watched_for_scroll_words";
+
+    private void Watch(ScrollContainer area)
+    {
+        if (area.HasMeta(WatchedForScrollWords))
+            return;
+        area.SetMeta(WatchedForScrollWords, true);
+        area.SortChildren += UpdateScrollHint;
+        area.VisibilityChanged += () => { if (!area.IsVisibleInTree()) UpdateScrollHint(); };   // one that appears lays out, and says so then
+        area.TreeExited += UpdateScrollHint;
+        area.GetVScrollBar().ValueChanged += _ => UpdateScrollHint();
+        area.GetHScrollBar().ValueChanged += _ => UpdateScrollHint();
+    }
+
+    /// <summary>The words for how the window's content scrolls now: "" when no scroll area in it has more than it shows.</summary>
+    internal string ScrollHintText()
+    {
+        if (_hintScroll is null || !IsInsideTree() || !IsVisibleInTree() || Minimized)
+            return "";
+        bool down = false, notAtEnd = false, sideways = false;
+        foreach (var s in FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))
+        {
+            // what the area's content holds beyond what the area shows: the same measure whether or not a scroll bar has been drawn yet
+            float moreX = 0, moreY = 0;
+            foreach (var c in s.GetChildren().OfType<Control>().Where(c => c.Visible && c is not ScrollBar))
+            {
+                var held = c.GetCombinedMinimumSize().Max(c.Size);
+                moreX = Math.Max(moreX, held.X - s.Size.X);
+                moreY = Math.Max(moreY, held.Y - s.Size.Y);
+            }
+            if (s.VerticalScrollMode != ScrollContainer.ScrollMode.Disabled && moreY > 1)
+            {
+                down = true;
+                var v = s.GetVScrollBar();
+                notAtEnd |= v.Value < v.MaxValue - v.Page - 1;
+            }
+            sideways |= s.HorizontalScrollMode != ScrollContainer.ScrollMode.Disabled && moreX > 1;
+        }
+        if (down)
+            return _strings.Get(notAtEnd ? "floater.scroll.below" : "floater.scroll.above");
+        return sideways ? _strings.Get("floater.scroll.sideways") : "";
+    }
+
+    /// <summary>The words the window is showing now: "" while it shows none.</summary>
+    internal string ShownScrollHint() => _hint is not null && _hint.IsVisibleInTree() ? _hint.Text : "";
+
+    private void UpdateScrollHint()
+    {
+        if (_hint is null || _hintPad is null || !IsInsideTree() || !IsVisibleInTree())
+            return;
+        string text = ScrollHintText();
+        _hint.Text = text;
+        _hint.AccessibilityName = text.Length > 0 ? text : _strings.Get("floater.scroll.below");
+        _hintPad.Visible = text.Length > 0;
+        if (_hintRow is not null)
+            _hintRow.Visible = text.Length > 0;
     }
 
     /// <summary>A row under the content that does not scroll with it (a dialog's OK and Cancel): it stays in view however small the
@@ -154,6 +284,9 @@ public partial class FloaterFrame : PanelContainer
             if (child is Control c && c != TitleBar)
                 c.Visible = !on;
         CustomMinimumSize = on ? new Vector2(CustomMinimumSize.X, TitleBarHeight) : _restoreMinimum;
+        if (_hintRow is not null)
+            _hintRow.Visible = false;   // set above with the rest of the body
+        UpdateScrollHint();
     }
 
     /// <summary>The button beside close shows what a press does now: minimize, or restore on a minimized window.</summary>
@@ -189,6 +322,32 @@ public partial class FloaterFrame : PanelContainer
             pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
             if (_pad is not null)
                 pad += ScrolledAway(_pad);
+            // pages that take turns in one place (Preferences): the window is sized for the largest, not for the one showing now
+            foreach (var node in FindChildren("*", "Control", true, false))
+            {
+                if (node is not Control holder || !holder.HasMeta(SizedForLargestPage))
+                    continue;
+                var pages = holder.GetChildren().OfType<Control>().Where(p => p.HasMeta(PageAlternative)).ToList();
+                var shown = pages.Select(p => p.Visible).ToList();
+                // hiding a page takes the keyboard from a control on it (a setting the command list just opened): given back below
+                var focused = GetViewport()?.GuiGetFocusOwner();
+                try
+                {
+                    foreach (var page in pages)
+                    {
+                        foreach (var other in pages)
+                            other.Visible = other == page;
+                        pad = pad.Max(MeasurePad());
+                    }
+                }
+                finally
+                {
+                    for (int i = 0; i < pages.Count; i++)
+                        pages[i].Visible = shown[i];
+                    if (focused is not null && IsInstanceValid(focused) && focused.IsVisibleInTree() && GetViewport()?.GuiGetFocusOwner() != focused)
+                        focused.GrabFocus();
+                }
+            }
         }
         finally
         {
@@ -197,6 +356,15 @@ public partial class FloaterFrame : PanelContainer
         }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }
+
+    private Vector2 MeasurePad() => _pad is null ? Vector2.Zero : _pad.GetCombinedMinimumSize() + ScrolledAway(_pad);
+
+    /// <summary>Node meta on a container whose children marked <see cref="PageAlternative"/> take turns being shown: the window is sized
+    /// for the largest of them.</summary>
+    public const string SizedForLargestPage = "sized_for_largest_page";
+
+    /// <summary>Node meta on one of the pages that take turns in a container marked <see cref="SizedForLargestPage"/>.</summary>
+    public const string PageAlternative = "page_alternative";
 
     /// <summary>The name of the node meta that marks content the window does not grow for: it is shown in full by scrolling inside the window.
     /// A window opens at the size the rest of its content needs.</summary>
@@ -219,12 +387,17 @@ public partial class FloaterFrame : PanelContainer
             }
             else
                 more = ScrolledAway(c);
-            extra = new Vector2(Math.Max(extra.X, more.X), extra.Y + more.Y);
+            // children side by side share the height (their widths add); children one under another share the width (their heights add)
+            extra = node is HBoxContainer
+                ? new Vector2(extra.X + more.X, Math.Max(extra.Y, more.Y))
+                : new Vector2(Math.Max(extra.X, more.X), extra.Y + more.Y);
         }
         return extra;
     }
 
     public override void _EnterTree() => _restoreMinimum = _restoreMinimum == default ? CustomMinimumSize : _restoreMinimum;
+
+    public override void _ExitTree() => StopWatching();
 
     private void OnBarInput(InputEvent e) => OnDragInput(e, ResizeEdges.None);
 

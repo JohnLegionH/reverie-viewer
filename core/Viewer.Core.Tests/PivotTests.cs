@@ -262,18 +262,6 @@ public class PivotTests
         Assert.Null(r.C.ManipCentre);
     }
 
-    // ---------------- the Placement summary ----------------
-
-    [Fact]
-    public void The_Placement_summary_names_a_pivot_that_is_not_Centre()
-    {
-        var s = StringTable.English();
-        var facts = new BuildFacts(Position: new Vector3(1, 2, 3), Size: new Vector3(1, 1, 1));
-        Assert.DoesNotContain("pivot", BuildLayout.Summary(BuildSection.Placement, facts, s));
-        Assert.EndsWith(", pivot root", BuildLayout.Summary(BuildSection.Placement, facts with { Pivot = PivotMode.Root }, s));
-        Assert.EndsWith(", pivot custom", BuildLayout.Summary(BuildSection.Placement, facts with { Pivot = PivotMode.Custom }, s));
-    }
-
     [Fact]
     public void After_a_rotate_of_several_objects_the_handles_stand_on_the_new_box_at_once_and_let_go_when_the_region_answers()
     {

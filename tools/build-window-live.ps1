@@ -7,7 +7,7 @@
 #   A  Keep Tool selected: unticked, one ground click places a box and the tool hands over to Edit (the control); ticked, each of three
 #      ground clicks places another box and Create stays; after a restart of the viewer the tick is still on.
 #   B  Drag selection: while the button is held the viewer draws a rectangle from the press to the pointer; it is gone after the release;
-#      a press and release in one spot draws none. The count line names the selected linksets and parts with sections open and closed.
+#      a press and release in one spot draws none. The count line names the selected linksets and parts on every tab.
 #   C  A minimized Build window: dragging its bar leaves it minimized (the control); one click on the bar restores the size and place from
 #      before it was minimized, whether or not the bar was moved.
 #   D  Distribute, ten times on five boxes skewed in both X and Y (X and Y orders differ): only boxes between the two outermost on the
@@ -246,16 +246,13 @@ Check "B2 real drag: rectangle drawn from press to pointer while held, gone on r
 Start-Sleep -Milliseconds 600
 $want = (CountLine 5) + "|visible"
 $seen = @("start: " + (Counts)); $allSame = (Counts) -eq $want
-$toggled = 0
-foreach ($section in @("placement", "arrange", "shape", "object")) {
-    foreach ($pass in 1..2) {
-        $wasShown = [bool](Ui "${section}_page").shown
-        if (ClickCtl "section_$section") { if ([bool](Ui "${section}_page").shown -ne $wasShown) { $toggled++ } }
-        $c = Counts; if ($c -ne $want) { $allSame = $false; $seen += "$section click $pass : $c" }
-    }
+$switched = 0
+foreach ($tab in @("object", "arrange", "texture", "general", "object", "arrange", "texture", "general")) {
+    if (ClickCtl "tab:$tab") { if ([bool](Ui "${tab}_page").shown) { $switched++ } }
+    $c = Counts; if ($c -ne $want) { $allSame = $false; $seen += "$tab : $c" }
 }
 Shot "counts-five-selected"
-Check "B3 the count line stays in view through eight section clicks (each section opened and closed)" ($allSame -and $toggled -eq 8) (($seen -join "; ") + "; clicks $toggled")
+Check "B3 the count line stays in view through eight tab clicks (each tab shown)" ($allSame -and $switched -eq 8) (($seen -join "; ") + "; tabs shown $switched")
 Press "4" $true; Start-Sleep -Milliseconds 700
 $c = Counts
 Check "B4 the count line shows with the Create tool too" ($c -eq $want) $c
@@ -307,7 +304,7 @@ $offX = @(-3.5, -2.7, -0.2, 0.9, 3.5)      # uneven steps along X
 $offY = @(-4.0, -3.1, -0.6, 2.9, 4.0)      # uneven steps along Y
 $orderY = @(2, 4, 0, 3, 1)                 # the box k takes this Y step: the outermost on Y are not the outermost on X
 $z = $groundZ + 1.4
-[void](ClickCtl "section_arrange")
+[void](ClickCtl "tab:arrange")
 # the view turns so the five boxes stand clear of the Build window
 [void](Interact @{ action = "aim"; x = $baseX; y = ($baseY - 3.5); z = $groundZ; distance = 16 }); Start-Sleep -Seconds 2
 NoFocus

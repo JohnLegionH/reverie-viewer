@@ -65,6 +65,8 @@ public partial class Main
         // people on the card and in the Contents section are named through the session's name cache (asked for in the next name request)
         _editPanel = new EditPanel(shell.Strings, () => _edit, () => _interactFor?.Inventory, _settings,
             () => _interactFor?.AgentId ?? Guid.Empty, id => _interactFor is { IsEnded: false } named ? named.Names.Get(id) : null);
+        _editPanel.TextureTab.AttachPictures(FetchSwatchImageAsync, id =>
+            _materials is null ? (false, null) : (_materials.TryGet(id, out var m) != Viewer.Shell.MeshAvailability.Pending, m));
         _editPanel.ContentTab.OpenRequested = OpenContentItem;
         _editPanel.ContentTab.Deleted = ContentItemDeleted;
         _editPanel.ContentTab.ScriptRegionOf = () => _interactFor is { IsEnded: false } s ? s.Scripts?.Region ?? Viewer.Core.Inventory.ScriptRegion.None : Viewer.Core.Inventory.ScriptRegion.None;
@@ -73,7 +75,8 @@ public partial class Main
             _interactFor is { IsEnded: false, Scripts: { } scripts } s && _edit?.ScriptToOpen(itemId, s.AgentId) is { } access && await scripts.SetScriptEngineAsync(access, target, default) is { } r ? r : Viewer.Core.Inventory.ScriptEngineReply.NotSent;
         _editPanel.ToolChosen += ChooseTool;
         _editPanel.KeepToolChanged += on => _settings?.Set(Viewer.Shell.Build.BuildSettings.KeepToolSelected, on);
-        _shell.AddFloater(new FloaterSpec(EditPanel.FloaterId, "edit.title", new UiSize(460, 680), new UiSize(400, 520)), _editPanel);
+        var spec = Viewer.Shell.Build.BuildWindow.Spec;
+        _shell.AddFloater(spec, _editPanel);
         _editPanel.TextureTab.AttachPickers(_shell);
         _editPanel.TextureTab.Ask = n => _notes?.Model.Post(n);
         _takeFolder = new FolderPickPanel(shell.Strings, folder => _edit?.TakeIntoFolder(folder), () => shell.Floaters.Close(FolderPickPanel.FloaterId));

@@ -363,7 +363,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
     private byte _lastState, _lastFlags;   // the render state and flag bytes of the last update, for a send that only changes the far distance (under _movementLock)
 
     /// <summary>
-    /// The settings every session's client gets (map section 9, item 1):
+    /// The settings every session's client gets:
     /// APPEARANCE-PASSIVE (hazard 3): SendAppearance off, so LibreMetaverse never fetches
     /// wearables at login and never sends AgentSetAppearance (the gateway saw it persist a partial look once).
     /// No library asset cache (the content store is ours). StoreLandPatches off: LibreMetaverse's fixed 16x16
@@ -2272,7 +2272,8 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
         const uint Interesting = Viewer.Core.Interaction.ObjectFlagBits.Physics | Viewer.Core.Interaction.ObjectFlagBits.CreateSelected | Viewer.Core.Interaction.ObjectFlagBits.Modify | Viewer.Core.Interaction.ObjectFlagBits.Copy
             | Viewer.Core.Interaction.ObjectFlagBits.YouOwner | Viewer.Core.Interaction.ObjectFlagBits.Scripted | Viewer.Core.Interaction.ObjectFlagBits.HandleTouch
             | Viewer.Core.Interaction.ObjectFlagBits.TakesMoney | Viewer.Core.Interaction.ObjectFlagBits.InventoryEmpty
-            | Viewer.Core.Interaction.ObjectFlagBits.Move | Viewer.Core.Interaction.ObjectFlagBits.Transfer;
+            | Viewer.Core.Interaction.ObjectFlagBits.Move | Viewer.Core.Interaction.ObjectFlagBits.Transfer
+            | Viewer.Core.Interaction.ObjectFlagBits.Phantom | Viewer.Core.Interaction.ObjectFlagBits.TemporaryOnRez;
         uint flags = (uint)p.Flags & Interesting;
         bool hasText = !string.IsNullOrEmpty(p.Text);
         // An empty inventory alone is the usual case and says nothing about clicking: such a prim carries no block.

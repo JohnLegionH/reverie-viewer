@@ -20,6 +20,8 @@ public static class ObjectFlagBits
     /// <summary>The agent may move the object (it is not locked).</summary>
     public const uint Move = 1u << 8;
     public const uint InventoryEmpty = 1u << 11;
+    public const uint Phantom = 1u << 10;
+    public const uint TemporaryOnRez = 1u << 29;
     /// <summary>The object may be transferred to another owner.</summary>
     public const uint Transfer = 1u << 17;
 }

@@ -56,6 +56,51 @@ Console.WriteLine($"ready {HelperWire.Version}");
 bool quit = false;
 while (!quit && Console.ReadLine() is { } line)
 {
+#if DEBUG
+    // a Debug build only, for the tests of what the helper's rights allow: reads a file, or connects to a port of this machine
+    if (line.StartsWith("probe-read ", StringComparison.Ordinal))
+    {
+        try
+        {
+            using var read = new System.IO.FileStream(line[11..], System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+            Console.WriteLine($"probed {(read.ReadByte() < 0 ? "empty" : "read")} {line[11..]}");
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"probed refused {line[11..]}");
+        }
+        continue;
+    }
+    if (line.StartsWith("probe-connect ", StringComparison.Ordinal) && int.TryParse(line[14..], out int port))
+    {
+        try
+        {
+            using var connection = new System.Net.Sockets.TcpClient();
+            connection.Connect(System.Net.IPAddress.Loopback, port);
+            Console.WriteLine($"probed connected {port}");
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            Console.WriteLine($"probed refused {port}");
+        }
+        continue;
+    }
+    // makes a new file that is gone again when closed
+    if (line.StartsWith("probe ", StringComparison.Ordinal))
+    {
+        try
+        {
+            using var probe = new System.IO.FileStream(line[6..], System.IO.FileMode.CreateNew, System.IO.FileAccess.Write, System.IO.FileShare.None, 16, System.IO.FileOptions.DeleteOnClose);
+            probe.WriteByte(1);
+            Console.WriteLine($"probed wrote {line[6..]}");
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"probed refused {line[6..]}");
+        }
+        continue;
+    }
+#endif
     if (HelperWire.Parse(line) is not { } command) continue;
     lock (gate)
     {
