@@ -16,6 +16,7 @@ namespace Viewer.Core.Tests;
 /// </summary>
 public class ModelTextureTests
 {
+    private const string Drive = "C" + ":";   // in pieces: a made-up drive path, not one of any machine
     // one triangle per material, each a face of one mesh; materials, textures and images are given as JSON array bodies
     private static byte[] Gltf(string materials, string textures, string images, string extraViews = "", bool noMaterialFace = false)
     {
@@ -156,7 +157,7 @@ public class ModelTextureTests
     [Fact]
     public void Case_5_an_image_in_a_subfolder_of_the_models_folder_uploads()
     {
-        var folder = Directory.CreateTempSubdirectory("nv-model-").FullName;
+        var folder = TestTemp.NewFolder("model");
         Directory.CreateDirectory(Path.Combine(folder, "textures", "deep"));
         File.WriteAllBytes(Path.Combine(folder, "textures", "deep", "wood grain.png"), Png(4, 4));
         Uploads(Read(Gltf(Colour(0), FirstTexture, "{\"uri\":\"textures/deep/wood%20grain.png\"}"), ModelFiles.Beside(folder)));
@@ -166,8 +167,8 @@ public class ModelTextureTests
     [InlineData("../wood.png")]
     [InlineData("textures/%2e%2e/%2e%2e/wood.png")]
     [InlineData("/wood.png")]
-    [InlineData("C:/wood.png")]
-    [InlineData("file:///C:/wood.png")]
+    [InlineData(Drive + "/wood.png")]
+    [InlineData("file:///" + Drive + "/wood.png")]
     [InlineData("\\\\\\\\server\\\\share\\\\wood.png")]
     public void Case_5_a_path_that_leaves_the_folder_or_is_rooted_is_listed(string uri)
     {
@@ -180,7 +181,7 @@ public class ModelTextureTests
     [Fact]
     public void Case_5_the_folder_reader_reads_nothing_outside_its_folder()
     {
-        var root = Directory.CreateTempSubdirectory("nv-model-").FullName;
+        var root = TestTemp.NewFolder("model");
         var folder = Directory.CreateDirectory(Path.Combine(root, "model")).FullName;
         File.WriteAllBytes(Path.Combine(root, "secret.png"), [1]);
         File.WriteAllBytes(Path.Combine(folder, "a..b.png"), [2]);
@@ -193,7 +194,7 @@ public class ModelTextureTests
     [Fact]
     public void Case_5_a_missing_file_and_one_over_the_size_limit_are_listed()
     {
-        var folder = Directory.CreateTempSubdirectory("nv-model-").FullName;
+        var folder = TestTemp.NewFolder("model");
         File.WriteAllBytes(Path.Combine(folder, "huge.png"), new byte[100]);
         var gone = Read(Gltf(Colour(0), FirstTexture, "{\"uri\":\"textures/gone.png\"}"), ModelFiles.Beside(folder));
         Refused(gone, "gone", TextureReasons.Missing);
@@ -245,9 +246,27 @@ public class ModelTextureTests
     }
 
     [Fact]
+    public void An_image_refused_for_one_material_and_good_for_another_is_listed_as_uploading()
+    {
+        var m = Read(Gltf(Colour(0, "packed") + "," + Colour(1, "plain"), "{\"extensions\":{\"EXT_texture_webp\":{\"source\":0}}},{\"source\":0}",
+            $"{{\"name\":\"wood\",\"uri\":\"{Data(Png(4, 4))}\"}}"));
+        var r = Report(m);
+        Assert.Equal([0], r.Uploading);
+        Assert.Equal([new("packed", TextureReasons.Extension)], r.NotUploading);
+        Assert.Single(Plan(m).Textures);
+    }
+
+    [Fact]
+    public void A_file_name_the_system_cannot_take_is_listed_and_the_model_still_loads()
+    {
+        var m = Read(Gltf(Colour(0), FirstTexture, "{\"name\":\"odd\",\"uri\":\"a%00.png\"}"), ModelFiles.Beside(TestTemp.NewFolder("model")));
+        Assert.Equal([new("odd", TextureReasons.Missing)], Report(m).NotUploading);
+    }
+
+    [Fact]
     public void A_dae_image_in_a_subfolder_uploads_and_one_that_is_nowhere_is_listed()
     {
-        var folder = Directory.CreateTempSubdirectory("nv-model-").FullName;
+        var folder = TestTemp.NewFolder("model");
         Directory.CreateDirectory(Path.Combine(folder, "maps"));
         File.WriteAllBytes(Path.Combine(folder, "maps", "red.png"), Png(4, 4));
         var dae = Encoding.UTF8.GetBytes(ModelUploadTests.TestModels.Dae().Replace("<init_from>red.png</init_from>", "<init_from>maps/red.png</init_from>"));

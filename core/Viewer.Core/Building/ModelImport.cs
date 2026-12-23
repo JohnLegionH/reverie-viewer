@@ -106,6 +106,7 @@ public static class ModelImport
         }
         catch (ModelFileTooLargeException) { return (null, TextureReasons.FileTooLarge); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (null, TextureReasons.Unreadable); }
+        catch (ArgumentException) { return (null, TextureReasons.Missing); }   // a name no file can have
     }
 
     /// <summary>Reads <paramref name="bytes"/> as the file at <paramref name="path"/>; <paramref name="sibling"/> reads a file the model names

@@ -35,7 +35,9 @@ public static class ModelTextures
         var uploading = new List<int>();
         var refused = new List<TextureRefusal>();
         var plain = new List<string>();
-        var seen = new HashSet<int>();
+        var seen = new HashSet<int>();   // images a material's colour texture has been judged by
+        var named = new HashSet<int>();   // images named only by a texture that cannot be used (another material may still use them)
+        var problems = new List<(ModelMaterial Material, string Reason)>();
         bool noMaterial = false;
         foreach (int m in model.Meshes.SelectMany(x => x.Faces).Where(f => f.Triangles > 0).Select(f => f.Material).Distinct())
         {
@@ -44,9 +46,8 @@ public static class ModelTextures
             int i = mat.BaseColorImage;
             if (mat.BaseColorProblem is { } problem)
             {
-                var line = new TextureRefusal(mat.BaseColorName ?? mat.Name, include ? problem : TextureReasons.Off);
-                if (i >= 0) seen.Add(i);
-                if (!refused.Contains(line)) refused.Add(line);
+                problems.Add((mat, include ? problem : TextureReasons.Off));
+                if (i >= 0) named.Add(i);
             }
             else if (i < 0 || i >= model.Images.Count)
                 plain.Add(mat.Name);
@@ -58,9 +59,15 @@ public static class ModelTextures
                     uploading.Add(i);
             }
         }
+        foreach (var (mat, reason) in problems)
+        {
+            // an image that uploads for another material is not called one that does not: the line names the material instead
+            var line = new TextureRefusal(uploading.Contains(mat.BaseColorImage) ? mat.Name : mat.BaseColorName ?? mat.Name, reason);
+            if (!refused.Contains(line)) refused.Add(line);
+        }
         for (int i = 0; i < model.Images.Count; i++)
         {
-            if (seen.Contains(i)) continue;
+            if (seen.Contains(i) || named.Contains(i)) continue;
             string reason = model.Materials.Any(m => m.NormalImage == i) ? TextureReasons.NormalMap
                 : model.Materials.Any(m => m.MetallicRoughnessImage == i) ? TextureReasons.MetallicRoughnessMap
                 : model.Materials.Any(m => m.EmissiveImage == i) ? TextureReasons.GlowMap : TextureReasons.NotColour;
