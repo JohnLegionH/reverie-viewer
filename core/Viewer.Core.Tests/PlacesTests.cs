@@ -387,4 +387,33 @@ public sealed class PlacesTests
         map.Receive(new RegionHandleFound(region, There.Handle));
         Assert.Equal(There.Handle, map.Selected?.Handle);
     }
+
+    [Fact]
+    public void A_late_answer_does_not_move_the_map_off_a_place_chosen_since()
+    {
+        var map = new WorldMapModel(new MapLinks());
+        var region = Guid.NewGuid();
+        map.ShowRegionId(region, new Vector3(10, 20, 30));
+        map.ShowSpot(Here.Handle, new Vector3(1, 2, 3));
+        map.ShowRegionId(region, new Vector3(10, 20, 30));
+        map.ShowDestination("Somewhere", new Vector3(5, 5, 5));
+        map.Receive(new RegionHandleFound(region, There.Handle));
+        Assert.Equal(Here.Handle, map.Selected?.Handle);
+    }
+
+    [Fact]
+    public void A_region_the_grid_does_not_place_is_said()
+    {
+        var now = Noon;
+        var map = new WorldMapModel(new MapLinks(), clock: () => now);
+        var region = Guid.NewGuid();
+        map.ShowRegionId(region, Vector3.Zero);
+        map.Receive(new RegionHandleFound(region, 0));
+        Assert.Equal("map.place_not_found", map.Status?.Key);
+        map.ShowRegionId(region, Vector3.Zero);
+        Assert.Null(map.Status);
+        now += WorldMapModel.SearchTimeout;
+        map.Update(800, 600);
+        Assert.Equal("map.place_not_found", map.Status?.Key);
+    }
 }

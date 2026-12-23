@@ -319,6 +319,7 @@
   "places.need_landmark": "Choose a landmark first.",
   "places.need_selection": "Choose a landmark or a folder that can be changed first.",
   "places.need_entry": "Choose a place first.",
+  "map.place_not_found": "The grid did not say where that place is.",
   "places.other_grid": "That place is on another grid; the map shows only the grid you are on.",
   "menu.world.minimap": "Mini-map",
   "menu.world.snapshot": "Snapshot",

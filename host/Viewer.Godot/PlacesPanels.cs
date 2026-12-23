@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Viewer.Core.Inventory;
 using Viewer.Shell;
@@ -58,6 +59,10 @@ public partial class PlacesPanel : VBoxContainer
     private PlacesSource? _source;
     private bool _dirty = true;
     private int _revision = -1;
+    private bool _filling;             // the tree reports a selection made while it is filled, as it does a person's
+    private string? _landmarksDrawn;   // what each list holds: it is filled again only when this changes, so its scroll place stays
+    private string? _historyDrawn;
+    private readonly HashSet<Guid> _closed = new();   // folders the person has shut
 
     private readonly List<PlaceRow> _rows = new();
     private readonly List<PlaceEntry> _entries = new();
@@ -128,9 +133,18 @@ public partial class PlacesPanel : VBoxContainer
         Tabs.SetTabTitle(HistoryTab, strings.Get("places.tab.history"));
         LandmarkFilter.TextChanged += _ => _dirty = true;
         HistoryFilter.TextChanged += _ => _dirty = true;
-        LandmarkTree.ItemSelected += () => { _selected = SelectedRow()?.Id ?? Guid.Empty; _trashBar.Visible = _renameBar.Visible = false; Buttons(); };
+        LandmarkTree.ItemCollapsed += item =>
+        {
+            if (_filling || item.GetMetadata(0).VariantType != Variant.Type.Int || item.GetMetadata(0).AsInt32() is var i && i >= _rows.Count)
+                return;
+            if (item.Collapsed)
+                _closed.Add(_rows[item.GetMetadata(0).AsInt32()].Id);
+            else
+                _closed.Remove(_rows[item.GetMetadata(0).AsInt32()].Id);
+        };
+        LandmarkTree.ItemSelected += () => { if (_filling) return; _selected = SelectedRow()?.Id ?? Guid.Empty; _trashBar.Visible = _renameBar.Visible = false; Buttons(); };
         LandmarkTree.ItemActivated += () => { if (Chosen is { } i) _source!.Teleport(i); };
-        HistoryTree.ItemSelected += () => { _entry = SelectedEntry(); Buttons(); };
+        HistoryTree.ItemSelected += () => { if (_filling) return; _entry = SelectedEntry(); Buttons(); };
         HistoryTree.ItemActivated += () => { if (_entry is { } e) _source?.TeleportTo(e); };
         Buttons();
     }
@@ -144,6 +158,8 @@ public partial class PlacesPanel : VBoxContainer
             source.History.Changed += Mark;
         _selected = Guid.Empty;
         _entry = null;
+        _landmarksDrawn = _historyDrawn = null;
+        _closed.Clear();
         _trashBar.Visible = _renameBar.Visible = _clearBar.Visible = false;
         Mark();
     }
@@ -164,8 +180,10 @@ public partial class PlacesPanel : VBoxContainer
             return;
         _dirty = false;
         _revision = revision;
+        _filling = true;
         FillLandmarks();
         FillHistory();
+        _filling = false;
         Buttons();
     }
 
@@ -175,6 +193,7 @@ public partial class PlacesPanel : VBoxContainer
         Refresh();
         _selected = _rows.Find(r => r.Kind == PlaceRowKind.Landmark)?.Id ?? Guid.Empty;
         _entry = _entries.Count > 0 ? _entries[0] : null;
+        _landmarksDrawn = _historyDrawn = null;
         _dirty = true;
         Refresh();
     }
@@ -186,6 +205,20 @@ public partial class PlacesPanel : VBoxContainer
     private void FillLandmarks()
     {
         var list = _source is { } s ? PlaceLists.Landmarks(s.Model, LandmarkFilter.Text) : new LandmarkList([], false, false);
+        // what has gone (moved to the Trash, or from another session) is no longer chosen
+        if (_selected != Guid.Empty && !list.Rows.Any(r => r.Id == _selected))
+        {
+            _selected = Guid.Empty;
+            _trashBar.Visible = _renameBar.Visible = false;
+        }
+        LandmarkStatus.Text = !list.Complete ? _strings.Get(list.Failed ? "places.status.incomplete" : "places.status.loading")
+            : list.Rows.Count > 0 ? "" : _strings.Get(LandmarkFilter.Text.Trim().Length > 0 ? "places.status.no_match" : "places.status.no_landmarks");
+        LandmarkStatus.Visible = LandmarkStatus.Text.Length > 0;
+        RetryButton.Visible = list.Failed;
+        string drawn = string.Join('\n', list.Rows) + "|" + _source?.Grid();
+        if (drawn == _landmarksDrawn)
+            return;
+        _landmarksDrawn = drawn;
         _rows.Clear();
         _rows.AddRange(list.Rows);
         LandmarkTree.Clear();
@@ -207,14 +240,13 @@ public partial class PlacesPanel : VBoxContainer
             item.SetMetadata(0, i);
             item.SetSelectable(0, row.Kind is PlaceRowKind.Folder or PlaceRowKind.Landmark);
             if (row.Kind == PlaceRowKind.Folder)
+            {
                 parents.Add(item);
+                item.Collapsed = _closed.Contains(row.Id) && LandmarkFilter.Text.Trim().Length == 0;
+            }
             if (row.Id != Guid.Empty && row.Id == _selected)
                 item.Select(0);
         }
-        LandmarkStatus.Text = !list.Complete ? _strings.Get(list.Failed ? "places.status.incomplete" : "places.status.loading")
-            : _rows.Count > 0 ? "" : _strings.Get(LandmarkFilter.Text.Trim().Length > 0 ? "places.status.no_match" : "places.status.no_landmarks");
-        LandmarkStatus.Visible = LandmarkStatus.Text.Length > 0;
-        RetryButton.Visible = list.Failed;
     }
 
     private PlaceRow? SelectedRow() => LandmarkTree.GetSelected() is { } item && item.GetMetadata(0).AsInt32() is var i && i < _rows.Count ? _rows[i] : null;
@@ -279,6 +311,15 @@ public partial class PlacesPanel : VBoxContainer
     {
         var now = _source?.Clock() ?? DateTimeOffset.Now;
         var days = _source is { } s ? PlaceLists.Days(s.History.Entries, HistoryFilter.Text, now) : [];
+        var shown = days.SelectMany(d => d.Entries).ToList();
+        if (_entry is not null && !shown.Contains(_entry))
+            _entry = null;
+        HistoryStatus.Text = shown.Count > 0 ? "" : _strings.Get(HistoryFilter.Text.Trim().Length > 0 ? "places.status.no_match" : "places.status.no_history");
+        HistoryStatus.Visible = HistoryStatus.Text.Length > 0;
+        string drawn = string.Join('\n', days.Select(d => d.Kind + " " + d.Date.Ticks + " " + string.Join(';', d.Entries))) + "|" + _source?.Grid();
+        if (drawn == _historyDrawn)
+            return;
+        _historyDrawn = drawn;
         _entries.Clear();
         HistoryTree.Clear();
         var root = HistoryTree.CreateItem();
@@ -300,10 +341,6 @@ public partial class PlacesPanel : VBoxContainer
                     item.Select(0);
             }
         }
-        if (_entry is not null && !_entries.Contains(_entry))
-            _entry = null;
-        HistoryStatus.Text = _entries.Count > 0 ? "" : _strings.Get(HistoryFilter.Text.Trim().Length > 0 ? "places.status.no_match" : "places.status.no_history");
-        HistoryStatus.Visible = HistoryStatus.Text.Length > 0;
     }
 
     private PlaceEntry? SelectedEntry() => HistoryTree.GetSelected() is { } item && item.GetMetadata(0).VariantType == Variant.Type.Int && item.GetMetadata(0).AsInt32() is var i && i < _entries.Count ? _entries[i] : null;
