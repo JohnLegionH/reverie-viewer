@@ -1134,8 +1134,8 @@ public partial class S1Smoke : Node
             Viewer.Shell.EnvironmentMenu.Install(model.Menus, model.Commands, envChoice, () => { });
             await Frames(2);
             var world = model.Menus.Menus.FirstOrDefault(m => m.Id == "world");
-            // Teleport, Go home, Set home, World map, Mini-map, About Land and the Environment submenu
-            if (world is null || world.Entries.Count != 7) problems.Add($"the World menu holds {world?.Entries.Count ?? 0} entries, expected 7");
+            // Teleport, Go home, Set home, Teleport history, Places, World map, Mini-map, About Land and the Environment submenu
+            if (world is null || world.Entries.Count != 9) problems.Add($"the World menu holds {world?.Entries.Count ?? 0} entries, expected 9");
             // the Environment submenu: its own popup with the official items, a check on the one in force, the choice made through the command
             int worldIndex = shell.Menu.Menus.ToList().FindIndex(m => m.Id == "world");
             PopupMenu? Env() => worldIndex < 0 ? null : shell.Menu.Filled(worldIndex).GetNodeOrNull<PopupMenu>("world_environment");   // as the menu opens
