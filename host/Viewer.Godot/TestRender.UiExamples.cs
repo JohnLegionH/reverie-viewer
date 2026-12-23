@@ -135,9 +135,10 @@ public partial class TestRender
         BuildFeature.Install(shell, () => null, () => Guid.Empty);
         bool textured = scene is "upload-model-textures" or "upload-model-refused";
         bool rigged = scene.StartsWith("upload-model-rig-", StringComparison.Ordinal);
-        // the repository's own avatar data, and its rigged test files
-        string repo = System.IO.Path.GetFullPath(System.IO.Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".."));
-        string character = System.IO.Path.Combine(repo, "vendor", "second-life-character");
+        // the repository's own avatar data and, two folders up from it, its rigged test files (an exported build knows neither)
+        string character = OS.GetCmdlineUserArgs().FirstOrDefault(x => x.StartsWith("--tr-character=", StringComparison.Ordinal))?["--tr-character=".Length..]
+            ?? System.Environment.GetEnvironmentVariable("NV_CHARACTER_DIR") ?? "";
+        string repo = System.IO.Path.GetFullPath(System.IO.Path.Combine(character.Length > 0 ? character : ".", "..", ".."));
         var rig = rigged ? ModelFeature.RigIn(character) : null;
         var body = rigged ? Viewer.Godot.Presentation.AvatarPresenter.LoadBody(character) : null;
         var models = ModelFeature.Install(shell, () => textured || rigged ? new ExampleModelGrid() : null, () => Guid.Empty, () => Guid.Empty,
