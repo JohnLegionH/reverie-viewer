@@ -812,7 +812,7 @@ public partial class TestRender
         else if (open.Length > 0)
             shell.Shell.Floaters.Open(open);
         if (riggedShown is not null)
-            await ExampleRiggedWindow(shell, riggedShown, scene);
+            await ExampleRiggedWindow(shell, riggedShown, scene, rig.Texture);
         if (scene == "camera-position")
         {
             await Frames(4);

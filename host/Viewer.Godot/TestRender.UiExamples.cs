@@ -245,7 +245,7 @@ public partial class TestRender
     }
 
     /// <summary>Opens the window as choosing the file does, checks what it says, and waits for the avatar view.</summary>
-    private async Task ExampleRiggedWindow(ShellRoot shell, ModelUploadPanel panel, string scene)
+    private async Task ExampleRiggedWindow(ShellRoot shell, ModelUploadPanel panel, string scene, ViewportTexture window)
     {
         ModelFeature.OpenWindow(shell, panel);
         await Frames(4);
@@ -275,17 +275,27 @@ public partial class TestRender
         await Drawn();
         if (scene.StartsWith("upload-model-rig-avatar", StringComparison.Ordinal) && panel.Avatars.FirstOrDefault() is { } view)
         {
-            var standing = view.Picture().GetData();
+            // the avatar view as the window shows it, cut from the picture of the whole window and brought to one size, so that the count
+            // below means the same at every interface size
+            byte[] Shown()
+            {
+                using var whole = window.GetImage();
+                var at = view.GetViewport().GetFinalTransform() * view.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, view.Size);
+                using var cut = whole.GetRegion((Rect2I)at);
+                cut.Convert(Image.Format.Rgb8);
+                cut.Resize(190, 190, Image.Interpolation.Bilinear);
+                return cut.GetData();
+            }
+            var standing = Shown();
             ((CheckBox)panel.FindChild("bent_pose", true, false)).ButtonPressed = true;
             await Frames(8);
             await Drawn();
-            var bent = view.Picture().GetData();
-            // the small motions that always play move a few pixels by themselves: an arm and a leg bent move far more
-            int moved = 0, step = bent.Length / (190 * 190);
-            for (int i = 0; i + step <= bent.Length && i + step <= standing.Length; i += step)
-                if (!bent.AsSpan(i, step).SequenceEqual(standing.AsSpan(i, step))) moved++;
-            GD.Print($"upload avatar view: {moved} pixels differ between standing and bent");
-            if (moved < 700) _failures.Add($"{scene}: the bent pose looks much the same as standing ({moved} pixels differ)");
+            var bent = Shown();
+            // the small motions that always play move edges by a shade: an arm and a leg bent move far more pixels clearly
+            int moved = 0;
+            for (int i = 0; i + 2 < bent.Length; i += 3)
+                if (Math.Abs(bent[i] - standing[i]) + Math.Abs(bent[i + 1] - standing[i + 1]) + Math.Abs(bent[i + 2] - standing[i + 2]) > 60) moved++;
+            if (moved < 500) _failures.Add($"{scene}: the bent pose looks much the same as standing ({moved} pixels differ)");
         }
         if (!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled)) _failures.Add($"{scene}: the avatar view did not draw the model in 30 s: {string.Join("; ", panel.Avatars.Select(a => a.Describe()))}");
         if (panel.Upload.Disabled) _failures.Add($"{scene}: Upload is off for a file that can go");

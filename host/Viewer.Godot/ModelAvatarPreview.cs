@@ -59,7 +59,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
         : $"avatars {_avatars!.Drawn}, bodies pending {_avatars.BodiesPending}, meshes {_prims!.Instances} of {_count}, dirty {_prims.Dirty}, animations {_animations!.InFlight}+{_animations.Waiting}, poses current {_avatars.PosesCurrent}, visible {IsVisibleInTree()}";
 
     /// <summary>What the view shows now (the render cases' check).</summary>
-    public Image Picture() => _viewport.GetTexture().GetImage();
+
 
     /// <summary>Whether the model or the avatar could not be drawn.</summary>
     public bool Failed => _failed;
