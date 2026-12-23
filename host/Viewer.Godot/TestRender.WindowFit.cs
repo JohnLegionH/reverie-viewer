@@ -266,7 +266,9 @@ public partial class TestRender
                         await Frames(5);
                         await Measure("preferences/" + page, spec.Id);
                         // and a row that arrives on the tab after it was shown
-                        var shown = shell.Frames[spec.Id].FindChildren("*", "ScrollContainer", true, false).OfType<PrefPageView>().FirstOrDefault(p => p.IsVisibleInTree());
+                        var shown = category == "interface"
+                            ? prefs.FindChild("scroll_" + tab, true, false) as ScrollContainer
+                            : prefs.PageView(Enum.Parse<PrefPage>(category, true), tab);
                         if (shown?.GetChildren().OfType<VBoxContainer>().FirstOrDefault() is { } box)
                         {
                             var late = new Button { Name = "late_row", Text = "Example late result", CustomMinimumSize = new Vector2(0, 80) };
