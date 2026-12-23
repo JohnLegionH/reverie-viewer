@@ -82,7 +82,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1 -Exports <
 
 Both folders must be outside the repository. The script exports the shipping build for Windows (x86_64) and Linux
 (x86_64 and ARM64), checks each export (no developer tools, no saved login, no grid filled in, no third-party logos, the
-physics library), packs each into `reverie-viewer-<version>-<platform>` (`.zip` for Windows, `.tar.gz` for Linux) and
+physics library, the Windows locale add-in in the Windows export and not in the Linux ones), packs each into `reverie-viewer-<version>-<platform>` (`.zip` for Windows, `.tar.gz` for Linux) and
 writes a SHA-256 checksum file beside them.
 
 ### Release notes: checklist
@@ -96,6 +96,21 @@ the release's notes on GitHub; each must be a line on its own, spelled as here (
 
 The release's tag must be a version number (such as `v0.2.0`), and it must be the one GitHub calls the latest release: a
 release that only carries the video pack must not be marked as the latest.
+
+### The Windows locale add-in
+
+`host/Viewer.Godot/native_locale/reverie_locale.dll` is a very small engine extension that sets the locale of the Windows
+C library `msvcrt.dll` to "C" when the engine loads it. Without it a first start, with an empty shader cache, can end at
+once: the engine compiles shaders on many threads, and `msvcrt.dll` cannot take locale changes from several at once.
+Every Windows export carries it; the Linux exports do not.
+
+The built file is committed, so building the viewer needs no C compiler. After changing
+`native/reverie-locale/reverie_locale.c`, rebuild it (this needs LLVM and the Visual Studio C++ build tools with a
+Windows SDK), and commit the DLL with the hash the script records:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File native\reverie-locale\build.ps1
+```
 
 ## Linux
 

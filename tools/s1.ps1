@@ -157,6 +157,10 @@ $gExit = $LASTEXITCODE
 $secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
 Add-Case "joltc_guard" ($(if ($gExit -eq 0) { "PASS" } else { "FAIL" })) (($g | Select-Object -Last 1) -join "") $secs
 
+# 2 (locale add-in). The Windows export carries the msvcrt locale add-in (native\reverie-locale), the committed build.
+$a = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "assert-locale-addin.ps1") -Path $build -Os windows
+Add-Case "locale_addin" ($(if ($LASTEXITCODE -eq 0) { "PASS" } else { "FAIL" })) (($a | Select-Object -Last 1) -join "") 0
+
 # 2a. The avatar data folder: the official viewer's character folder that the tests read (NV_CHARACTER_DIR), copied
 #     unchanged beside the executable as character\, with its notice (ThirdPartyLicenses\character-NOTICE.txt) as
 #     character\NOTICE.txt. Pass: every file's SHA-256 in the copy equals the source's, and the copy holds nothing else.
@@ -225,6 +229,8 @@ if ($devExit -ne 0 -or -not (Test-Path -LiteralPath $devDll) -or (Get-Item -Lite
 $devHelperOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $helperScript -Repo $repo -DataFolder (Join-Path $devBuild "data_Viewer.Godot_windows_x86_64") -Rid win-x64 -Os windows -WorkFolder (Join-Path $results "helper-build-dev")
 if ($LASTEXITCODE -ne 0) { Add-Case "helper_files_dev" "FAIL" ("the development export lacks a media helper file: " + (($devHelperOutput | Out-String).Trim())) 0 }
 else { Add-Case "helper_files_dev" "PASS" (($devHelperOutput | Out-String).Trim()) 0 }
+$devAddIn = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "assert-locale-addin.ps1") -Path $devBuild -Os windows
+Add-Case "locale_addin_dev" ($(if ($LASTEXITCODE -eq 0) { "PASS" } else { "FAIL" })) (($devAddIn | Select-Object -Last 1) -join "") 0
 $devCharProblem = Sync-CharacterFolder $devBuild $true
 Add-Case "character_folder_dev" ($(if (-not $devCharProblem) { "PASS" } else { "FAIL" })) ($(if (-not $devCharProblem) { "build\dev\character\ equals the source, with NOTICE.txt" } else { $devCharProblem })) 0
 } else {
