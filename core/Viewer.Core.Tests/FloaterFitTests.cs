@@ -185,4 +185,80 @@ public class FloaterFitTests
         m.Close("panel");
         Assert.Equal(new UiRect(100, 100, 400, 900), places.Get("panel"));
     }
+
+    [Fact]
+    public void A_sized_window_moved_while_the_view_is_short_gets_its_size_back_when_there_is_room()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.Resize("panel", 500, 700);
+        m.SetBounds(new UiRect(0, 0, 1920, 400));
+        Assert.Equal(new UiSize(500, 400), Size(m));
+        m.Move("panel", 60, 0);
+        m.SetBounds(Large);
+        Assert.Equal(new UiRect(60, 0, 500, 700), m.RectOf("panel"));
+    }
+
+    [Fact]
+    public void An_edge_dragged_while_the_view_is_short_leaves_the_size_along_the_other_axis()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.Resize("panel", 500, 700);
+        m.SetBounds(new UiRect(0, 0, 1920, 400));
+        m.ResizeBy("panel", ResizeEdges.Right, m.RectOf("panel")!.Value, 100, 0);
+        Assert.Equal(new UiSize(600, 400), Size(m));
+        m.SetBounds(Large);
+        Assert.Equal(new UiSize(600, 700), Size(m));
+    }
+
+    [Fact]
+    public void An_edge_dragged_along_the_squeezed_axis_sets_that_size()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.Resize("panel", 500, 700);
+        m.SetBounds(new UiRect(0, 0, 1920, 400));
+        m.ResizeBy("panel", ResizeEdges.Bottom, m.RectOf("panel")!.Value, 0, -100);
+        m.SetBounds(Large);
+        Assert.Equal(new UiSize(500, 300), Size(m));
+    }
+
+    [Fact]
+    public void A_placed_window_the_viewer_sized_gets_that_size_back_after_a_move_in_a_short_view()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.FitToContent("panel", 500, 700);
+        m.SetBounds(new UiRect(0, 0, 1920, 400));
+        m.Move("panel", 60, 0);
+        m.SetBounds(Large);
+        Assert.Equal(new UiRect(60, 0, 500, 700), m.RectOf("panel"));
+    }
+
+    [Fact]
+    public void A_window_the_viewer_placed_restored_after_the_view_grew_shows_everything()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), new UiRect(0, 0, 1920, 400));
+        m.Open("panel");
+        m.FitToContent("panel", 500, 700);
+        m.SetMinimized("panel", true);
+        m.SetBounds(Large);
+        m.SetMinimized("panel", false);
+        Assert.Equal(new UiSize(500, 700), Size(m));
+    }
+
+    [Fact]
+    public void The_places_kept_in_memory_remember_that_a_dragged_size_left_something_out()
+    {
+        var places = new MemoryFloaterPlaces();
+        var m = Manager(places, Large);
+        m.Open("panel");
+        m.FitToContent("panel", 500, 700);
+        m.Resize("panel", 320, 260);   // something no longer shows
+        m.Close("panel");
+        m.Open("panel");
+        Assert.False(m.FitToContent("panel", 500, 700));
+        Assert.Equal(new UiSize(320, 260), Size(m));
+    }
 }

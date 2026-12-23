@@ -575,7 +575,11 @@ public sealed class FloaterManager
         else if (_minimized.Remove(id, out var before))
         {
             bool unchanged = before.Bounds == _bounds && before.DockTop == _restingTop;
-            _open[at] = (id, unchanged ? before.Shown : Shown(id, before.Wanted));
+            var rect = unchanged ? before.Shown : Shown(id, before.Wanted);
+            // placed again as an open window is: one the viewer placed grows to its contents where there is more room now
+            if (!unchanged && !_dragged.Contains(id))
+                rect = Grown(id, rect);
+            _open[at] = (id, rect);
             _wanted[id] = before.Wanted;
         }
         Changed?.Invoke();
@@ -591,8 +595,19 @@ public sealed class FloaterManager
         if (at < 0)
             return false;
         var r = _open[at].Rect;
-        Replace(at, Clamp(_specs[id], r with { X = x, Y = y }));
+        var shown = Clamp(_specs[id], r with { X = x, Y = y });
+        Replace(at, shown, Wanted(id, shown, keepWidth: true, keepHeight: true));
         return true;
+    }
+
+    /// <summary>Where a window the person has just moved or resized is wanted: as shown, but along an axis they did not drag
+    /// (<paramref name="keepWidth"/>, <paramref name="keepHeight"/>) a size the view is squeezing just now is not lost, so the
+    /// window gets it back when there is room again.</summary>
+    private UiRect Wanted(string id, UiRect shown, bool keepWidth, bool keepHeight)
+    {
+        if (IsMinimized(id) || !_wanted.TryGetValue(id, out var was))
+            return shown;
+        return shown with { W = keepWidth ? Math.Max(shown.W, was.W) : shown.W, H = keepHeight ? Math.Max(shown.H, was.H) : shown.H };
     }
 
     public bool Resize(string id, float w, float h)
@@ -601,7 +616,8 @@ public sealed class FloaterManager
         if (at < 0 || !_specs[id].Resizable || IsMinimized(id))
             return false;
         var r = _open[at].Rect;
-        Replace(at, Clamp(_specs[id], r with { W = w, H = h }), sized: true);
+        var shown = Clamp(_specs[id], r with { W = w, H = h });
+        Replace(at, shown, shown, sized: true);
         return true;
     }
 
@@ -635,7 +651,9 @@ public sealed class FloaterManager
             else
                 right = left + spec.MaxWidth;
         }
-        Replace(at, Clamp(spec, new UiRect(left, top, right - left, bottom - top)), sized: true);
+        var shown = Clamp(spec, new UiRect(left, top, right - left, bottom - top));
+        bool across = (edges & (ResizeEdges.Left | ResizeEdges.Right)) != 0, down = (edges & (ResizeEdges.Top | ResizeEdges.Bottom)) != 0;
+        Replace(at, shown, Wanted(id, shown, keepWidth: !across, keepHeight: !down), sized: true);
         return true;
     }
 
@@ -734,12 +752,12 @@ public sealed class FloaterManager
         return true;
     }
 
-    private void Replace(int at, UiRect rect, bool sized = false)
+    private void Replace(int at, UiRect rect, UiRect wanted, bool sized = false)
     {
         if (_open[at].Rect == rect)
             return;
         _open[at] = (_open[at].Id, rect);
-        _wanted[_open[at].Id] = rect;
+        _wanted[_open[at].Id] = wanted;
         if (!IsMinimized(_open[at].Id))
         {
             _dragged.Add(_open[at].Id);   // a bar dragged while minimized goes back on restore
