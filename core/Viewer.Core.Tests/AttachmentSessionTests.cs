@@ -42,6 +42,7 @@ public class AttachmentSessionTests
         private uint _nextLocal = 100;
         private int _answered;
         private DateTime _now;
+        private SimRef _here = Here;
         public readonly ViewerSession Session;
         public readonly List<AttachmentNotConfirmed> Problems = new();
 
@@ -84,14 +85,28 @@ public class AttachmentSessionTests
         public void Show(Guid item)
         {
             var local = _locals.TryGetValue(item, out var had) ? had : _locals[item] = _nextLocal++;
-            _fake.Raise(new ObjectUpdated(Here, new PrimData(local, Guid.NewGuid(), 1, _region.Attached[item], Vector3.Zero, Quaternion.Identity, Vector3.One,
+            _fake.Raise(new ObjectUpdated(_here, new PrimData(local, Guid.NewGuid(), 1, _region.Attached[item], Vector3.Zero, Quaternion.Identity, Vector3.One,
                 AttachItemId: item), true, null));
+        }
+
+        /// <summary>The same world is emptied for another region; its objects arrive <paramref name="after"/> seconds later.</summary>
+        public void CrossTo(SimRef sim, int after)
+        {
+            _fake.Raise(new SimConnected(sim, 256, 256));
+            _fake.CurrentSim = sim;
+            _fake.Raise(new MovementComplete(sim));
+            _locals.Clear();
+            _here = sim;
+            _fake.Raise(new AvatarUpdated(_here, new AvatarData(1, Session.AgentId, "Test User", new Vector3(128, 128, 25), Quaternion.Identity, new Vector3(0.45f, 0.6f, 1.9f))));
+            Run(after);
+            foreach (var item in _region.Attached.Keys.ToArray())
+                Show(item);
         }
 
         public void Hide(Guid item)
         {
             if (_locals.Remove(item, out var local))
-                _fake.Raise(new ObjectsKilled(Here, [local]));
+                _fake.Raise(new ObjectsKilled(_here, [local]));
         }
 
         public void TakeOff(Guid item)
@@ -246,6 +261,39 @@ public class AttachmentSessionTests
         c.Run();
         c.AssertAgrees("login");
         Assert.Equal(new[] { Id(1), Id(2) }, region.Attached.Keys.Order().ToArray());   // both, on one point: added, not replaced
+    }
+
+    [Fact]
+    public void A_hud_is_seen_as_worn_and_its_link_left_alone()
+    {
+        var region = new Region();
+        var c = new Client(region, T0);
+        c.Outfit().Attach(Id(1), 35, add: false);   // a HUD place
+        var now = c.Run();
+        Assert.Contains(Id(1), c.Attached());
+        Assert.Equal(new[] { Id(1) }, region.Links.Values.ToArray());
+        var again = new Client(region, now);
+        again.Run();
+        again.AssertAgrees("after the relog");
+        Assert.Empty(c.Problems);
+        Assert.Empty(again.Problems);
+        again.Outfit().DoubleClick(Id(1));
+        again.Run(10);
+        Assert.Empty(region.Attached);
+    }
+
+    [Fact]
+    public void A_region_change_that_empties_the_world_removes_no_link()
+    {
+        var region = new Region();
+        var c = new Client(region, T0);
+        c.Outfit().Wear(Id(1));
+        c.Run(6);
+        c.CrossTo(new SimRef(1099511628032512UL, "Other Region"), after: 6);
+        Assert.Equal(new[] { Id(1) }, region.Links.Values.ToArray());
+        c.Run();
+        c.AssertAgrees("after the region change");
+        Assert.Empty(c.Problems);
     }
 
     [Theory]

@@ -60,7 +60,8 @@ public class AttachmentSyncTests
         Assert.True(s.Look(At(9), Set(), Set(1), Known).IsEmpty);
         Assert.Equal(new[] { Id(1) }, s.Look(At(10.5), Set(), Set(1), Known).Reattach);
         Assert.True(s.Look(At(11), Set(), Set(1), Known).IsEmpty);          // waiting for it
-        var d = s.Look(At(19), Set(), Set(1), Known);
+        Assert.True(s.Look(At(25), Set(), Set(1), Known).IsEmpty);          // a region just arrived in gets longer than a click does
+        var d = s.Look(At(31), Set(), Set(1), Known);
         Assert.Equal(new[] { Id(1) }, d.NotAttached);
         Assert.Equal(new[] { Id(1) }, d.Unlink);
     }
@@ -92,5 +93,44 @@ public class AttachmentSyncTests
         Assert.True(s.Look(At(9), Set(), Set(1), Known).IsEmpty);
         Assert.True(s.Look(At(10), Set(1), Set(1), Known).IsEmpty);
         Assert.True(s.Look(At(60), Set(1), Set(1), Known).IsEmpty);
+    }
+
+    [Fact]
+    public void A_removal_the_folder_never_shows_is_asked_once_and_never_turns_into_attaching_again()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(1), Set(1), Known);
+        var asked = Enumerable.Range(1, 90).Select(t => s.Look(At(t), Set(), Set(1), Known)).ToList();
+        Assert.Single(asked, d => d.Unlink.Count > 0);
+        Assert.DoesNotContain(asked, d => d.Reattach.Count > 0 || d.NotAttached.Count > 0);
+    }
+
+    [Fact]
+    public void A_link_the_folder_never_gets_is_asked_once()
+    {
+        var s = new AttachmentSync();
+        var asked = Enumerable.Range(0, 90).Select(t => s.Look(At(t), Set(1), Set(), Known)).ToList();
+        Assert.Single(asked, d => d.Link.Count > 0);
+    }
+
+    [Fact]
+    public void While_objects_are_still_arriving_nothing_is_asked_for_again()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(1, 2, 3), Known);
+        Assert.True(s.Look(At(8), Set(1), Set(1, 2, 3), Known).IsEmpty);
+        Assert.True(s.Look(At(16), Set(1, 2), Set(1, 2, 3), Known).IsEmpty);
+        Assert.True(s.Look(At(25), Set(1, 2), Set(1, 2, 3), Known).IsEmpty);
+        Assert.Equal(new[] { Id(3) }, s.Look(At(26.5), Set(1, 2), Set(1, 2, 3), Known).Reattach);
+    }
+
+    [Fact]
+    public void A_request_the_viewer_could_not_send_is_not_reported_as_the_regions_refusal()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(1), Known);
+        Assert.Equal(new[] { Id(1) }, s.Look(At(11), Set(), Set(1), Known).Reattach);
+        s.NotSent([Id(1)]);
+        Assert.All(Enumerable.Range(12, 60), t => Assert.True(s.Look(At(t), Set(), Set(1), Known).IsEmpty));
     }
 }

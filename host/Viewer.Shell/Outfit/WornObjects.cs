@@ -34,10 +34,7 @@ public sealed class WornObjects
         if (_readAt != long.MinValue && now - _readAt < KeepMs)
             return _items;
         _readAt = now;
-        _items = _world.Snapshot().Objects.Values
-            .Where(o => o.AttachmentPoint is not null && o.WearerAgentId == _agent && o.AttachItemId is { } id && id != Guid.Empty)
-            .Select(o => o.AttachItemId!.Value)
-            .ToHashSet();
+        _items = _world.AttachedItems(_agent);
         return _items;
     }
 }

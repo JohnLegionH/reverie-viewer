@@ -31,10 +31,15 @@ public sealed class AttachmentSync
     public static readonly TimeSpan Settle = TimeSpan.FromSeconds(3);
     /// <summary>How long after arriving in a region a linked object may take to show before it is asked for again.</summary>
     public static readonly TimeSpan Arrival = TimeSpan.FromSeconds(10);
+    /// <summary>How long a region just arrived in has to show an object asked for again (it may still be loading).</summary>
+    public static readonly TimeSpan ArrivalConfirm = TimeSpan.FromSeconds(20);
 
     private readonly object _gate = new();
     private readonly Dictionary<Guid, DateTime> _attaching = new(), _detaching = new();   // asked for, by when it must have happened
-    private readonly Dictionary<Guid, DateTime> _goneSince = new(), _unlinkedSince = new(), _changing = new();
+    private readonly Dictionary<Guid, DateTime> _goneSince = new(), _unlinkedSince = new();
+    // each difference is acted on once: asked for and still different means it is left alone until the two agree or the user acts
+    private readonly HashSet<Guid> _tried = new();
+    private HashSet<Guid>? _missing;   // linked and not attached once arriving stopped: what is asked for again, once
     private readonly HashSet<Guid> _seen = new();   // attached at some time since the agent arrived here
     private DateTime? _arrived;
 
@@ -62,7 +67,19 @@ public sealed class AttachmentSync
         _detaching.Remove(id);
         _goneSince.Remove(id);
         _unlinkedSince.Remove(id);
-        _changing.Remove(id);
+        _tried.Remove(id);
+        _missing?.Remove(id);
+    }
+
+    /// <summary>A request this class asked for was not sent (a restraint or an add-on refused it here).</summary>
+    public void NotSent(IEnumerable<Guid> items)
+    {
+        lock (_gate)
+            foreach (var id in items)
+            {
+                _attaching.Remove(id);
+                _tried.Add(id);
+            }
     }
 
     /// <summary>The avatar is between regions, or not in the world: nothing seen so far says anything about the next one.</summary>
@@ -74,7 +91,8 @@ public sealed class AttachmentSync
             _seen.Clear();
             _goneSince.Clear();
             _unlinkedSince.Clear();
-            _changing.Clear();
+            _tried.Clear();
+            _missing = null;
         }
     }
 
@@ -91,6 +109,8 @@ public sealed class AttachmentSync
                 foreach (var id in _attaching.Keys.ToArray()) _attaching[id] = now + Confirm;
                 foreach (var id in _detaching.Keys.ToArray()) _detaching[id] = now + Confirm;
             }
+            else if (_missing is null && !attached.IsSubsetOf(_seen))
+                _arrived = now;   // objects are still arriving
             List<Guid> unlink = [], link = [], reattach = [], notAttached = [], notDetached = [];
             foreach (var (id, by) in _attaching.ToArray())
             {
@@ -103,7 +123,7 @@ public sealed class AttachmentSync
                     if (linked.Contains(id))
                     {
                         unlink.Add(id);
-                        _changing[id] = now + Confirm;
+                        _tried.Add(id);
                     }
                 }
             }
@@ -118,13 +138,11 @@ public sealed class AttachmentSync
                         notDetached.Add(id);
                 }
             }
-            // a change this class asked for is left alone until the folder shows it, or for long enough that it failed
-            foreach (var (id, until) in _changing.ToArray())
-                if (now >= until || attached.Contains(id) == linked.Contains(id))
-                    _changing.Remove(id);
+            _tried.RemoveWhere(id => attached.Contains(id) == linked.Contains(id));
+            _seen.RemoveWhere(id => !attached.Contains(id) && !linked.Contains(id));
             _seen.UnionWith(attached);
 
-            bool Busy(Guid id) => _attaching.ContainsKey(id) || _detaching.ContainsKey(id) || _changing.ContainsKey(id);
+            bool Busy(Guid id) => _attaching.ContainsKey(id) || _detaching.ContainsKey(id) || _tried.Contains(id);
 
             foreach (var id in linked)
             {
@@ -133,20 +151,22 @@ public sealed class AttachmentSync
                     _goneSince.Remove(id);
                     continue;
                 }
-                if (Busy(id))
+                if (Busy(id) || !_seen.Contains(id) || !Lasted(_goneSince, id, now))
                     continue;
-                if (_seen.Contains(id))
+                unlink.Add(id);
+                _tried.Add(id);
+            }
+            if (_missing is null && now - _arrived >= Arrival)
+                _missing = linked.Where(id => !_seen.Contains(id) && !Busy(id)).ToHashSet();
+            foreach (var id in _missing?.ToArray() ?? [])
+            {
+                if (attached.Contains(id) || !linked.Contains(id))
+                    _missing!.Remove(id);
+                else if (!Busy(id) && isKnownObject(id))
                 {
-                    if (!Lasted(_goneSince, id, now))
-                        continue;
-                    unlink.Add(id);
-                    _seen.Remove(id);
-                    _changing[id] = now + Confirm;
-                }
-                else if (now - _arrived >= Arrival && isKnownObject(id))
-                {
+                    _missing!.Remove(id);
                     reattach.Add(id);
-                    _attaching[id] = now + Confirm;
+                    _attaching[id] = now + ArrivalConfirm;
                 }
             }
             foreach (var id in attached)
@@ -160,7 +180,7 @@ public sealed class AttachmentSync
                     continue;
                 link.Add(id);
                 _unlinkedSince.Remove(id);
-                _changing[id] = now + Confirm;
+                _tried.Add(id);
             }
             return new(unlink, link, reattach, notAttached, notDetached);
         }

@@ -1196,7 +1196,7 @@ public sealed class ViewerSession : IDisposable
     // ---------------- what is worn ----------------
 
     private readonly Viewer.Core.Inventory.AttachmentSync _attachments = new();
-    private WorldState? _attachmentsWorld;
+    private (WorldState? World, int Epoch) _attachmentsWorld;
     private int _attachmentLoop;
 
     /// <summary>How often the worn objects and the current outfit folder are compared.</summary>
@@ -1236,10 +1236,12 @@ public sealed class ViewerSession : IDisposable
             there = !_disposed && !_ended && _stage == SessionStage.InWorld && !Teleporting();
             world = _world;
         }
-        if (!ReferenceEquals(world, _attachmentsWorld) || !there)
+        var here = (World: world, world.Epoch);   // the same world emptied for another region is a new one here
+        there = there && world.HasAvatar(AgentId);
+        if (!ReferenceEquals(here.World, _attachmentsWorld.World) || here.Epoch != _attachmentsWorld.Epoch || !there)
         {
             _attachments.Away();
-            _attachmentsWorld = world;
+            _attachmentsWorld = here;
             if (!there)
                 return;
         }
@@ -1282,9 +1284,16 @@ public sealed class ViewerSession : IDisposable
             return;
         var sent = Actions.Submit(new Viewer.Core.Actions.OutfitChangeIntent(change));
         if (sent.Status is Viewer.Core.Actions.ActionStatus.Sent or Viewer.Core.Actions.ActionStatus.OutcomeUnknown)
+        {
             Inventory.Invalidate(cof);
-        else
-            _log.Warn("outfit.attachment-change-refused", CoreLog.F("reason", sent.Code ?? ""));
+            return;
+        }
+        // refused here (a restraint or an add-on says why itself): nothing was sent, so what was not attached is not listed
+        _log.Warn("outfit.attachment-change-refused", CoreLog.F("reason", sent.Code ?? ""));
+        _attachments.NotSent(decision.Reattach);
+        var unworn = decision.Reattach.Where(links.ContainsKey).Select(id => links[id].Id).ToList();
+        if (unworn.Count > 0 && Actions.Submit(new Viewer.Core.Actions.OutfitChangeIntent(new(cof, [], unworn, [], []))).Status == Viewer.Core.Actions.ActionStatus.Sent)
+            Inventory.Invalidate(cof);
     }
 
     /// <summary>The newest wearable save's outcome (null until one has finished).</summary>
