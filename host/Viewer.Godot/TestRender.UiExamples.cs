@@ -204,6 +204,11 @@ public partial class TestRender
             await Frames(1);
         if (!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled)) _failures.Add($"{scene}: the avatar view did not draw the model in 30 s: {string.Join("; ", panel.Avatars.Select(a => a.Describe()))}");
         if (panel.Upload.Disabled) _failures.Add($"{scene}: Upload is off for a file that can go");
+        if (scene.StartsWith("upload-model-rig-warn", StringComparison.Ordinal))
+        {
+            var list = (ScrollContainer)panel.FindChild("warning_scroll", true, false);
+            if (!(((Control)list.GetChild(0)).Size.Y > list.Size.Y)) _failures.Add($"{scene}: the long warning list does not scroll inside itself");
+        }
         await Frames(8);
     }
 
@@ -266,6 +271,9 @@ public partial class TestRender
             return;
         }
         var (x, y) = FitHidden(frame);
+        // the warning list is meant to scroll inside itself: what it keeps below its own edge is not the window hiding something
+        foreach (var list in frame.FindChildren("warning_scroll", "", true, false).OfType<ScrollContainer>().Where(l => l.IsVisibleInTree()))
+            y -= Math.Max(0, ((Control)list.GetChild(0)).Size.Y - list.Size.Y);
         _result["upload_window"] = new { hiddenWidth = x, hiddenHeight = y, width = frame.Size.X, height = frame.Size.Y };
         if (x > 0.5f || y > 0.5f)
             _failures.Add($"{what}: the upload window hides {x:F0} x {y:F0} of its content when it opens");

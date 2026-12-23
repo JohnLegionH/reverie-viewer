@@ -467,7 +467,7 @@ public partial class ModelUploadPanel : VBoxContainer
             var warnings = include ? r.Model.Warnings.Select(w => _strings.Get(w.Key, w.Detail ?? "")).ToArray() : [];
             r.Warnings!.Text = string.Join("\n", warnings);
             r.WarningScroll!.Visible = warnings.Length > 0;
-            r.WarningScroll.CustomMinimumSize = new Vector2(0, warnings.Length > 1 ? 60 : 48);
+            r.WarningScroll.CustomMinimumSize = new Vector2(0, warnings.Length > 1 ? 96 : 48);
             if (r.Avatar is { } a) a.GetParent<Control>().Visible = include;
         }
     }
