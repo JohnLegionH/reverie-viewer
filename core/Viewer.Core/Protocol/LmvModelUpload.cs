@@ -243,7 +243,7 @@ public static class LmvModelUpload
                 for (int i = 0; i + 2 < p.Length; i += 3)
                     for (int c = 0; c < 3; c++)
                         p[i + c] = (f.Positions[i + c] * scale - centre[c]) / size[c];
-                return f with { Positions = p };
+                return f with { Positions = p, Normals = Stretched(f.Normals, size) };
             }).ToArray();
             var lods = ModelLods.Build(new ModelMesh(mesh.Name, faces), settings.AutoLods);
             triangles += faces.Sum(f => f.Triangles);
@@ -269,6 +269,25 @@ public static class LmvModelUpload
                 settings.Physics == PhysicsSource.LowestLod ? PhysicsShapePrim : PhysicsShapeConvexHull, planned));
         }
         return new ModelUploadPlan(name, description, folderId, textureFolderId, meshes, textures, instances) { Triangles = triangles };
+    }
+
+    /// <summary>
+    /// Normals for positions divided by <paramref name="size"/>: each is multiplied by it and made a unit again, so that it still stands across
+    /// its surface and comes out right when the prim's scale stretches the mesh back. The official viewer does the same (llmodel.cpp
+    /// LLModel::normalizeVolumeFaces with its default settings; behaviour only). A zero normal stays zero.
+    /// </summary>
+    private static float[] Stretched(float[] normals, Vector3 size)
+    {
+        var result = new float[normals.Length];
+        for (int i = 0; i + 2 < normals.Length; i += 3)
+        {
+            var n = new Vector3(normals[i] * size.X, normals[i + 1] * size.Y, normals[i + 2] * size.Z);
+            float length = n.Length();
+            if (length > 0 && float.IsFinite(length)) n /= length;
+            else n = Vector3.Zero;
+            result[i] = n.X; result[i + 1] = n.Y; result[i + 2] = n.Z;
+        }
+        return result;
     }
 
     /// <summary>An image's J2C bytes at the size an upload arrives at: PNG read here, anything else by <paramref name="decode"/> (the engine's
