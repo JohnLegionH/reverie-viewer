@@ -128,6 +128,12 @@ Select an item, then use the buttons under the tree. A button is greyed when it 
 | **Attach to** | Opens a list of places on your avatar. Choose one to attach an object there. The top choice, **Where it was last worn**, uses the place the object had before. The list includes HUD places. |
 | **Detach from yourself** | Takes a worn object off. |
 
+Double-click a clothing item or an object to wear it, replacing what it replaces; double-click it again to take it off.
+
+**Wear** and **Attach to** replace what is on that place of your avatar; the object that comes off is no longer listed as worn. **Add** keeps both.
+
+The list of what you wear follows what the region really has on your avatar. If the region takes an object off, it leaves the list. If the region does not confirm an object you put on or took off, a message says so. When you log in, an object listed as worn that the region did not put on is attached again.
+
 The grid rebuilds your look after a change. The Outfits window says "Your look was updated" when it is done.
 
 If you wear as many attachments as the grid allows, wearing another one is refused. Take one off first.
