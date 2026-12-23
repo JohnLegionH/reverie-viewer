@@ -149,7 +149,7 @@ public static class DaeReader
             if (!Matrix4x4.Invert(rootTransform, out var back))
                 badSkin ??= name;
             else if (skinned.Count > 0)
-                meshes.Add(new ModelMesh(name, skinned) { Skin = read.Skin with { BindShape = back * read.Skin.BindShape } });
+                meshes.Add(new ModelMesh(name, skinned) { Skin = read.Skin with { BindShape = back * read.Skin.BindShape, Plain = back * world } });
         }
 
         int visited = 0;
@@ -304,7 +304,14 @@ public static class DaeReader
     {
         XName N(string local) => ns + local;
         XElement? Input(XElement? of, string semantic) => of?.Elements(N("input")).FirstOrDefault(i => (string?)i.Attribute("semantic") == semantic);
-        XElement? SourceOf(XElement? input) => reference((string?)input?.Attribute("source"));
+        // every look for a child by name passes all of them, each time a skin uses the element: many skins may share one
+        XElement? Scanned(XElement? e)
+        {
+            if (e is not null) shared.Scan(e);
+            return e;
+        }
+        XElement? SourceOf(XElement? input) => Scanned(reference((string?)input?.Attribute("source")));
+        Scanned(skin);
 
         var bindShape = Matrix4x4.Identity;
         if (skin.Element(N("bind_shape_matrix")) is { } shape)
@@ -313,7 +320,7 @@ public static class DaeReader
             bindShape = Transposed(s, 0);
         }
 
-        var jointsElement = skin.Element(N("joints"));
+        var jointsElement = Scanned(skin.Element(N("joints")));
         var jointSource = SourceOf(Input(jointsElement, "JOINT"));
         bool idRef = jointSource?.Element(N("Name_array")) is null;
         var array = jointSource?.Element(N(idRef ? "IDREF_array" : "Name_array"));
@@ -327,7 +334,7 @@ public static class DaeReader
         for (int i = 0; i < inverse.Length; i++)
             inverse[i] = Transposed(values, i * 16);
 
-        var lists = skin.Element(N("vertex_weights"));
+        var lists = Scanned(skin.Element(N("vertex_weights")));
         var jointInput = Input(lists, "JOINT");
         var weightInput = Input(lists, "WEIGHT");
         var weightArray = SourceOf(weightInput)?.Element(N("float_array"));
@@ -364,6 +371,7 @@ public static class DaeReader
             // cut here, once per position: every vertex made from it sorts its list again (ModelWeights.From)
             perPosition[p] = list.Count > ModelWeights.PerVertex ? list.OrderByDescending(i => i.Item2).Take(ModelWeights.PerVertex).ToArray() : list;
         }
+        shared.Work.Spend(entries.Sum(e => (long)e.Length));   // each name is looked up for every skin that lists it
         var jointNames = entries.Select(e => names.Name(e, idRef)).ToArray();
         return (new ModelSkin(jointNames, inverse, bindShape), perPosition);
     }

@@ -19,6 +19,8 @@ public sealed record ModelSkin(IReadOnlyList<string> JointNames, IReadOnlyList<M
     public IReadOnlyList<Matrix4x4> AlternateInverseBind { get; init; } = [];
     public float PelvisOffset { get; init; }
     public bool LockScaleIfJointPosition { get; init; }
+    /// <summary>Where the positions go when the mesh is uploaded without its skin, when that is not where the bind shape puts them.</summary>
+    public Matrix4x4? Plain { get; init; }
 }
 
 /// <summary>A face's weights: <see cref="PerVertex"/> slots per vertex (joint index into the skin's names, weight; an unused slot is 0, 0).
@@ -108,6 +110,14 @@ public static class ModelSkins
                 if (w.Weights[i] > 0 && w.Joints[i] >= joints)
                     return (ModelRefusals.SkinInvalid, mesh.Name);
         }
+        // finite matrices and positions can still multiply past what a float holds, and into a view or an upload
+        foreach (var f in mesh.Faces)
+            for (int i = 0; i + 2 < f.Positions.Length; i += 3)
+            {
+                var p = new Vector3(f.Positions[i], f.Positions[i + 1], f.Positions[i + 2]);
+                if (!Measurable(p) || !Measurable(Vector3.Transform(p, skin.BindShape)) || !Measurable(Vector3.Transform(p, skin.Plain ?? skin.BindShape)))
+                    return (ModelRefusals.SkinInvalid, mesh.Name);
+            }
         // a vertex without a weight is warned about (<see cref="Warnings"/>); a face that was given none at all cannot be written
         return unweighted > 0 ? (ModelRefusals.SkinUnweighted, $"{mesh.Name}: {unweighted}") : null;
     }
@@ -163,13 +173,20 @@ public static class ModelSkins
     public static ModelSkin Normalised(ModelSkin skin, Vector3 size, Vector3 centre, float scale) =>
         skin with { BindShape = Matrix4x4.CreateScale(size / scale) * Matrix4x4.CreateTranslation(centre / scale) * skin.BindShape };
 
-    /// <summary>A rigged mesh as a plain one, for an upload without skin weights: positions and normals where the bind shape puts them, and no
-    /// skin. A bind shape that mirrors turns the triangles round, so they are wound the other way. An unrigged mesh is returned as it is.</summary>
+    /// <summary>Farther out than any model (metres, or a file's own units): past it a position is damage.</summary>
+    private const float Farthest = 1e7f;
+
+    private static bool Measurable(Vector3 p) => MathF.Abs(p.X) <= Farthest && MathF.Abs(p.Y) <= Farthest && MathF.Abs(p.Z) <= Farthest;
+
+    /// <summary>A rigged mesh as a plain one, for an upload without skin weights, and no skin: positions and normals where
+    /// <see cref="ModelSkin.Plain"/> puts them, or without it where the bind shape does. A .dae sets it to the placement the file would have
+    /// without its skin (node, unit and up axis, the bind shape unused), as the official viewer places it (lldaeloader.cpp; behaviour only).
+    /// A matrix that mirrors turns the triangles round, so they are wound the other way. An unrigged mesh is returned as it is.</summary>
     public static ModelMesh Unrigged(ModelMesh mesh)
     {
         if (mesh.Skin is not { } skin)
             return mesh;
-        var bind = skin.BindShape;
+        var bind = skin.Plain ?? skin.BindShape;
         var forNormals = Matrix4x4.Invert(bind, out var inverse) ? Matrix4x4.Transpose(inverse) : Matrix4x4.Identity;
         bool mirrored = bind.GetDeterminant() < 0;
         var faces = mesh.Faces.Select(f =>

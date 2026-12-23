@@ -388,7 +388,7 @@ A model with more than 8 materials, or a material with more than 65,535 vertices
 A rigged (skinned) `.dae`, `.glb` or `.gltf` file opens in the same window, which then shows:
 
 - **Rigged mesh** and how many joints it uses.
-- **Include skin weights**, ticked to begin with. Untick it to upload the model as a plain mesh, in the shape and place the file binds it.
+- **Include skin weights**, ticked to begin with. Untick it to upload the model as a plain mesh: a `.dae` as it would be without its skin, with its up direction and unit; a glTF file as its skin binds it.
 - A view of the model on an avatar beside the plain view, standing or, with **Bent pose** ticked, with a bent arm and leg. It shows the meshes in their materials' colors, without textures. Bulk models has no avatar view.
 - Warnings before you upload: vertices with no weight, and a worn size far from the avatar's. More than six warnings scroll in a list of their own; past fifty the rest are counted.
 

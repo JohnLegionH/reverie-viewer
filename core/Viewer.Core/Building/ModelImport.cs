@@ -71,7 +71,7 @@ public sealed record ImportedModel(IReadOnlyList<ModelMesh> Meshes, IReadOnlyLis
     internal int SkinsReached { get; init; }
     public int Triangles => Meshes.Sum(m => m.Triangles);
 
-    public static ImportedModel Refused(string key, string? detail = null) => new([], [], [], key, detail);
+    public static ImportedModel Refused(string key, string? detail = null) => new([], [], [], key, detail is null ? null : ModelRigInfo.Cut(detail));
 }
 
 /// <summary>Why a model file cannot be uploaded (keys of the string table).</summary>

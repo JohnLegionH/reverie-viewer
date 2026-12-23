@@ -329,6 +329,81 @@ public class ModelSkinDaeTests
         Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
     }
 
+    // ---------------- files made to hang or swamp the window ----------------
+
+    [Fact]
+    public void Long_names_in_a_refusal_are_cut()
+    {
+        string joint = new('j', 100_000), mesh = new('m', 100_000);
+        var dae = Dae(Mesh(mesh));
+        dae.Joints[1] = (joint, dae.Joints[1].InverseBind);
+        var model = Read(dae.Bytes());
+        Assert.Equal(ModelRefusals.SkinUnknownJoints, model.Refusal);
+        Assert.InRange(model.Detail!.Length, 1, 400);
+        Assert.InRange(ModelRigInfo.FirstNames(model.UnknownJoints).Shown.Length, 1, 400);
+        var damaged = Mesh(mesh) with { Weights = [[(7, 1f)]] };
+        Assert.InRange(Read(Dae(damaged).Bytes()).Detail!.Length, 1, 400);
+    }
+
+    [Theory]
+    [InlineData("Y_UP", 1f)]
+    [InlineData("Z_UP", 0.01f)]
+    [InlineData("Y_UP", 0.01f)]
+    public void Made_plain_a_rigged_mesh_is_the_size_and_way_up_it_is_without_its_skin(string up, float meter)
+    {
+        var dae = Dae();
+        dae.Up = up;
+        dae.Meter = meter;
+        var mesh = Assert.Single(Read(dae.Bytes()).Meshes);
+        var plain = ModelSkins.Unrigged(mesh);
+        // the stored positions are the file's through its unit and up axis, as an unskinned mesh's are
+        for (int f = 0; f < mesh.Faces.Count; f++)
+            for (int v = 0; v < mesh.Faces[f].Vertices; v++)
+                Near(At(mesh.Faces[f].Positions, v), At(plain.Faces[f].Positions, v));
+        Assert.All(plain.Faces, f => Assert.Null(f.Weights));
+    }
+
+    [Theory]
+    [InlineData("<Name_array ")]
+    [InlineData("<float_array id=\"c0-wa\"")]
+    public void Skins_that_share_a_padded_source_end_in_a_refusal(string before)
+    {
+        string text = Valid().Replace(before, string.Concat(Enumerable.Repeat("<x/>", 100_000)) + before);
+        int a = text.IndexOf("<node id=\"n0\"", StringComparison.Ordinal), b = text.IndexOf("</node>", a, StringComparison.Ordinal) + "</node>".Length;
+        int c = text.IndexOf("<controller ", StringComparison.Ordinal), d = text.IndexOf("</controller>", StringComparison.Ordinal) + "</controller>".Length;
+        string skin = text[(text.IndexOf("<joints>", StringComparison.Ordinal))..(text.IndexOf("</skin>", StringComparison.Ordinal))];
+        var controllers = new StringBuilder();
+        var nodes = new StringBuilder();
+        for (int i = 0; i < 2000; i++)
+        {
+            controllers.Append($"<controller id=\"x{i}\"><skin source=\"#g0\">{skin}</skin></controller>");
+            nodes.Append($"<node><instance_controller url=\"#x{i}\"/></node>");
+        }
+        text = text[..b] + nodes + text[b..];
+        text = text[..d] + controllers + text[d..];
+        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
+        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+    }
+
+    [Fact]
+    public void A_bind_shape_that_throws_the_mesh_out_of_all_measure_is_refused()
+    {
+        var mesh = Mesh() with { Positions = Points.Select(p => p * 1e20f).ToArray() };
+        var dae = Dae(mesh);
+        dae.BindShape = Matrix4x4.CreateScale(1e20f);
+        Assert.Equal(ModelRefusals.SkinInvalid, Read(dae.Bytes()).Refusal);
+    }
+
+    [Fact]
+    public void The_avatar_view_is_left_out_past_a_linksets_worth_of_meshes()
+    {
+        var mesh = Assert.Single(Read(Dae().Bytes()).Meshes);
+        ImportedModel Of(int n) => new(Enumerable.Repeat(mesh, n).ToArray(), [ModelMaterial.Default], []);
+        Assert.False(ModelRigInfo.TooManyForAvatarView(Of(ModelRigInfo.PiecesShown)));
+        Assert.True(ModelRigInfo.TooManyForAvatarView(Of(ModelRigInfo.PiecesShown + 1)));
+    }
+
     private static string Valid() => Dae().Text();
 
     private static string Swap(string from, string to)

@@ -47,12 +47,21 @@ public sealed record ModelRigInfo(bool Rigged, int Joints, bool HasJointPosition
     public static (IReadOnlyList<(string Key, string Detail)> Shown, int More) WarningLines(IReadOnlyList<(string Key, string? Detail)> warnings) =>
         (warnings.Take(WarningsShown).Select(w => (w.Key, Cut(w.Detail ?? ""))).ToArray(), Math.Max(0, warnings.Count - WarningsShown));
 
-    private static string Cut(string text) => text.Length <= WarningDetailShown ? text
-        : text[..(char.IsHighSurrogate(text[WarningDetailShown - 1]) ? WarningDetailShown - 1 : WarningDetailShown)] + "\u2026";
+    /// <summary>The most characters of one joint name that are shown.</summary>
+    private const int NameShown = 64;
+
+    /// <summary>Text from a file, short enough to lay out: names in a model file have no length limit of their own.</summary>
+    internal static string Cut(string text, int most = WarningDetailShown) => text.Length <= most ? text
+        : text[..(char.IsHighSurrogate(text[most - 1]) ? most - 1 : most)] + "\u2026";
+
+    /// <summary>The most meshes the avatar view builds: a linkset's worth.</summary>
+    public const int PiecesShown = 256;
+
+    public static bool TooManyForAvatarView(ImportedModel model) => model.Meshes.Count(m => m.Skin is not null) > PiecesShown;
 
     /// <summary>The first few names, and how many more there are.</summary>
     public static (string Shown, int More) FirstNames(IReadOnlyList<string> names) =>
-        (string.Join(", ", names.Take(NamesShown)), Math.Max(0, names.Count - NamesShown));
+        (string.Join(", ", names.Take(NamesShown).Select(n => Cut(n, NameShown))), Math.Max(0, names.Count - NamesShown));
 }
 
 /// <summary>Why the upload window's Upload button is off.</summary>

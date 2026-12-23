@@ -95,6 +95,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
         var model = _model;
         _pieces = Task.Run(() =>
         {
+            if (ModelRigInfo.TooManyForAvatarView(model)) return new List<(Guid, MeshGeometry, Rgba)>();   // said as "no avatar view"
             var plan = LmvModelUpload.Plan(model, new ModelSettings(IncludeTextures: false), "preview", "", Guid.Empty, Guid.Empty, _ => null);
             var pieces = new List<(Guid, MeshGeometry, Rgba)>();
             for (int i = 0; i < plan.Meshes.Count; i++)
@@ -160,7 +161,9 @@ public partial class ModelAvatarPreview : SubViewportContainer
                 Unavailable?.Invoke();
                 return;
             }
+            _failed = true;   // a build that throws is not tried again every frame, on top of what it left
             Build(body, pieces.Result);
+            _failed = false;
         }
         if (!IsVisibleInTree()) return;
         _prims!.UpdateLods();
