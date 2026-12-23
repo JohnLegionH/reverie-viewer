@@ -1,0 +1,96 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using Viewer.Core.Inventory;
+using Xunit;
+
+namespace Viewer.Core.Tests;
+
+/// <summary>The rules that keep the current outfit folder equal to what is attached. Time is passed in; every test has its own state.</summary>
+public class AttachmentSyncTests
+{
+    private static Guid Id(int n) => Guid.Parse($"30000000-0000-4000-8000-{n:x12}");
+    private static readonly DateTime T0 = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static DateTime At(double seconds) => T0.AddSeconds(seconds);
+    private static HashSet<Guid> Set(params int[] n) => n.Select(Id).ToHashSet();
+    private static bool Known(Guid _) => true;
+
+    [Fact]
+    public void An_object_the_region_takes_off_loses_its_link_once_the_difference_has_lasted()
+    {
+        var s = new AttachmentSync();
+        Assert.True(s.Look(At(0), Set(1), Set(1), Known).IsEmpty);
+        s.Asked([Id(2)], [], At(1));                                       // wear 2, which replaces 1
+        Assert.True(s.Look(At(2), Set(2), Set(1, 2), Known).IsEmpty);      // 1 has only just gone
+        var d = s.Look(At(5.5), Set(2), Set(1, 2), Known);
+        Assert.Equal(new[] { Id(1) }, d.Unlink);
+        Assert.Empty(d.Reattach);
+        Assert.Empty(d.NotAttached);
+    }
+
+    [Fact]
+    public void An_object_the_region_never_confirms_is_reported_and_unlinked()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(), Known);
+        s.Asked([Id(1)], [], At(1));
+        Assert.True(s.Look(At(8), Set(), Set(1), Known).IsEmpty);
+        var d = s.Look(At(9.5), Set(), Set(1), Known);
+        Assert.Equal(new[] { Id(1) }, d.NotAttached);
+        Assert.Equal(new[] { Id(1) }, d.Unlink);
+    }
+
+    [Fact]
+    public void A_detach_the_region_does_not_make_is_reported_and_the_link_comes_back()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(1), Set(1), Known);
+        s.Asked([], [Id(1)], At(1));
+        Assert.True(s.Look(At(5), Set(1), Set(), Known).IsEmpty);          // not linked again while the detach is awaited
+        Assert.Equal(new[] { Id(1) }, s.Look(At(9.5), Set(1), Set(), Known).NotDetached);
+        Assert.True(s.Look(At(10), Set(1), Set(), Known).IsEmpty);
+        Assert.Equal(new[] { Id(1) }, s.Look(At(13.5), Set(1), Set(), Known).Link);
+    }
+
+    [Fact]
+    public void A_linked_object_the_region_did_not_attach_at_arrival_is_asked_for_again_then_given_up()
+    {
+        var s = new AttachmentSync();
+        Assert.True(s.Look(At(0), Set(), Set(1), Known).IsEmpty);
+        Assert.True(s.Look(At(9), Set(), Set(1), Known).IsEmpty);
+        Assert.Equal(new[] { Id(1) }, s.Look(At(10.5), Set(), Set(1), Known).Reattach);
+        Assert.True(s.Look(At(11), Set(), Set(1), Known).IsEmpty);          // waiting for it
+        var d = s.Look(At(19), Set(), Set(1), Known);
+        Assert.Equal(new[] { Id(1) }, d.NotAttached);
+        Assert.Equal(new[] { Id(1) }, d.Unlink);
+    }
+
+    [Fact]
+    public void An_item_not_yet_known_is_not_asked_for_or_unlinked()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(1), _ => false);
+        Assert.True(s.Look(At(60), Set(), Set(1), _ => false).IsEmpty);
+    }
+
+    [Fact]
+    public void An_attached_object_with_no_link_is_linked_once()
+    {
+        var s = new AttachmentSync();
+        Assert.True(s.Look(At(0), Set(1), Set(), Known).IsEmpty);
+        Assert.Equal(new[] { Id(1) }, s.Look(At(3.5), Set(1), Set(), Known).Link);
+        Assert.True(s.Look(At(4), Set(1), Set(), Known).IsEmpty);           // the link is on its way
+    }
+
+    [Fact]
+    public void Leaving_a_region_forgets_what_was_seen_so_a_slow_arrival_is_asked_for_and_not_unlinked()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(1), Set(1), Known);
+        s.Away();
+        Assert.True(s.Look(At(5), Set(), Set(1), Known).IsEmpty);
+        Assert.True(s.Look(At(9), Set(), Set(1), Known).IsEmpty);
+        Assert.True(s.Look(At(10), Set(1), Set(1), Known).IsEmpty);
+        Assert.True(s.Look(At(60), Set(1), Set(1), Known).IsEmpty);
+    }
+}
