@@ -225,6 +225,27 @@ public class ModelSkinDaeTests
             }
     }
 
+    [Theory]
+    [InlineData("sleeve", "mShoulderLeft mElbowLeft mWristLeft")]
+    [InlineData("fitted-leg", "PELVIS L_UPPER_LEG L_LOWER_LEG")]
+    public void The_exported_test_meshes_are_read_and_rest_on_their_joints(string name, string joints)
+    {
+        var model = Read(File.ReadAllBytes(Path.Combine(TestPaths.RepoRoot, "fixtures", "rigged-upload", name + ".dae")));
+        Assert.True(model.Ok, $"{model.Refusal} {model.Detail}");
+        var mesh = Assert.Single(model.Meshes);
+        Assert.Equal(joints.Split(' '), mesh.Skin!.JointNames);
+        // each inverse bind matrix is the inverse of the skeleton's rest world for its joint: bind shape aside, the mesh is worn as authored
+        var rest = new Matrix4x4[Rig.Value.NodeCount];
+        JointWorlds.Rest(Rig.Value, rest);
+        for (int j = 0; j < mesh.Skin.JointNames.Count; j++)
+        {
+            var product = mesh.Skin.InverseBind[j] * rest[Rig.Value.Find(mesh.Skin.JointNames[j])];
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++)
+                    Assert.Equal(r == c ? 1f : 0f, product[r, c], 3);
+        }
+    }
+
     // ---------------- files that cannot work ----------------
 
     [Fact]
