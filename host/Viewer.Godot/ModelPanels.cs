@@ -261,6 +261,8 @@ public partial class ModelUploadPanel : VBoxContainer
         _textures = textures;
         Name = single ? "upload_model_panel" : "upload_bulk_models_panel";
         var scroll = new ScrollContainer { Name = "model_scroll", SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        // never squeezed to nothing by what stands under it: in a view too small for the window, each of the rows' controls still scrolls into sight
+        scroll.CustomMinimumSize = new Vector2(0, 72);
         scroll.AddChild(_rows);
         AddChild(scroll);
         var settings = new GridContainer { Name = "model_settings", Columns = 2 };
