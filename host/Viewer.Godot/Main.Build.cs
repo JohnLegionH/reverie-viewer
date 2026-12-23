@@ -166,14 +166,14 @@ public partial class Main
             }
             case "upload_model" or "upload_bulk_models" when _models is { } models:
             {
-                // expect: the settings, comma-separated: textures, lowest (physics), noauto (no generated LODs), scale=<n>
+                // expect: the settings, comma-separated: textures, lowest (physics), noauto (no generated LODs), noskin, scale=<n>
                 var paths = (text ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries);
                 var opts = (expect ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 float scale = opts.FirstOrDefault(o => o.StartsWith("scale=", StringComparison.Ordinal)) is { } sc
                     && float.TryParse(sc[6..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 1f;
                 var panel = action == "upload_model" ? models.Model : models.Bulk;
                 panel.Open(paths);
-                panel.Choose(opts.Contains("textures"), opts.Contains("lowest"), !opts.Contains("noauto"), scale);
+                panel.Choose(opts.Contains("textures"), opts.Contains("lowest"), !opts.Contains("noauto"), scale, !opts.Contains("noskin"));
                 _shell.Shell.Floaters.Open(action == "upload_model" ? ModelFeature.ModelFloaterId : ModelFeature.BulkModelsFloaterId);
                 return new { texts = panel.Texts() };
             }
