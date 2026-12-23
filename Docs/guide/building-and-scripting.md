@@ -381,12 +381,27 @@ The image goes into your Textures folder. A notice with **Show in inventory** ap
 
 The model goes into your Objects folder. **Bulk models...** loads several at once.
 
-Reverie does not upload rigged (skinned) models yet. A model with more than 8 materials, or a material with more than 65,535 vertices, is refused.
+A model with more than 8 materials, or a material with more than 65,535 vertices, is refused. If the region does not allow mesh upload, the window says so and nothing is sent.
+
+#### Rigged models
+
+A rigged (skinned) `.dae`, `.glb` or `.gltf` file opens in the same window, which then shows:
+
+- **Rigged mesh** and how many joints it uses.
+- **Include skin weights**, ticked to begin with. Untick it to upload the model as a plain mesh, in the shape and place the file binds it.
+- A view of the model on an avatar beside the plain view, standing or, with **Bent pose** ticked, with a bent arm and leg. It shows the meshes in their materials' colors, without textures. Bulk models has no avatar view.
+- Warnings before you upload: vertices with no weight, and a worn size far from the avatar's.
+
+A file is refused, and **Upload** is off, when it is weighted to a joint the avatar skeleton does not have (the window names the first few and counts the rest) or when one mesh uses more than 110 joints.
+
+The joint names must be the avatar skeleton's: bone names such as `mShoulderLeft` or their aliases, collision volume names such as `L_UPPER_LEG` (fitted mesh), or attachment point names. The names are case sensitive.
+
+Not supported yet: joint positions (the window says when a file has them, and they are not uploaded), a second set of four weights per vertex (`JOINTS_1`) and glTF sparse accessors.
 
 ## Not in Reverie yet
 
 - The Land tool (shaping and selecting land).
-- Rigged mesh upload.
+- Joint positions in a rigged upload.
 - Undo for linking, deleting, media and contents.
 
 See also [Keyboard shortcuts](keyboard-shortcuts.md) and [Fixing problems](fixing-problems.md).

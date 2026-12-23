@@ -61,7 +61,8 @@ public partial class Main
         var shell = _shell.Shell;
         _models = ModelFeature.Install(_shell, () => _interactFor?.ModelService,
             () => _interactFor?.Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Object) ?? Guid.Empty,
-            () => _interactFor?.Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Texture) ?? Guid.Empty);
+            () => _interactFor?.Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Texture) ?? Guid.Empty,
+            () => ModelFeature.RigIn(CharacterFolder()), Body);
         _models.Model.Finished += () => PostUploadNotice(_models.Model.Uploaded, Viewer.Shell.Notifications.UploadFolder.Objects);
         _models.Bulk.Finished += () => PostUploadNotice(_models.Bulk.Uploaded, Viewer.Shell.Notifications.UploadFolder.Objects);
         shell.Commands.Register(BuildMenu.ModelCommand, () => _models.ModelDialog.PopupCentered());

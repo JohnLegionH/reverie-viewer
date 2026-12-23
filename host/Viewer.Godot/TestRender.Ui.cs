@@ -76,7 +76,7 @@ public partial class TestRender
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-rlv",
-        "upload-image", "upload-bulk", "upload-model", "upload-model-textures", "upload-model-textures-150", "upload-model-textures-200", "upload-model-refused", "upload-model-refused-150", "upload-model-refused-200", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
+        "upload-image", "upload-bulk", "upload-model", "upload-model-textures", "upload-model-textures-150", "upload-model-textures-200", "upload-model-refused", "upload-model-refused-150", "upload-model-refused-200", "upload-model-rig-ok", "upload-model-rig-ok-150", "upload-model-rig-ok-200", "upload-model-rig-warn", "upload-model-rig-warn-150", "upload-model-rig-warn-200", "upload-model-rig-refused", "upload-model-rig-refused-150", "upload-model-rig-refused-200", "upload-model-rig-avatar", "upload-model-rig-avatar-150", "upload-model-rig-avatar-200", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
@@ -508,6 +508,7 @@ public partial class TestRender
         EditPanel? contentsPanel = null;
         FacePickerWindows? texturePickers = null;
         FolderPickPanel? takeFolder = null;
+        ModelUploadPanel? riggedShown = null;
         AcceptDialog? askShown = null;
         HoverHeightWindow? hoverShown = null;
         CameraControlsWindow? cameraShown = null;
@@ -737,7 +738,7 @@ public partial class TestRender
                 if (scene is "addons" or "addon-ao" or "addon-rlv")
                     ExampleAddons(shell, strings, scene);
                 if (scene.StartsWith("upload-", StringComparison.Ordinal))
-                    ExampleUploads(shell, scene);
+                    riggedShown = ExampleUploads(shell, scene);
                 if (scene == "takefolder")
                     takeFolder = ExampleTakeFolder(shell, strings);
                 if (scene is "objectcontents" or "buy")
@@ -779,6 +780,7 @@ public partial class TestRender
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
                     "upload-model" or "upload-model-textures" or "upload-model-refused" => ModelFeature.ModelFloaterId,
+                    "upload-model-rig-ok" or "upload-model-rig-warn" or "upload-model-rig-refused" or "upload-model-rig-avatar" => ModelFeature.ModelFloaterId,
                     "upload-bulk-models" => ModelFeature.BulkModelsFloaterId,
                     "about" => ShellController.AboutFloaterId,
                     "licences" => ShellController.LicencesFloaterId,
@@ -810,6 +812,8 @@ public partial class TestRender
         }
         else if (open.Length > 0)
             shell.Shell.Floaters.Open(open);
+        if (riggedShown is not null)
+            await ExampleRiggedWindow(shell, riggedShown, scene);
         if (scene == "camera-position")
         {
             await Frames(4);
@@ -930,8 +934,10 @@ public partial class TestRender
             CheckQuestionFits(askShown, $"{scene}@{pct}");
         if (scene == "pack-ask" && askShown is ConfirmationDialog download && !download.GetCancelButton().HasFocus())
             _failures.Add($"{scene}@{pct}: Enter must not start a download: the refusing button does not have the focus");
-        if (scene is "upload-model-textures" or "upload-model-refused")
+        if (scene is "upload-model-textures" or "upload-model-refused" || riggedShown is not null)
             UploadWindowShowsAll(shell, $"{scene}@{pct}");
+        if (scene == "upload-model-textures" && shell.FindChild("include_skin", true, false) is CheckBox { Visible: true })
+            _failures.Add("upload-model-textures: an unrigged file offers skin weights");
         var img = rig.Texture.GetImage();
         img.Convert(Image.Format.Rgba8);
         if (scene == "preferences-sound" && !wrongToken)

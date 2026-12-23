@@ -130,17 +130,80 @@ public partial class TestRender
     }
 
     /// <summary>The four upload windows (image, bulk images, model, bulk models) with no session: each opens empty, as it does before a file is chosen.</summary>
-    private static void ExampleUploads(ShellRoot shell, string scene = "")
+    private static ModelUploadPanel? ExampleUploads(ShellRoot shell, string scene = "")
     {
         BuildFeature.Install(shell, () => null, () => Guid.Empty);
         bool textured = scene is "upload-model-textures" or "upload-model-refused";
-        var models = ModelFeature.Install(shell, () => textured ? new ExampleModelGrid() : null, () => Guid.Empty, () => Guid.Empty);
+        bool rigged = scene.StartsWith("upload-model-rig-", StringComparison.Ordinal);
+        // the repository's own avatar data, and its rigged test files
+        string repo = System.IO.Path.GetFullPath(System.IO.Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".."));
+        string character = System.IO.Path.Combine(repo, "vendor", "second-life-character");
+        var rig = rigged ? ModelFeature.RigIn(character) : null;
+        var body = rigged ? Viewer.Godot.Presentation.AvatarPresenter.LoadBody(character) : null;
+        var models = ModelFeature.Install(shell, () => textured || rigged ? new ExampleModelGrid() : null, () => Guid.Empty, () => Guid.Empty,
+            rigged ? () => rig : null, rigged ? () => body : null);
+        if (rigged)
+        {
+            models.Model.Show([("sleeve.glb", ExampleRiggedModel(repo, rig!, scene))]);
+            foreach (var preview in models.Model.FindChildren("*", "", true, false).OfType<ModelPreview>())
+                preview.Held = 0.7f;
+            return models.Model;
+        }
         if (textured)
         {
             models.Model.Show([("house.glb", ExampleTexturedModel(scene == "upload-model-refused"))]);
             foreach (var preview in models.Model.FindChildren("*", "", true, false).OfType<ModelPreview>())
                 preview.Held = 0.7f;   // two of the box's sides in view, both with textures that upload
         }
+        return null;
+    }
+
+    /// <summary>The sleeve test file as it reads, with every warning a rigged file can give, or refused for joints the skeleton lacks.</summary>
+    private static ImportedModel ExampleRiggedModel(string repo, Viewer.Core.Avatars.AvatarRig rig, string scene)
+    {
+        if (scene.StartsWith("upload-model-rig-refused", StringComparison.Ordinal))
+            return ImportedModel.Refused(ModelRefusals.SkinUnknownJoints) with
+            {
+                UnknownJoints = ["Hips", "Spine", "Spine1", "Spine2", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "Head"],
+            };
+        var model = ModelFeature.Load(System.IO.Path.Combine(repo, "fixtures", "rigged-upload", "sleeve.glb"), rig);
+        if (scene.StartsWith("upload-model-rig-warn", StringComparison.Ordinal))
+            model = model with
+            {
+                Warnings = [(ModelWarnings.SkinUnweightedNearest, "sleeve: 12"), (ModelWarnings.SkinUnweightedNearest, "cuff: 3"),
+                    (ModelWarnings.SkinWornLarge, "sleeve: 62 m"), (ModelWarnings.SkinWornSmall, "button: 4 mm")],
+            };
+        return model;
+    }
+
+    /// <summary>Opens the window as choosing the file does, checks what it says, and waits for the avatar view.</summary>
+    private async Task ExampleRiggedWindow(ShellRoot shell, ModelUploadPanel panel, string scene)
+    {
+        ModelFeature.OpenWindow(shell, panel);
+        await Frames(4);
+        var include = (CheckBox)panel.FindChild("include_skin", true, false);
+        if (scene.StartsWith("upload-model-rig-refused", StringComparison.Ordinal))
+        {
+            if (!panel.Upload.Disabled) _failures.Add($"{scene}: a refused file must turn Upload off");
+            string said = string.Join(" / ", panel.Texts());
+            if (!said.Contains("Hips") || !said.Contains("4 more")) _failures.Add($"{scene}: the unknown joints are not named: {said}");
+            if (include.Visible) _failures.Add($"{scene}: a refused file offers skin weights");
+            return;
+        }
+        if (!include.Visible || !include.ButtonPressed) _failures.Add($"{scene}: Include skin weights is not offered, or not on");
+        include.ButtonPressed = false;
+        await Frames(2);
+        if (!string.Join(" ", panel.Texts()).Contains("plain mesh")) _failures.Add($"{scene}: with skin weights off the window does not say the mesh is plain");
+        if (panel.Avatars.Any(a => a.IsVisibleInTree())) _failures.Add($"{scene}: with skin weights off the avatar view stays");
+        include.ButtonPressed = true;
+        if (scene.StartsWith("upload-model-rig-avatar", StringComparison.Ordinal))
+            ((CheckBox)panel.FindChild("bent_pose", true, false)).ButtonPressed = true;
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while ((!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled && !a.Failed) || panel.Upload.Disabled) && wait.Elapsed < TimeSpan.FromSeconds(30))
+            await Frames(1);
+        if (!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled)) _failures.Add($"{scene}: the avatar view did not draw the model in 30 s");
+        if (panel.Upload.Disabled) _failures.Add($"{scene}: Upload is off for a file that can go");
+        await Frames(8);
     }
 
     /// <summary>A box whose sides have their own textures: two that upload and, with <paramref name="refused"/>, two that cannot.</summary>

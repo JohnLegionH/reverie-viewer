@@ -1515,7 +1515,7 @@
   "model.rig.unknown_more": "Not in the avatar skeleton: {0}, and {1} more",
   "model.include_skin": "Include skin weights",
   "model.rig.bent": "Bent pose",
-  "model.rig.avatar": "On the avatar",
+  "model.rig.no_avatar": "The model cannot be shown on the avatar.",
   "model.refused.skin_unknown_joints": "The avatar skeleton has no joint with these names",
   "model.refused.skin_too_many_joints": "A mesh is rigged to more joints than one mesh may use",
   "model.refused.skin_unweighted": "Some vertices of a rigged mesh have no weight",

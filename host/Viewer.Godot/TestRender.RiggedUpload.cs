@@ -32,38 +32,15 @@ public partial class TestRender
 {
     private static readonly Guid UploadPoseA = Guid.Parse("a77a3000-0000-4000-8000-000000000001"), UploadPoseB = Guid.Parse("a77a3000-0000-4000-8000-000000000002");
 
-    /// <summary>A looping animation in the grid's format that holds each named joint turned as given.</summary>
-    private static byte[] HeldPose(params (string Joint, Vector3 Axis, float Degrees)[] turns)
-    {
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms);
-        void Text(string s) { w.Write(System.Text.Encoding.ASCII.GetBytes(s)); w.Write((byte)0); }
-        static ushort Signed(float v) => (ushort)Math.Round((Math.Clamp(v, -1f, 1f) + 1f) / 2f * 65535f);
-        w.Write((ushort)1); w.Write((ushort)0);
-        w.Write(4); w.Write(10f); Text("");                    // priority, duration, no emote
-        w.Write(0f); w.Write(10f); w.Write(1);                 // loop in, loop out, looping
-        w.Write(0f); w.Write(0f); w.Write(1); w.Write(turns.Length);   // no easing, relaxed hands
-        foreach (var (joint, axis, degrees) in turns)
-        {
-            var q = Quaternion.CreateFromAxisAngle(axis, degrees * MathF.PI / 180f);
-            if (q.W < 0) q = Quaternion.Negate(q);
-            Text(joint); w.Write(4);
-            w.Write(1); w.Write((ushort)0); w.Write(Signed(q.X)); w.Write(Signed(q.Y)); w.Write(Signed(q.Z));
-            w.Write(0);                                        // no position keys
-        }
-        w.Write(0);                                            // no constraints
-        return ms.ToArray();
-    }
-
     private async Task<int> AvatarRiggedUpload(AvatarBody body, PreparedSkinnedSurface[] surfaces, string? models)
     {
         var files = models is null || !Directory.Exists(models) ? [] : Directory.GetFiles(models).Where(ModelImport.IsSupportedFile).Order(StringComparer.Ordinal).ToArray();
         if (files.Length == 0) { _failures.Add("--tr-models= must name a folder with model files"); return 1; }
         var avatarRig = new AvatarRig(body.Skeleton);
         var assets = new Viewer.Core.Assets.LocalAssetCache(Path.Combine(_out, _tag + "-poses"));
-        assets.PutAnimation(UploadPoseA, HeldPose(("mShoulderLeft", Vector3.UnitX, -45), ("mElbowLeft", Vector3.UnitZ, -90),
+        assets.PutAnimation(UploadPoseA, ModelAvatarPreview.HeldPose(("mShoulderLeft", Vector3.UnitX, -45), ("mElbowLeft", Vector3.UnitZ, -90),
             ("mHipLeft", Vector3.UnitY, -60), ("mKneeLeft", Vector3.UnitY, 80)));
-        assets.PutAnimation(UploadPoseB, HeldPose(("mShoulderLeft", Vector3.UnitX, 35), ("mElbowLeft", Vector3.UnitX, -100),
+        assets.PutAnimation(UploadPoseB, ModelAvatarPreview.HeldPose(("mShoulderLeft", Vector3.UnitX, 35), ("mElbowLeft", Vector3.UnitX, -100),
             ("mHipLeft", Vector3.UnitX, 35), ("mKneeLeft", Vector3.UnitY, 60)));
         var report = new List<object>();
         uint local = 9000;
