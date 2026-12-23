@@ -31,9 +31,14 @@ static int set_c_locale(void) {
 	return set_locale != NULL && set_locale(MSVCRT_LC_ALL, "C") != NULL;
 }
 
-// Registered only when the call failed: the one log line, written once the main loop has started, when the viewer's own
-// log is listening.
+// Registered only when the call failed: the one log line. It is written on the first frame, not when the main loop
+// starts: the viewer attaches its log to the engine while its first scene is made ready, which is after the start call.
 static void report_failure(void) {
+	static int reported = 0;
+	if (reported) {
+		return;
+	}
+	reported = 1;
 	GDExtensionInterfacePrintWarning print_warning = (GDExtensionInterfacePrintWarning)get_proc_address("print_warning");
 	if (print_warning != NULL) {
 		print_warning("Reverie could not set the msvcrt locale to C; a first start may end unexpectedly.",
@@ -64,7 +69,7 @@ __declspec(dllexport) GDExtensionBool reverie_locale_init(GDExtensionInterfaceGe
 				(GDExtensionInterfaceRegisterMainLoopCallbacks)p_get_proc_address("register_main_loop_callbacks");
 		if (register_callbacks != NULL) {
 			static GDExtensionMainLoopCallbacks callbacks;
-			callbacks.startup_func = report_failure;
+			callbacks.frame_func = report_failure;
 			register_callbacks(p_library, &callbacks);
 		}
 	}
