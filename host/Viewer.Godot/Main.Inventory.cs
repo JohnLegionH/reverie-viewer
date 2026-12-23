@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using Viewer.Core.Session;
 using Viewer.Shell;
+using Viewer.Shell.Notifications;
 
 namespace Viewer.Godot;
 
