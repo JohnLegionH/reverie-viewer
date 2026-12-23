@@ -58,6 +58,9 @@ public partial class ModelAvatarPreview : SubViewportContainer
     public string Describe() => _presenter is null ? $"not built: pieces {_pieces?.Status}, body {_body.Status}, failed {_failed}, in tree {IsVisibleInTree()}"
         : $"avatars {_avatars!.Drawn}, bodies pending {_avatars.BodiesPending}, meshes {_prims!.Instances} of {_count}, dirty {_prims.Dirty}, animations {_animations!.InFlight}+{_animations.Waiting}, poses current {_avatars.PosesCurrent}, visible {IsVisibleInTree()}";
 
+    /// <summary>What the view shows now (the render cases' check).</summary>
+    public Image Picture() => _viewport.GetTexture().GetImage();
+
     /// <summary>Whether the model or the avatar could not be drawn.</summary>
     public bool Failed => _failed;
 
@@ -118,7 +121,8 @@ public partial class ModelAvatarPreview : SubViewportContainer
         var scenario = _world3D.Scenario;
         _world = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new NoLog(), "model-preview"));
         _world.BeginRegion(_sim, new Viewer.Core.Session.RegionInfo("model preview", 1000, 1000, 256, 256, true));
-        _animations = new AnimationSource((_, _) => Task.FromResult(AssetFetchResult.Ok(BentAnimation())));
+        // only the bent pose is at hand: with anything else answered by it, the avatar "stands" bent too
+        _animations = new AnimationSource((id, _) => Task.FromResult(id == BentPose ? AssetFetchResult.Ok(BentAnimation()) : AssetFetchResult.Of(AssetFetchStatus.NotFound)));
         _avatars = new AvatarPresenter(scenario, _world, Wearer, Task.FromResult<AvatarPresenter.LoadedBody?>(body), _animations, null, null, () => _now);
         var geometry = pieces.ToDictionary(p => p.Id, p => p.Geometry);
         _meshes = new MeshSource(new SessionMeshes(new SessionAssets(new SharedAssetStore(1024 * 1024), _ => true,
