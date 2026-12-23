@@ -82,9 +82,18 @@ public partial class Main
         if (Model?.Session is not { IsEnded: false } s)
             return;
         var strings = _strings ?? StringTable.English();
+        ReadLandmark(s, item, (asset, lm) => ShowLandmark(s, item, asset, lm, strings));
+    }
+
+    /// <summary>Reads a landmark's asset and hands it over on the main thread: its asset id (empty when not known yet, and then at
+    /// once) and the landmark, null when it could not be read.</summary>
+    private void ReadLandmark(ViewerSession s, InventoryItemData item, Action<Guid, LandmarkAsset?> read)
+    {
+        if (s.IsEnded)
+            return;
         if (item.AssetId is not { } asset || asset == Guid.Empty)
         {
-            ShowLandmark(s, item, Guid.Empty, null, strings);   // the place and grid from its description; its asset is not known yet
+            read(Guid.Empty, null);   // the place and grid come from its description then
             return;
         }
         _ = Task.Run(async () =>
@@ -98,7 +107,7 @@ public partial class Main
                     lm = LandmarkAsset.Parse(fetched.Bytes.ToArray());
             }
             catch (OperationCanceledException) { }
-            EngineCalls.Post(() => ShowLandmark(s, item, asset, lm, strings));
+            EngineCalls.Post(() => { if (!s.IsEnded) read(asset, lm); });
         });
     }
 

@@ -482,6 +482,10 @@ public sealed class ViewerSession : IDisposable
     public bool RequestFriendLocation(Guid friend) =>
         Read(t => friend != Guid.Empty && t is IMapRequester m ? Do(() => m.RequestFriendLocation(friend)) : false, "map.friend-request-failed");
 
+    /// <summary>Asks the grid where a region is by its id (a read). False when the transport cannot or the session is not running.</summary>
+    public bool RequestRegionHandle(Guid regionId) =>
+        Read(t => regionId != Guid.Empty && t is IRegionHandleRequester r ? Do(() => r.RequestRegionHandle(regionId)) : false, "map.handle-request-failed");
+
     private static bool Do(Action action)
     {
         action();
@@ -1078,7 +1082,7 @@ public sealed class ViewerSession : IDisposable
                     _log.Info("agent.updates", CoreLog.F("sending", wasTeleporting));   // held for a teleport (false), or sent again (true)
                 Communicate(e);
                 break;
-            case TeleportOffered or TeleportRequested or ServerAlert or ParcelCollision or FriendLocated or SitResponded or ObjectPropertiesReceived or ObjectCostReceived or TaskInventoryReceived or ContentsCopied or PayPriceReceived or ParcelDetailsReceived
+            case TeleportOffered or TeleportRequested or ServerAlert or ParcelCollision or FriendLocated or RegionHandleFound or SitResponded or ObjectPropertiesReceived or ObjectCostReceived or TaskInventoryReceived or ContentsCopied or PayPriceReceived or ParcelDetailsReceived
                 or ScriptDialogReceived or ScriptPermissionRequested or LoadUrlRequested or MapDestinationRequested or ObjectInstantMessage or InventoryOffered:
                 Communicate(e);
                 break;

@@ -161,7 +161,8 @@ public partial class TestRender
         Try("itemprops", () => ExampleItemProperties(shell));
         var appearance = AppearanceFeature.Install(shell, redrawGapMs: 0);
         try { await ExampleAppearance(appearance, "appearance"); } catch (Exception e) { failed.Add("appearance: " + e.Message); }
-        TravelFeature.Install(shell, settings);
+        var travel = TravelFeature.Install(shell, settings);
+        Try("places", () => ExamplePlaces(travel.Places, full: true));
         var notices = NotificationFeature.Install(shell);
         var interact = InteractFeature.Install(shell);
         PersonalLightingFeature.Install(shell, new Viewer.Core.World.PersonalLighting(), () => null);

@@ -86,7 +86,7 @@ public static class CaptureFile
     public static bool IsRecorded(TransportEvent e) => e is not (ChatReceived or InstantMessageReceived or AgentNamesReceived
         or FriendsListed or FriendPresenceChanged or FriendRightsChanged or FriendshipOffered or FriendshipAnswered or FriendshipEnded
         or GroupsListed or ActiveGroupChanged or GroupTitlesListed or GroupChatJoined or GroupNoticeReceived
-        or TeleportProgressed or TeleportOffered or TeleportRequested or ServerAlert or ParcelCollision or CoarseLocationsUpdated or FriendLocated
+        or TeleportProgressed or TeleportOffered or TeleportRequested or ServerAlert or ParcelCollision or CoarseLocationsUpdated or FriendLocated or RegionHandleFound
         or Viewer.Core.Inventory.InventorySkeletonReceived or Viewer.Core.Inventory.InventoryFolderFetched or Viewer.Core.Inventory.InventoryChanged or Viewer.Core.Inventory.OutfitCommandFinished or Viewer.Core.Inventory.LookRebuildFinished
         or SitResponded or ObjectPropertiesReceived or ParcelDetailsReceived or AgentParcelChanged or ParcelMusicReceived
         or ParcelMediaUpdated or ParcelMediaCommanded or ObjectMediaReceived

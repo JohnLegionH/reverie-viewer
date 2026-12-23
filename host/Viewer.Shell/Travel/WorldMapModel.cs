@@ -39,6 +39,7 @@ public sealed class MapLinks
     public Func<bool> Home = () => false;
     public Func<(ulong Handle, Vector3 Position)?> Own = () => null;
     public Func<MapTileKey, MapTileState> RequestTile = _ => MapTileState.None;
+    public Action<Guid> RequestHandle = _ => { };
 }
 
 /// <summary>
@@ -365,6 +366,7 @@ public sealed class WorldMapModel
         _friendMarks.Clear();
         _pendingFriends.Clear();
         _destination = null;
+        _awaitedRegion = null;
         _query = null;
         _searchStarted = null;
         Selected = null;
@@ -438,6 +440,28 @@ public sealed class WorldMapModel
         return true;
     }
 
+    /// <summary>Chooses a place known by its region handle and centres the map there. Nothing is sent.</summary>
+    public void ShowSpot(ulong handle, Vector3 local)
+    {
+        var (gx, gy) = MapMath.CellOf(handle);
+        _awaitedRegion = null;
+        Selected = new MapSpot(handle, RegionAt(gx, gy)?.Name ?? "", local);
+        Status = null;
+        CentreOnMetres(gx * (double)MapMath.RegionMetres + local.X, gy * (double)MapMath.RegionMetres + local.Y);
+        Changed?.Invoke();
+    }
+
+    private (Guid Region, Vector3 Position)? _awaitedRegion;
+
+    /// <summary>Shows a place in a region known only by its id: asks where the region is, then chooses the spot.</summary>
+    public void ShowRegionId(Guid regionId, Vector3 local)
+    {
+        if (regionId == Guid.Empty)
+            return;
+        _awaitedRegion = (regionId, local);
+        _links.RequestHandle(regionId);
+    }
+
     public bool TeleportToSelected()
     {
         if (Selected is not { } spot)
@@ -484,6 +508,9 @@ public sealed class WorldMapModel
         {
             case MapBlockSize m:
                 Learn(m);
+                break;
+            case RegionHandleFound h when _awaitedRegion is { } wanted && wanted.Region == h.RegionId && h.RegionHandle != 0:
+                ShowSpot(h.RegionHandle, wanted.Position);
                 break;
             case FriendLocated f when _pendingFriends.Remove(f.Friend):
                 var (gx, gy) = MapMath.CellOf(f.RegionHandle);

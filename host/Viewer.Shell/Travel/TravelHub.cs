@@ -62,7 +62,7 @@ public sealed class TravelHub
                 case TeleportProgressed or TeleportOffered or TeleportRequested or SimConnected or MovementComplete or Disconnected:
                     Teleport.Receive(e);
                     break;
-                case MapBlockSize or FriendLocated:
+                case MapBlockSize or FriendLocated or RegionHandleFound:
                     WorldMap.Receive(e);
                     break;
             }
