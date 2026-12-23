@@ -41,6 +41,8 @@
 ^vendor/(?!second-life-character/)	full
 # full because: engine project settings (rendering, windows, export) apply to every picture on both backends.
 ^host/Viewer\.Godot/(project\.godot|export_presets\.cfg|icon|default_env)	full
+# full because: the engine loads the Windows locale add-in before anything draws, in every run of a Windows build.
+^host/Viewer\.Godot/native_locale/	full
 # full because: a shader is compiled for and used by every case that draws with it, across areas.
 \.(gdshader|gdshaderinc|glsl)$|/Shaders?/	full
 # The engine side: what every picture goes through.
