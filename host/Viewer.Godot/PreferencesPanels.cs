@@ -226,6 +226,8 @@ public sealed partial class PreferencesPanel : VBoxContainer
         content.SetMeta(FloaterFrame.SizedForLargestPage, true);
         foreach (var view in _views.Values)
             view.SetMeta(FloaterFrame.PageAlternative, true);
+        foreach (var view in _views.Values)
+            view.SetMeta(FloaterFrame.FillsItsColumn, true);
         var boxes = new Dictionary<string, VBoxContainer>();
         foreach (var tab in PreferenceTabs.Of("interface"))
         {
@@ -233,6 +235,7 @@ public sealed partial class PreferencesPanel : VBoxContainer
             var scroll = new ScrollContainer { Name = "scroll_" + tab, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, Visible = false };
             content.AddChild(scroll);
             scroll.SetMeta(FloaterFrame.PageAlternative, true);
+            scroll.SetMeta(FloaterFrame.FillsItsColumn, true);
             var holder = new VBoxContainer { Name = "page", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             scroll.AddChild(holder);
             _interfaceScrolls[tab] = scroll;

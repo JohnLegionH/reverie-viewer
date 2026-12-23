@@ -119,7 +119,11 @@ public sealed partial class HoverHeightWindow : VBoxContainer
         AddChild(row);
 
         _status = new Label { Name = "hover_status", AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0), ThemeTypeVariation = ReverieStyle.Muted };
-        AddChild(_status);
+        // the line's room is kept while there is nothing to say, so a message that arrives later does not find the window short
+        var room = new VBoxContainer { Name = "hover_status_room" };
+        room.AddChild(_status);
+        _status.ThemeChanged += () => room.CustomMinimumSize = new Vector2(0, _status.GetLineHeight());
+        AddChild(room);
 
         // Tab and Shift+Tab go round the window's two controls
         var line = Entry.GetLineEdit();
@@ -243,7 +247,8 @@ public sealed partial class HoverHeightWindow : VBoxContainer
         // the answer to what the person just entered comes before the grid's refusal of an earlier height, also one that arrives after it;
         // a changed height ends both and is sent, so the grid refusing it is said anew; the same height entered again ends only the first
         string? key = !_supported ? "hover.unsupported" : _notANumber ? "hover.not_a_number" : _refused ? "hover.refused" : null;
-        _status.Text = key is null ? "" : _strings.Get(key);
+        _status.Text = key is null ? string.Empty : _strings.Get(key);
+        _status.Visible = key is not null;
     }
 }
 

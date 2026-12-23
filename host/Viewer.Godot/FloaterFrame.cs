@@ -218,7 +218,7 @@ public partial class FloaterFrame : PanelContainer
                             page.Size = showing;
                             LayOut(page);
                         }
-                        pad = pad.Max(MeasurePad());
+                        pad = pad.Max(PageNeeds(page, showing));
                     }
                 }
                 finally
@@ -260,12 +260,30 @@ public partial class FloaterFrame : PanelContainer
 
     private Vector2 MeasurePad() => _pad is null ? Vector2.Zero : _pad.GetCombinedMinimumSize() + ScrolledAway(_pad);
 
+    // A page that fills what is left beside other things and scrolls sideways asks for no width of its own, so the width of its content
+    // goes beside those things, not on top of the width its column asks for.
+    private Vector2 PageNeeds(Control page, Vector2 showing)
+    {
+        var need = MeasurePad();
+        if (_pad is null || !page.HasMeta(FillsItsColumn) || page is not ScrollContainer area)
+            return need;
+        // before the first layout the room beside the page is not known: only what the column itself asks for counts
+        if (showing.X <= 0)
+            return need;
+        foreach (var content in area.GetChildren().OfType<Control>().Where(c => c.Visible && c is not ScrollBar))
+            need.X = Math.Max(need.X, _pad.Size.X - showing.X + content.GetCombinedMinimumSize().X + ScrolledAway(content).X);
+        return need;
+    }
+
     /// <summary>Node meta on a container whose children marked <see cref="PageAlternative"/> take turns being shown: the window is sized
     /// for the largest of them.</summary>
     public const string SizedForLargestPage = "sized_for_largest_page";
 
     /// <summary>Node meta on one of the pages that take turns in a container marked <see cref="SizedForLargestPage"/>.</summary>
     public const string PageAlternative = "page_alternative";
+
+    /// <summary>Node meta on such a page when it takes all the width left beside the window's other parts and scrolls sideways.</summary>
+    public const string FillsItsColumn = "fills_its_column";
 
 
     /// <summary>Node meta on a scroll area that is a long list: it scrolls inside itself, shows at least
@@ -444,6 +462,8 @@ public partial class FloaterFrame : PanelContainer
             }
             else
                 more = ScrolledAway(c);
+            if (c.HasMeta(FillsItsColumn))
+                more.X = 0;   // the width of such a page is worked out beside its column (PageNeeds)
             if (node is TabContainer)
             {
                 extra = extra.Max(more);
