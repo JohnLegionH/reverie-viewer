@@ -46,7 +46,7 @@ There are two ways to run.
 - **Always run.** Press **Ctrl+R**. Your avatar runs whenever it walks. Press **Ctrl+R** again to go back to walking.
 - **Tap and hold.** Tap a walk key twice. Keep the second press down. Your avatar runs until you let go.
 
-Tap-and-hold running can be turned off in Preferences > Move & View.
+Tap-and-hold running can be turned off in Preferences > Move & View > Movement.
 
 ## Jumping and crouching
 
@@ -61,7 +61,7 @@ Tap-and-hold running can be turned off in Preferences > Move & View.
 
 Two more ways to start flying:
 
-- Hold the jump key (**E**) for about half a second. This is called automatic fly. You can turn it off in Preferences > Move & View.
+- Hold the jump key (**E**) for about half a second. This is called automatic fly. You can turn it off in Preferences > Move & View > Movement.
 - Right-click your own avatar and choose **Fly**. The same menu shows **Stop Flying** while you fly.
 
 While you fly, a **Stop Flying** button also shows at the bottom of the window. Press it to land.
@@ -107,7 +107,7 @@ In mouselook, A and D (and Left and Right) slide you sideways. They do not turn 
 
 A script can also ask for mouselook. A seat can force it too.
 
-If you do not want mouselook, turn off **Allow mouse-look** in Preferences > Move & View.
+If you do not want mouselook, turn off **Allow mouse-look** in Preferences > Move & View > Mouse-look.
 
 ## The camera
 
@@ -167,9 +167,9 @@ While you stand or fly, you can drag up or down on your avatar in every view. Th
 
 ## The Move & View preferences
 
-Open them with **Preferences** (Ctrl+P), then choose **Move & View**.
+Open them with **Preferences** (Ctrl+P), then choose **Move & View**. It has three tabs: **View**, **Movement** and **Mouse-look**.
 
-![The Move & View page of Preferences](../../fixtures/ui/golden-ui-preferences-moveview-classic-vulkan.png)
+![The View tab of Move & View in Preferences](../../fixtures/ui/golden-ui-preferences-moveview-classic-vulkan.png)
 
 | Setting | What it does |
 |---|---|

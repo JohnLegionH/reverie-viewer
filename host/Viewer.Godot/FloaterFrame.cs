@@ -184,14 +184,6 @@ public partial class FloaterFrame : PanelContainer
             SetListHeight(area, area.GetMeta(shortLists ? ListShort : ListFull).AsSingle());
         var chrome = GetThemeStylebox("panel").GetMinimumSize();
         float h = TitleBar.GetCombinedMinimumSize().Y + (_foot?.GetCombinedMinimumSize().Y ?? 0) + (_footer?.GetCombinedMinimumSize().Y ?? 0);
-        // content marked as scrolling is left out of the measure (and put back before anything is drawn), so it never makes the window larger
-        var left = new List<Control>();
-        foreach (var node in FindChildren("*", "Control", true, false))
-            if (node is Control { Visible: true } c && c.HasMeta(ScrollsInsteadOfSizing))
-            {
-                c.Visible = false;
-                left.Add(c);
-            }
         Vector2 pad;
         var held = new List<TabContainer>();
         try
@@ -240,8 +232,6 @@ public partial class FloaterFrame : PanelContainer
         }
         finally
         {
-            foreach (var c in left)
-                c.Visible = true;
             foreach (var tabs in held)
                 tabs.UseHiddenTabsForMinSize = false;
             if (!shortLists)
@@ -277,9 +267,6 @@ public partial class FloaterFrame : PanelContainer
     /// <summary>Node meta on one of the pages that take turns in a container marked <see cref="SizedForLargestPage"/>.</summary>
     public const string PageAlternative = "page_alternative";
 
-    /// <summary>The name of the node meta that marks content the window does not grow for: it is shown in full by scrolling inside the window.
-    /// A window opens at the size the rest of its content needs.</summary>
-    public const string ScrollsInsteadOfSizing = "scrolls_instead_of_sizing";
 
     /// <summary>Node meta on a scroll area that is a long list: it scrolls inside itself, shows at least
     /// <see cref="ListRows"/> rows, and the window does not grow for the rest.</summary>

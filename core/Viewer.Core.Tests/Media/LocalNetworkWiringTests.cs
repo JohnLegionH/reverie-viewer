@@ -48,14 +48,14 @@ public sealed class LocalNetworkWiringTests
         string message = strings.Get("media.refused.localaddress", Inside);
         Assert.Contains(Inside, message);
         Assert.Contains("Allow media from my own network", message);
-        Assert.Equal($"The video at {Inside} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound.", message);
+        Assert.Equal($"The video at {Inside} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound > Media.", message);
         using var json = JsonDocument.Parse(File.ReadAllText(EnglishFile));
         Assert.True(json.RootElement.TryGetProperty("media.refused.localaddress", out _));
     }
 
     [Theory]
-    [InlineData("media.refused.localaddress", "The video at {0} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound.")]
-    [InlineData("music.refused.localaddress", "The music at {0} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound.")]
+    [InlineData("media.refused.localaddress", "The video at {0} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound > Media.")]
+    [InlineData("music.refused.localaddress", "The music at {0} was not played because its address is on your own network. To allow it, turn on \"Allow media from my own network\" in Preferences > Sound > Media.")]
     [InlineData("media.refused.localstopped", "The video at {0} was stopped because \"Allow media from my own network\" was switched off.")]
     [InlineData("music.refused.localstopped", "The music at {0} was stopped because \"Allow media from my own network\" was switched off.")]
     [InlineData("prefs.sound.local_network.tip", "Off: a video or music whose address is on your own network is not played, and one that is playing from there stops. Turn it on only for a media server you run or trust.")]

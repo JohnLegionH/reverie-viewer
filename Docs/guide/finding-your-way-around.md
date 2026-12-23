@@ -71,7 +71,7 @@ The command search finds a window, a command or a setting by its name. Use it wh
 
 Other keys:
 
-- **Ctrl+Enter** opens the menu or the Preferences page the result lives in, and marks it, so you learn where it is.
+- **Ctrl+Enter** opens the menu or the Preferences category and tab the result lives in, and marks it, so you learn where it is.
 - **Esc** closes the search.
 
 With nothing typed, the search shows the things you picked recently.
@@ -99,7 +99,7 @@ Windows do not dock to each other or to the edges of the screen. The dock at the
 
 ## Changing how it looks
 
-Preferences has an **Interface** page for the theme, the accent colour, the window opacity and the interface size. See the [cheat sheet](../FEATURES.md#settings-and-add-ons).
+Preferences has an **Interface** category for the theme, the accent colour, the window opacity and the interface size. See the [cheat sheet](../FEATURES.md#settings-and-add-ons).
 
 ## Next
 

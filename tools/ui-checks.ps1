@@ -262,11 +262,11 @@ try {
     # a window's place and size: closed and opened again, then left open for the restart below
     [void](Api $v "windows" '{"action":"open","name":"preferences"}')
     [void](Api $v "windows" '{"action":"move","name":"preferences","x":300,"y":140}')
-    [void](Api $v "windows" '{"action":"resize","name":"preferences","w":760,"h":580}')
+    [void](Api $v "windows" '{"action":"resize","name":"preferences","w":660,"h":580}')
     $placed = @((Api $v "windows" '{"action":"state"}').open | Where-Object { $_.id -eq "preferences" })
     [void](Api $v "windows" '{"action":"close","name":"preferences"}')
     $reopened = @((Api $v "windows" '{"action":"open","name":"preferences"}').open | Where-Object { $_.id -eq "preferences" })
-    $wantRect = "300,140,760,580"
+    $wantRect = "300,140,660,580"
     Record "window_reopens" ($placed.Count -eq 1 -and ($placed[0].rect -join ",") -eq $wantRect -and $reopened.Count -eq 1 -and ($reopened[0].rect -join ",") -eq $wantRect) `
         "placed [$(@($placed | ForEach-Object { $_.rect -join ',' }))], opened again at [$(@($reopened | ForEach-Object { $_.rect -join ',' }))]"
     [void](Api $v "windows" '{"action":"move","name":"preferences","x":320,"y":160}')
@@ -286,7 +286,7 @@ $v = Start-Viewer "offline-2"
 if (-not $v) { Record "start again" $false "no automation token file within $StartSeconds s"; exit 1 }
 try {
     $again = @((Api $v "windows" '{"action":"open","name":"preferences"}').open | Where-Object { $_.id -eq "preferences" })
-    Record "window_after_restart" ($again.Count -eq 1 -and ($again[0].rect -join ",") -eq "320,160,760,580") "left open at quit at [320,160,760,580]; after the restart it opened at [$(@($again | ForEach-Object { $_.rect -join ',' }))]"
+    Record "window_after_restart" ($again.Count -eq 1 -and ($again[0].rect -join ",") -eq "320,160,660,580") "left open at quit at [320,160,660,580]; after the restart it opened at [$(@($again | ForEach-Object { $_.rect -join ',' }))]"
     $view = Api $v "inventory_view" '{"action":"state"}'
     Record "sort_after_restart" ($sorted.sort -eq "ByDate" -and $view.sort -eq "ByDate" -and ($view.stored -band 1) -eq 1) "sorted before quit: $($sorted.sort); after the restart the window shows $($view.sort) (stored InventorySortOrder $($view.stored))"
     [void](Api $v "inventory_view" '{"action":"sort","sort":"name"}')   # the run's own settings: back to the default
