@@ -409,7 +409,7 @@ public partial class FloaterFrame : PanelContainer
         if (_lookDue)
             return;
         _lookDue = true;
-        Callable.From(Look).CallDeferred();
+        EngineCalls.Post(Look);
     }
 
     private void Look()

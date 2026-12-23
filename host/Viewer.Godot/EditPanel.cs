@@ -585,7 +585,7 @@ public partial class EditPanel : VBoxContainer
         var hits = BuildLayout.Search(query, _s);
         if (query.Trim().Length == 0)
         {
-            _searchStatus.Text = "";
+            _searchStatus.Text = string.Empty;
             ShowPage(_memory.Tab);
             Refresh();
             return;

@@ -103,7 +103,7 @@ public partial class TestRender
             at = area.GetChildren().OfType<Control>().FirstOrDefault(c => c is not ScrollBar);
         if (at is not VBoxContainer box)
             return null;
-        var late = new Button { Name = "late_row", Text = "Example late result", CustomMinimumSize = new Vector2(0, 80) };
+        var late = new Button { Name = "late_row", CustomMinimumSize = new Vector2(0, 80) };
         box.AddChild(late);
         return late;
     }
@@ -271,7 +271,7 @@ public partial class TestRender
                             : prefs.PageView(Enum.Parse<PrefPage>(category, true), tab);
                         if (shown?.GetChildren().OfType<VBoxContainer>().FirstOrDefault() is { } box)
                         {
-                            var late = new Button { Name = "late_row", Text = "Example late result", CustomMinimumSize = new Vector2(0, 80) };
+                            var late = new Button { Name = "late_row", CustomMinimumSize = new Vector2(0, 80) };
                             box.AddChild(late);
                             await Frames(12);
                             await Measure("preferences/" + page + "#late", spec.Id);
