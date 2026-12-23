@@ -144,13 +144,13 @@ public partial class OutfitPanel : VBoxContainer
     /// <summary>Whether a worn object may be taken off now (restraints may lock one); null: every one may.</summary>
     public Func<Guid, bool>? CanDetachItem { get; set; }
 
-    public void Bind(InventoryModel? model, Func<ActionIntent, ActionResult>? submit)
+    public void Bind(InventoryModel? model, Func<ActionIntent, ActionResult>? submit, Func<IReadOnlySet<Guid>>? attached = null)
     {
         if (_model is not null)
             _model.Changed -= MarkDirty;
         _model = model;
         _view = model is null ? null : new OutfitView(model);
-        _actions = model is null || submit is null ? null : new OutfitActions(model, submit, canDetach: id => CanDetachItem?.Invoke(id) ?? true);
+        _actions = model is null || submit is null ? null : new OutfitActions(model, submit, attached, canDetach: id => CanDetachItem?.Invoke(id) ?? true);
         if (model is not null)
             model.Changed += MarkDirty;
         _drawn = false;

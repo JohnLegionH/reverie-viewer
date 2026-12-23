@@ -66,6 +66,8 @@ public partial class Main
             LogoutTime.Record(UserSettings(null), _inventoryAgent, DateTimeOffset.UtcNow);   // the next login's Recent tab starts here
         if (_inventoryFor is not null && _outfitPanel is not null)
             _inventoryFor.OutfitCommandDone -= _outfitPanel.ShowResult;
+        if (_inventoryFor is not null)
+            _inventoryFor.AttachmentNotConfirmed -= ShowAttachmentNotice;
         DetachAppearance(_inventoryFor);
         _inventoryFor = null;
         _inventoryFetch = null;
@@ -80,8 +82,9 @@ public partial class Main
             _inventoryPanel.Bind(session.Inventory, session.Actions.Submit, LogoutTime.Previous(UserSettings(null), session.AgentId), worn.Items);
             EnsureOutfitPanel();
             _outfitPanel!.CanDetachItem = RlvCanDetach;
-            _outfitPanel.Bind(session.Inventory, session.Actions.Submit);
+            _outfitPanel.Bind(session.Inventory, session.Actions.Submit, worn.Items);
             session.OutfitCommandDone += _outfitPanel.ShowResult;
+            session.AttachmentNotConfirmed += ShowAttachmentNotice;
             AttachAppearance(session);
             AttachNotecards(session);
             _inventoryFor = session;
@@ -356,4 +359,13 @@ public partial class Main
         return new { matched = 1, submitted = result.Submitted, code = result.Code };
     }
 #endif
+
+    /// <summary>The region did not confirm an attach or a detach: say so. Raised on a worker thread.</summary>
+    private void ShowAttachmentNotice(Viewer.Core.Inventory.AttachmentNotConfirmed problem) => _vetoNotices.Post(() =>
+        _notes?.Model.Post(new Notification
+        {
+            Kind = NotificationKind.Tip,
+            Title = NoticeText.Raw(_strings!.Get("outfit.attach.title")),
+            Body = NoticeText.Raw(_strings.Get(problem.Detach ? "outfit.attach.not_detached" : "outfit.attach.not_attached", problem.Name)),
+        }));
 }

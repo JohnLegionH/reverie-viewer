@@ -293,7 +293,7 @@ public class OutfitPlannerTests
         Assert.Contains((OutfitF, "", true), made);   // the link that says which outfit this look came from
         Assert.Equal(5, c.Create.Count);
         Assert.Equal(new[] { Id(ObjO1) }, c.Detach.ToArray());
-        Assert.Equal(new AttachRequest(Id(ObjO2), 0, false), Assert.Single(c.Attach));
+        Assert.Equal(new AttachRequest(Id(ObjO2), 0, true), Assert.Single(c.Attach));   // added (userAttachMultipleAttachments): a second object on its point stays
     }
 
     [Fact]

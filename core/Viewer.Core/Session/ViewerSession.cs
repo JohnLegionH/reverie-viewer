@@ -1122,6 +1122,9 @@ public sealed class ViewerSession : IDisposable
                 LastLookRebuild = rebuilt;
                 _log.Info("appearance.login-rebuild", CoreLog.F("ok", rebuilt.Ok), CoreLog.F("cof", rebuilt.CofVersion), CoreLog.F("reason", rebuilt.Reason));
                 break;
+            case Viewer.Core.Inventory.AttachmentsAsked asked:
+                _attachments.Asked(asked.Attach, asked.Detach, AttachmentClock());
+                break;
             case Viewer.Core.Inventory.OutfitCommandFinished done:
                 OutfitFinished(done);
                 break;
@@ -1188,6 +1191,100 @@ public sealed class ViewerSession : IDisposable
                 Inventory.Invalidate(done.Folder);
         }
         OutfitCommandDone?.Invoke(done);
+    }
+
+    // ---------------- what is worn ----------------
+
+    private readonly Viewer.Core.Inventory.AttachmentSync _attachments = new();
+    private WorldState? _attachmentsWorld;
+    private int _attachmentLoop;
+
+    /// <summary>How often the worn objects and the current outfit folder are compared.</summary>
+    private static readonly TimeSpan AttachmentCheckEvery = TimeSpan.FromSeconds(1);
+
+    /// <summary>The time the comparison and the waits are measured in (a test sets its own clock).</summary>
+    internal Func<DateTime> AttachmentClock { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>False: nothing runs on a timer and the caller calls <see cref="CheckAttachments"/> (tests).</summary>
+    internal bool AttachmentTimer { get; set; } = true;
+
+    /// <summary>Raised on a worker thread when the region did not confirm an attach or a detach.</summary>
+    public event Action<Viewer.Core.Inventory.AttachmentNotConfirmed>? AttachmentNotConfirmed;
+
+    private async Task WatchAttachmentsAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(AttachmentCheckEvery, ct).ConfigureAwait(false);
+                try { CheckAttachments(AttachmentClock()); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { _log.Warn("outfit.attachment-check-failed", CoreLog.F("error", ex.GetType().Name)); }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Compares what the avatar wears with what the current outfit folder links to and puts the folder right
+    /// (<see cref="Viewer.Core.Inventory.AttachmentSync"/>). Called on a timer once the agent is in the world.</summary>
+    internal void CheckAttachments(DateTime now)
+    {
+        bool there;
+        WorldState world;
+        lock (_lock)
+        {
+            there = !_disposed && !_ended && _stage == SessionStage.InWorld && !Teleporting();
+            world = _world;
+        }
+        if (!ReferenceEquals(world, _attachmentsWorld) || !there)
+        {
+            _attachments.Away();
+            _attachmentsWorld = world;
+            if (!there)
+                return;
+        }
+        var cof = Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.CurrentOutfit);
+        if (cof == Guid.Empty)
+            return;
+        if (Inventory.LoadState(cof) != Viewer.Core.Inventory.FolderLoad.Loaded)
+        {
+            if (!Inventory.EnsureLoaded(cof))
+                Inventory.Retry(cof);
+            return;
+        }
+        var links = new Dictionary<Guid, Viewer.Core.Inventory.InventoryItemData>();   // by the item linked to
+        foreach (var link in Inventory.ChildItems(cof))
+        {
+            if (link.Kind == Viewer.Core.Inventory.ItemKind.LinkFolder || link.LinkedId is not { } id)
+                continue;
+            // an item not fetched yet is known to be an object by the link's inventory type (object 6, attachment 17)
+            bool isObject = Inventory.Item(id) is { } item ? item.Kind == Viewer.Core.Inventory.ItemKind.Object : link.InventoryType is 6 or 17;
+            if (isObject)
+                links[id] = link;
+        }
+        var trash = Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Trash);
+        var decision = _attachments.Look(now, world.AttachedItems(AgentId), links.Keys.ToHashSet(), id =>
+            Inventory.Item(id) is { Kind: Viewer.Core.Inventory.ItemKind.Object } && (trash == Guid.Empty || !Inventory.IsDescendantOf(id, trash)));
+        if (decision.IsEmpty)
+            return;
+        string Name(Guid id) => Inventory.Item(id)?.Name ?? (links.TryGetValue(id, out var l) ? l.Name : "");
+        foreach (var id in decision.NotAttached)
+            AttachmentNotConfirmed?.Invoke(new(id, Name(id), false));
+        foreach (var id in decision.NotDetached)
+            AttachmentNotConfirmed?.Invoke(new(id, Name(id), true));
+        _log.Info("outfit.attachments", CoreLog.F("unlink", decision.Unlink.Count), CoreLog.F("link", decision.Link.Count),
+            CoreLog.F("reattach", decision.Reattach.Count), CoreLog.F("unconfirmed", decision.NotAttached.Count + decision.NotDetached.Count));
+        var change = new Viewer.Core.Inventory.OutfitChange(cof,
+            decision.Link.Select(id => new Viewer.Core.Inventory.NewOutfitLink(id, Name(id), "")).ToList(),
+            decision.Unlink.Where(links.ContainsKey).Select(id => links[id].Id).ToList(),
+            decision.Reattach.Select(id => new Viewer.Core.Inventory.AttachRequest(id, 0, true)).ToList(), []);
+        if (change.IsEmpty)
+            return;
+        var sent = Actions.Submit(new Viewer.Core.Actions.OutfitChangeIntent(change));
+        if (sent.Status is Viewer.Core.Actions.ActionStatus.Sent or Viewer.Core.Actions.ActionStatus.OutcomeUnknown)
+            Inventory.Invalidate(cof);
+        else
+            _log.Warn("outfit.attachment-change-refused", CoreLog.F("reason", sent.Code ?? ""));
     }
 
     /// <summary>The newest wearable save's outcome (null until one has finished).</summary>
@@ -1704,6 +1801,8 @@ public sealed class ViewerSession : IDisposable
             AskForMuteList(muteRequester);
         if (stage == SessionStage.InWorld)
             RebuildLookAtLogin();
+        if (stage == SessionStage.InWorld && AttachmentTimer && Interlocked.Exchange(ref _attachmentLoop, 1) == 0)
+            _ = WatchAttachmentsAsync(_life.Token);
         StageChanged?.Invoke(stage);
     }
 

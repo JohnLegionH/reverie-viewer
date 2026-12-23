@@ -416,6 +416,14 @@ public sealed class WorldState : IDisposable
             Raise(c);
     }
 
+    /// <summary>The inventory items of the objects <paramref name="wearer"/> wears (each worn root states the item it came from).</summary>
+    public HashSet<Guid> AttachedItems(Guid wearer)
+    {
+        lock (_lock)
+            return _objects.Values.Where(o => o.WearerAgentId == wearer && o.AttachmentPoint is not null && o.AttachItemId is { } id && id != Guid.Empty)
+                .Select(o => o.AttachItemId!.Value).ToHashSet();
+    }
+
     /// <summary>The objects <paramref name="wearer"/> wears: the attachment roots and the prims linked below them.</summary>
     private List<ObjectState> WornByLocked(Guid wearer)
     {
