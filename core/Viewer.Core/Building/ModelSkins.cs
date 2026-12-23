@@ -1,0 +1,129 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using System.Numerics;
+using Viewer.Core.Avatars;
+using Viewer.Core.Meshing;
+
+namespace Viewer.Core.Building;
+
+/// <summary>
+/// The skin of a rigged mesh to upload: the joints it binds to, in the order the vertex joint indices refer to, one inverse bind matrix per joint,
+/// and the bind shape matrix. Row-vector convention, as <see cref="MeshSkinBlock"/>: a vertex p goes to p * BindShape * InverseBind[j] * joint world.
+/// The last three values are the optional joint position overrides of the mesh format, written only when the alternate matrices are given.
+/// </summary>
+public sealed record ModelSkin(IReadOnlyList<string> JointNames, IReadOnlyList<Matrix4x4> InverseBind, Matrix4x4 BindShape)
+{
+    public IReadOnlyList<Matrix4x4> AlternateInverseBind { get; init; } = [];
+    public float PelvisOffset { get; init; }
+    public bool LockScaleIfJointPosition { get; init; }
+}
+
+/// <summary>A face's weights: <see cref="PerVertex"/> slots per vertex (joint index into the skin's names, weight; an unused slot is 0, 0).
+/// A vertex's weights add up to 1, or are all 0 when the model gave it none.</summary>
+public sealed record ModelWeights(byte[] Joints, float[] Weights)
+{
+    public const int PerVertex = 4;
+
+    public int Vertices => Weights.Length / PerVertex;
+
+    /// <summary>The vertices without any weight. They are reported, never given one.</summary>
+    public IReadOnlyList<int> Unweighted =>
+        Enumerable.Range(0, Vertices).Where(v => !(Weights[v * 4] > 0 || Weights[v * 4 + 1] > 0 || Weights[v * 4 + 2] > 0 || Weights[v * 4 + 3] > 0)).ToArray();
+
+    /// <summary>
+    /// From each vertex's influences as a model file lists them: those that are no weight (zero, negative, not a number) or name no joint (a
+    /// negative index, COLLADA's binding to the bind shape) are left out; of more than four the four largest stay; what stays is made to add up to 1,
+    /// as the official viewer's importers do (lldaeloader.cpp and llgltfloader.cpp; behaviour only). A joint index over 255 becomes 255, which
+    /// <see cref="ModelSkins.Check"/> refuses since a skin has at most <see cref="ModelSkins.MaxJoints"/> joints.
+    /// </summary>
+    public static ModelWeights From(IReadOnlyList<IReadOnlyList<(int Joint, float Weight)>> vertices)
+    {
+        var joints = new byte[vertices.Count * PerVertex];
+        var weights = new float[vertices.Count * PerVertex];
+        for (int v = 0; v < vertices.Count; v++)
+        {
+            var kept = vertices[v].Where(i => i.Joint >= 0 && i.Weight > 0 && float.IsFinite(i.Weight)).ToList();
+            if (kept.Count > PerVertex)
+                kept = kept.OrderByDescending(i => i.Weight).Take(PerVertex).ToList();
+            double sum = kept.Sum(i => (double)i.Weight);
+            for (int k = 0; k < kept.Count; k++)
+            {
+                joints[v * PerVertex + k] = (byte)Math.Min(kept[k].Joint, byte.MaxValue);
+                weights[v * PerVertex + k] = (float)(kept[k].Weight / sum);
+            }
+        }
+        return new ModelWeights(joints, weights);
+    }
+}
+
+/// <summary>Matching a skin's joint names to the avatar skeleton, and the limits a rigged mesh meets before upload.</summary>
+public static class ModelSkins
+{
+    /// <summary>The most joints one mesh may use (the official viewer's LL_MAX_JOINTS_PER_MESH_OBJECT, llcharacter/lljoint.h).</summary>
+    public const int MaxJoints = MeshSkinBlock.MaxJoints;
+
+    /// <summary>
+    /// The skin with each joint name the skeleton accepts written as the skeleton's own, and the names it does not accept, as the file has them.
+    /// Accepted, as the official viewer's importers accept them (LLAvatarAppearance::getJointAliases and LLModelPreview::getJointAliases;
+    /// behaviour only): bone names and their aliases from avatar_skeleton.xml, collision volume names (fitted mesh), attachment point names, and
+    /// those with underscores for spaces. Names are compared as written (case matters); mRoot is not a joint a mesh binds to.
+    /// </summary>
+    public static (ModelSkin Skin, IReadOnlyList<string> Unknown) Match(ModelSkin skin, AvatarRig rig)
+    {
+        var names = new string[skin.JointNames.Count];
+        var unknown = new List<string>();
+        for (int i = 0; i < names.Length; i++)
+        {
+            int node = rig.Find(skin.JointNames[i]);
+            names[i] = node >= 0 ? rig.NodeName(node) : skin.JointNames[i];
+            if (node < 0) unknown.Add(skin.JointNames[i]);
+        }
+        return (skin with { JointNames = names }, unknown);
+    }
+
+    /// <summary>Why a rigged mesh cannot be uploaded (a string-table key and a detail), or null; always null for a mesh without a skin. Joint names
+    /// are checked only when the skeleton is given. The face and vertex limits are those of every model (<see cref="ModelImport.Validate"/>).</summary>
+    public static (string Key, string? Detail)? Check(ModelMesh mesh, AvatarRig? rig = null)
+    {
+        if (mesh.Skin is not { } skin)
+            return null;
+        int joints = skin.JointNames.Count;
+        if (joints == 0 || skin.InverseBind.Count != joints || (skin.AlternateInverseBind.Count != 0 && skin.AlternateInverseBind.Count != joints)
+            || !float.IsFinite(skin.PelvisOffset) || !Finite(skin.BindShape) || !skin.InverseBind.All(Finite) || !skin.AlternateInverseBind.All(Finite))
+            return (ModelRefusals.SkinInvalid, mesh.Name);
+        if (joints > MaxJoints)
+            return (ModelRefusals.SkinTooManyJoints, $"{mesh.Name}: {joints} ({MaxJoints})");
+        if (rig is not null && Match(skin, rig).Unknown is { Count: > 0 } unknown)
+            return (ModelRefusals.SkinUnknownJoints, $"{mesh.Name}: {string.Join(", ", unknown)}");
+        int unweighted = 0;
+        foreach (var f in mesh.Faces)
+        {
+            if (f.Weights is not { } w) { unweighted += f.Vertices; continue; }
+            if (w.Vertices != f.Vertices || w.Joints.Length != w.Weights.Length)
+                return (ModelRefusals.SkinInvalid, mesh.Name);
+            for (int i = 0; i < w.Weights.Length; i++)
+                if (w.Weights[i] > 0 && w.Joints[i] >= joints)
+                    return (ModelRefusals.SkinInvalid, mesh.Name);
+            unweighted += w.Unweighted.Count;
+        }
+        return unweighted > 0 ? (ModelRefusals.SkinUnweighted, $"{mesh.Name}: {unweighted}") : null;
+    }
+
+    /// <summary>
+    /// The skin for positions that were scaled by <paramref name="scale"/>, centred on <paramref name="centre"/> and divided by
+    /// <paramref name="size"/>: the bind shape first takes a stored position back to where the model had it. So a worn mesh has the model's own
+    /// size and place whatever the upload scale, which sizes only the object; the official viewer does the same (lldaeloader.cpp multiplies the
+    /// normalisation into the bind shape, llmodelpreview.cpp applies the import scale to the instance alone; behaviour only).
+    /// </summary>
+    public static ModelSkin Normalised(ModelSkin skin, Vector3 size, Vector3 centre, float scale) =>
+        skin with { BindShape = Matrix4x4.CreateScale(size / scale) * Matrix4x4.CreateTranslation(centre / scale) * skin.BindShape };
+
+    private static bool Finite(Matrix4x4 m)
+    {
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 4; c++)
+                if (!float.IsFinite(m[r, c])) return false;
+        return true;
+    }
+}

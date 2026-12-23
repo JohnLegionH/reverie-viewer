@@ -29,6 +29,9 @@ public sealed record ModelMaterial(string Name, Vector4 BaseColor, int BaseColor
 /// going up as the viewer's textures do, triangle indices, and the material's index.</summary>
 public sealed record ModelFace(float[] Positions, float[] Normals, float[] Uvs, int[] Indices, int Material)
 {
+    /// <summary>Each vertex's joint weights, for a face of a rigged mesh; null without a skin.</summary>
+    public ModelWeights? Weights { get; init; }
+
     public int Vertices => Positions.Length / 3;
     public int Triangles => Indices.Length / 3;
 }
@@ -36,6 +39,9 @@ public sealed record ModelFace(float[] Positions, float[] Normals, float[] Uvs, 
 /// <summary>One mesh of a model file, its node's whole transform already applied to its positions; it becomes one prim of the linkset.</summary>
 public sealed record ModelMesh(string Name, IReadOnlyList<ModelFace> Faces)
 {
+    /// <summary>The skin of a rigged mesh, its matrices applying to the positions as the faces hold them; null when unrigged.</summary>
+    public ModelSkin? Skin { get; init; }
+
     public int Triangles => Faces.Sum(f => f.Triangles);
 
     /// <summary>The smallest and largest corner of the mesh's positions.</summary>
@@ -66,6 +72,8 @@ public sealed record ImportedModel(IReadOnlyList<ModelMesh> Meshes, IReadOnlyLis
 public static class ModelRefusals
 {
     public const string Format = "model.refused.format", Unreadable = "model.refused.unreadable", Rigged = "model.refused.rigged",
+        SkinUnknownJoints = "model.refused.skin_unknown_joints", SkinTooManyJoints = "model.refused.skin_too_many_joints",
+        SkinUnweighted = "model.refused.skin_unweighted", SkinInvalid = "model.refused.skin_invalid",
         NoGeometry = "model.refused.no_geometry", TooManyFaces = "model.refused.too_many_faces", TooManyVertices = "model.refused.too_many_vertices",
         MissingFile = "model.refused.missing_file", TooLarge = "model.refused.too_large";
 }
@@ -149,6 +157,8 @@ public static class ModelImport
             foreach (var f in mesh.Faces)
                 if (!f.Positions.All(float.IsFinite) || !f.Uvs.All(float.IsFinite) || f.Indices.Any(i => i < 0 || i >= f.Vertices) || f.Indices.Length % 3 != 0)
                     return ImportedModel.Refused(ModelRefusals.Unreadable, mesh.Name);
+            if (ModelSkins.Check(mesh) is { } skin)
+                return ImportedModel.Refused(skin.Key, skin.Detail);
         }
         return m with { Meshes = meshes };
     }
