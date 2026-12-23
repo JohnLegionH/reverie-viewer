@@ -265,6 +265,20 @@ public partial class TestRender
                         prefs.ShowCategory(category, tab);
                         await Frames(5);
                         await Measure("preferences/" + page, spec.Id);
+                        // and a row that arrives on the tab after it was shown
+                        var shown = shell.Frames[spec.Id].FindChildren("*", "ScrollContainer", true, false).OfType<PrefPageView>().FirstOrDefault(p => p.IsVisibleInTree());
+                        if (shown?.GetChildren().OfType<VBoxContainer>().FirstOrDefault() is { } box)
+                        {
+                            var late = new Button { Name = "late_row", Text = "Example late result", CustomMinimumSize = new Vector2(0, 80) };
+                            box.AddChild(late);
+                            await Frames(12);
+                            await Measure("preferences/" + page + "#late", spec.Id);
+                            box.RemoveChild(late);
+                            late.QueueFree();
+                            await Frames(2);
+                        }
+                        else
+                            problems.Add($"{name} preferences/{page}: no tab page to add a late row to");
                     }
                     prefs.ShowCategory(PreferencesPanel.Categories[0], PreferenceTabs.Of(PreferencesPanel.Categories[0])[0]);
                 }

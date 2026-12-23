@@ -74,8 +74,8 @@ public partial class TestRender
                         problems.Add($"{at}: a sideways scroll bar is shown");
                     if (!small && (r.Size.Y > 560.5f || need > view + 0.5f || scroll.GetVScrollBar().Visible))
                         problems.Add($"{at}: the page does not fit (window {r.Size.Y:F0} high, content {need:F0} in {view:F0})");
-                    if (frame.ScrollHintText().Length > 0 && !small)
-                        problems.Add($"{at}: the window says it scrolls");
+                    if (frame.FindChild("content_scroll", true, false) is ScrollContainer whole && whole.GetVScrollBar().Visible && !small)
+                        problems.Add($"{at}: the window scrolls");
                     foreach (var name in new[] { "reset", "cancel", "save", "tabs" })
                         if (frame.FindChild(name, true, false) is not Control c || !c.IsVisibleInTree() || !r.Grow(0.5f).Encloses(c.GetGlobalRect()))
                             problems.Add($"{at}: '{name}' is not in view in the window");
