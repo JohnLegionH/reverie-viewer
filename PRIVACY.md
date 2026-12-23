@@ -16,6 +16,13 @@ ask it to or have said yes to checking for new versions.
 - **While you are logged in:** what any viewer sends to use the world: your movements, chat, messages, inventory and object
   requests, uploads you choose to make, and requests for textures, meshes, sounds, map tiles and other content.
 
+## What Reverie keeps about where you have been
+
+The **Places** window keeps a teleport history: each time you arrive by logging in or teleporting, the region's name, your position
+in it, the grid's address and the date and time. It is a file on your computer, one for each account and login grid, in the
+`places` folder of Reverie's settings folder (`%APPDATA%\ReverieViewer\places` on Windows). It keeps the newest 500 arrivals and is
+not sent anywhere. **Places > History > Clear history** empties it.
+
 ## What goes to Linden Lab on Second Life
 
 On Second Life, the grid is run by Linden Lab, so everything in the section above goes to Linden Lab, including the hashed
