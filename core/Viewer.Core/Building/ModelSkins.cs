@@ -9,7 +9,9 @@ namespace Viewer.Core.Building;
 
 /// <summary>
 /// The skin of a rigged mesh to upload: the joints it binds to, in the order the vertex joint indices refer to, one inverse bind matrix per joint,
-/// and the bind shape matrix. Row-vector convention, as <see cref="MeshSkinBlock"/>: a vertex p goes to p * BindShape * InverseBind[j] * joint world.
+/// and the bind shape matrix. Row-vector convention, as <see cref="MeshSkinBlock"/>: p * BindShape * InverseBind[j] * world(j), with p a position as
+/// the mesh's faces hold it, is the posed position in the viewer's axes and metres. A reader that converted axes or units or applied a node's
+/// transform to the positions folds the opposite into the matrices (glTF gives a skinned mesh's node transform no effect).
 /// The last three values are the optional joint position overrides of the mesh format, written only when the alternate matrices are given.
 /// </summary>
 public sealed record ModelSkin(IReadOnlyList<string> JointNames, IReadOnlyList<Matrix4x4> InverseBind, Matrix4x4 BindShape)

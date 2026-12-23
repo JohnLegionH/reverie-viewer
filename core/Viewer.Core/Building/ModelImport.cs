@@ -142,8 +142,9 @@ public static class ModelImport
         return model.Ok ? Validate(model) : model;
     }
 
-    /// <summary>The limits every model meets, whatever file it came from.</summary>
-    public static ImportedModel Validate(ImportedModel m)
+    /// <summary>The limits every model meets, whatever file it came from. A rigged mesh needs the avatar skeleton: its joint names are checked
+    /// against it and written as its own; without one a rigged mesh is refused.</summary>
+    public static ImportedModel Validate(ImportedModel m, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         var meshes = m.Meshes.Where(x => x.Triangles > 0).ToArray();
         if (meshes.Length == 0)
@@ -157,9 +158,14 @@ public static class ModelImport
             foreach (var f in mesh.Faces)
                 if (!f.Positions.All(float.IsFinite) || !f.Uvs.All(float.IsFinite) || f.Indices.Any(i => i < 0 || i >= f.Vertices) || f.Indices.Length % 3 != 0)
                     return ImportedModel.Refused(ModelRefusals.Unreadable, mesh.Name);
-            if (ModelSkins.Check(mesh) is { } skin)
+            if (ModelSkins.Check(mesh, rig) is { } skin)
                 return ImportedModel.Refused(skin.Key, skin.Detail);
+            if (mesh.Skin is not null && rig is null)
+                return ImportedModel.Refused(ModelRefusals.SkinInvalid, mesh.Name);   // its joint names cannot be checked: never passed on
         }
+        // a skin leaves with the skeleton's own joint names
+        if (rig is not null)
+            meshes = meshes.Select(x => x.Skin is { } s ? x with { Skin = ModelSkins.Match(s, rig).Skin } : x).ToArray();
         return m with { Meshes = meshes };
     }
 }

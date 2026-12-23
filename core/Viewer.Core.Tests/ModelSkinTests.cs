@@ -107,6 +107,19 @@ public class ModelSkinTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Validation_writes_the_skeletons_own_joint_names_and_never_passes_a_skin_unchecked()
+    {
+        var weights = new[] { V((0, 1f)), V((1, 1f)), V((1, 1f)) };
+        var model = new ImportedModel([Triangle(SkinOf("hip", "avatar_mTorso"), weights)], [ModelMaterial.Default], []);
+        var ok = ModelImport.Validate(model, Rig.Value);
+        Assert.True(ok.Ok, ok.Refusal);
+        Assert.Equal(["mPelvis", "mTorso"], Assert.Single(ok.Meshes).Skin!.JointNames);
+        var unknown = ModelImport.Validate(new ImportedModel([Triangle(SkinOf("hip", "Bone.001"), weights)], [ModelMaterial.Default], []), Rig.Value);
+        Assert.Equal((ModelRefusals.SkinUnknownJoints, (string?)"tri: Bone.001"), (unknown.Refusal, unknown.Detail));
+        Assert.Equal(ModelRefusals.SkinInvalid, ModelImport.Validate(model).Refusal);   // no skeleton to check the names against
+    }
+
+    [Fact]
     public void A_skin_that_does_not_fit_itself_refuses_the_model()
     {
         var good = new[] { V((0, 1f)), V((0, 1f)), V((0, 1f)) };
@@ -314,7 +327,7 @@ public class ModelSkinTests(ITestOutputHelper output)
     [LocalMeshesFact]
     public void Rigged_meshes_from_the_local_fixtures_survive_being_written_again()
     {
-        int done = 0, unknownJoints = 0;
+        int done = 0, skipped = 0, unknownJoints = 0;
         string? more = Environment.GetEnvironmentVariable(LocalMeshesFactAttribute.MoreVariable);
         var files = Directory.GetFiles(LocalMeshesFactAttribute.Folder, "*.mesh").Order(StringComparer.Ordinal)
             .Concat(string.IsNullOrEmpty(more) ? [] : Directory.GetFiles(more, "*.mesh").Order(StringComparer.Ordinal));
@@ -324,7 +337,10 @@ public class ModelSkinTests(ITestOutputHelper output)
             var bytes = File.ReadAllBytes(path);
             var decoded = LmvMesh.Decode(Guid.NewGuid(), bytes);
             if (!decoded.Ok || decoded.Geometry!.Skin?.Data is not { Block: { } block } data || block.BindingsDropped || block.JointNames.Count == 0 || data.Lods[3] is null || decoded.Geometry.Lods[3] is null)
+            {
+                skipped++;   // unrigged, refused by the decoder, or with no rigged high level to read
                 continue;
+            }
             var skin = new ModelSkin(block.JointNames, block.InverseBind, block.BindShape)
             { AlternateInverseBind = block.AlternateInverseBind, PelvisOffset = block.PelvisOffset, LockScaleIfJointPosition = block.LockScaleIfJointPosition };
             var lods = new IReadOnlyList<ModelFace>[4];
@@ -355,7 +371,7 @@ public class ModelSkinTests(ITestOutputHelper output)
             unknownJoints += ModelSkins.Match(skin, Rig.Value).Unknown.Count;
             done++;
         }
-        output.WriteLine($"{done} rigged meshes written and read again; worst weight difference {worst}; joint names the skeleton lacks: {unknownJoints}");
+        output.WriteLine($"{done} rigged meshes written and read again; worst weight difference {worst}; joint names the skeleton lacks: {unknownJoints}; files passed over (unrigged, refused or without a rigged high level): {skipped}");
         // ten or more when a folder of further meshes is named; the fixtures alone hold only a few
         int least = string.IsNullOrEmpty(more) ? 1 : 10;
         Assert.True(done >= least, $"only {done} rigged meshes");
