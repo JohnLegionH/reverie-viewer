@@ -1430,6 +1430,7 @@
   "model.textures.some": "Textures: {0} will upload, {1} will not",
   "model.textures.none": "This model has no textures",
   "model.textures.off": "Include textures is off: no textures will upload",
+  "model.textures.more": "And {0} more lines.",
   "model.textures.line": "• {0}: {1}",
   "model.textures.plain": "• Material {0} has no color texture: it uploads in its plain color",
   "model.textures.no_material": "• Faces with no material upload in plain white",

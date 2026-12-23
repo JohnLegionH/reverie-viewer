@@ -58,9 +58,6 @@ public partial class ModelAvatarPreview : SubViewportContainer
     public string Describe() => _presenter is null ? $"not built: pieces {_pieces?.Status}, body {_body.Status}, failed {_failed}, in tree {IsVisibleInTree()}"
         : $"avatars {_avatars!.Drawn}, bodies pending {_avatars.BodiesPending}, meshes {_prims!.Instances} of {_count}, dirty {_prims.Dirty}, animations {_animations!.InFlight}+{_animations.Waiting}, poses current {_avatars.PosesCurrent}, visible {IsVisibleInTree()}";
 
-    /// <summary>What the view shows now (the render cases' check).</summary>
-
-
     /// <summary>Whether the model or the avatar could not be drawn.</summary>
     public bool Failed => _failed;
 
@@ -96,7 +93,9 @@ public partial class ModelAvatarPreview : SubViewportContainer
         _pieces = Task.Run(() =>
         {
             if (ModelRigInfo.TooManyForAvatarView(model)) return new List<(Guid, MeshGeometry, Rgba)>();   // said as "no avatar view"
-            var plan = LmvModelUpload.Plan(model, new ModelSettings(IncludeTextures: false), "preview", "", Guid.Empty, Guid.Empty, _ => null);
+            // only the skinned meshes are shown, so only they are planned: what the cap above counts
+            var skinned = model with { Meshes = model.Meshes.Where(m => m.Skin is not null).ToArray() };
+            var plan = LmvModelUpload.Plan(skinned, new ModelSettings(IncludeTextures: false), "preview", "", Guid.Empty, Guid.Empty, _ => null);
             var pieces = new List<(Guid, MeshGeometry, Rgba)>();
             for (int i = 0; i < plan.Meshes.Count; i++)
             {

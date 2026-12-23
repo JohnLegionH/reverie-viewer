@@ -512,6 +512,9 @@ public partial class ModelUploadPanel : VBoxContainer
             lines.AddRange(report.NotUploading.Select(t => _strings.Get("model.textures.line", t.Name, _strings.Get(t.Reason))));
             lines.AddRange(report.PlainMaterials.Select(m => _strings.Get("model.textures.plain", m)));
             if (report.FacesWithoutMaterial) lines.Add(_strings.Get("model.textures.no_material"));
+            // a file may name thousands of materials: the rest are counted, not laid out
+            if (lines.Count > ModelRigInfo.WarningsShown)
+                lines = [.. lines.Take(ModelRigInfo.WarningsShown), _strings.Get("model.textures.more", lines.Count - ModelRigInfo.WarningsShown)];
             r.TextureList.Text = string.Join("\n", lines);
             r.Preview?.Textures(i => report.Uploading.Contains(i) ? r.Images.GetValueOrDefault(i) : null);
         }

@@ -99,7 +99,8 @@ public static class ModelSkins
         if (joints > MaxJoints)
             return (ModelRefusals.SkinTooManyJoints, $"{mesh.Name}: {joints} ({MaxJoints})");
         if (rig is not null && Match(skin, rig).Unknown is { Count: > 0 } unknown)
-            return (ModelRefusals.SkinUnknownJoints, $"{mesh.Name}: {string.Join(", ", unknown)}");
+            return (ModelRefusals.SkinUnknownJoints, // each name is cut before they are put together: a file may list one huge name a hundred times
+            $"{mesh.Name}: {string.Join(", ", unknown.Take(8).Select(n => ModelRigInfo.Cut(n, 64)))}");
         int unweighted = 0;
         foreach (var f in mesh.Faces)
         {

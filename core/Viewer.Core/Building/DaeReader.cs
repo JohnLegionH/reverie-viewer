@@ -173,6 +173,7 @@ public static class DaeReader
                 if (controller is not null) shared.Scan(controller);
                 var skin = controller?.Element(N("skin"));
                 var geometry = Ref((string?)skin?.Attribute("source"));
+                if (geometry is not null) shared.Scan(geometry);
                 if (skin is null || geometry?.Element(N("mesh")) is null)   // no controller, a morph, or a skin of no mesh
                     badSkin ??= (string?)node.Attribute("name") ?? "";
                 else
@@ -371,8 +372,13 @@ public static class DaeReader
             // cut here, once per position: every vertex made from it sorts its list again (ModelWeights.From)
             perPosition[p] = list.Count > ModelWeights.PerVertex ? list.OrderByDescending(i => i.Item2).Take(ModelWeights.PerVertex).ToArray() : list;
         }
-        shared.Work.Spend(entries.Sum(e => (long)e.Length));   // each name is looked up for every skin that lists it
-        var jointNames = entries.Select(e => names.Name(e, idRef)).ToArray();
+        // each name is looked up for every skin that lists it, and a short entry may stand for a node with a huge one
+        var jointNames = entries.Select(e =>
+        {
+            string name = names.Name(e, idRef);
+            shared.Work.Spend(e.Length + name.Length);
+            return name;
+        }).ToArray();
         return (new ModelSkin(jointNames, inverse, bindShape), perPosition);
     }
 

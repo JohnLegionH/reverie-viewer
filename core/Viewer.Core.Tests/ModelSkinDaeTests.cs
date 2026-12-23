@@ -404,6 +404,64 @@ public class ModelSkinDaeTests
         Assert.True(ModelRigInfo.TooManyForAvatarView(Of(ModelRigInfo.PiecesShown + 1)));
     }
 
+    [Fact]
+    public void Unknown_joint_names_are_cut_before_they_are_put_together()
+    {
+        var skin = new ModelSkin(Enumerable.Repeat(new string('j', 100_000), 110).ToArray(), new Matrix4x4[110], Matrix4x4.Identity);
+        var mesh = new ModelMesh("sleeve", []) { Skin = skin with { InverseBind = Enumerable.Repeat(Matrix4x4.Identity, 110).ToArray() } };
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var refusal = ModelSkins.Check(mesh, Rig.Value);
+        Assert.Equal(ModelRefusals.SkinUnknownJoints, refusal!.Value.Key);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 2_000_000);
+    }
+
+    [Fact]
+    public void Skins_that_name_a_huge_joint_node_end_in_a_refusal()
+    {
+        var dae = Dae();
+        dae.IdRefs = true;
+        dae.JointEntry = n => "node-" + n;
+        dae.JointNodes = string.Concat(dae.Joints.Select(j => $"<node id=\"node-{j.Name}\" name=\"{new string('n', 100_000)}{j.Name}\"/>"));
+        string text = dae.Text();
+        string skin = text[(text.IndexOf("<source id=\"c0-j\"", StringComparison.Ordinal))..(text.IndexOf("</skin>", StringComparison.Ordinal))];
+        var controllers = new StringBuilder();
+        var nodes = new StringBuilder();
+        for (int i = 0; i < 500; i++)
+        {
+            controllers.Append($"<controller id=\"x{i}\"><skin source=\"#g0\">{skin}</skin></controller>");
+            nodes.Append($"<node><instance_controller url=\"#x{i}\"/></node>");
+        }
+        text = text.Replace("</library_controllers>", controllers + "</library_controllers>").Replace("</visual_scene>", nodes + "</visual_scene>");
+        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
+        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+    }
+
+    [Fact]
+    public void Controllers_over_a_padded_geometry_without_a_mesh_end_in_a_refusal()
+    {
+        string text = Valid().Replace("</library_geometries>",
+            $"<geometry id=\"padded\">{string.Concat(Enumerable.Repeat("<x/>", 100_000))}</geometry></library_geometries>");
+        string controllers = "<controller id=\"y\"><skin source=\"#padded\"/></controller></library_controllers>";
+        string nodes = string.Concat(Enumerable.Repeat("<node><instance_controller url=\"#y\"/></node>", 2000));
+        text = text.Replace("</library_controllers>", controllers).Replace("</visual_scene>", nodes + "</visual_scene>");
+        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
+        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+    }
+
+    [Fact]
+    public void Long_material_and_image_names_are_cut_in_the_texture_list()
+    {
+        var mesh = Assert.Single(Read(Dae().Bytes()).Meshes);
+        var model = new ImportedModel([mesh], [new ModelMaterial(new string('m', 100_000), Vector4.One, -1)], [new ModelImage(new string('i', 100_000), [1])]);
+        var report = ModelTextures.Check(model, include: true, decode: null);
+        Assert.All(report.PlainMaterials, n => Assert.InRange(n.Length, 1, 201));
+        Assert.All(report.NotUploading, n => Assert.InRange(n.Name.Length, 1, 201));
+        Assert.NotEmpty(report.PlainMaterials);
+        Assert.NotEmpty(report.NotUploading);
+    }
+
     private static string Valid() => Dae().Text();
 
     private static string Swap(string from, string to)
