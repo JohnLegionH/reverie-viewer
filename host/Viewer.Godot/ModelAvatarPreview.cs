@@ -52,6 +52,10 @@ public partial class ModelAvatarPreview : SubViewportContainer
     public bool Settled => _presenter is not null && _avatars!.Drawn == 1 && _avatars.BodiesPending == 0 && _prims!.Instances == _count && _prims.Dirty == 0
         && _animations!.InFlight == 0 && _animations.Waiting == 0 && _avatars.PosesCurrent;
 
+    /// <summary>What the view is waiting for (the render cases' failure message).</summary>
+    public string Describe() => _presenter is null ? $"not built: pieces {_pieces?.Status}, body {_body.Status}, failed {_failed}, in tree {IsVisibleInTree()}"
+        : $"avatars {_avatars!.Drawn}, bodies pending {_avatars.BodiesPending}, meshes {_prims!.Instances} of {_count}, dirty {_prims.Dirty}, animations {_animations!.InFlight}+{_animations.Waiting}, poses current {_avatars.PosesCurrent}, visible {IsVisibleInTree()}";
+
     /// <summary>Whether the model or the avatar could not be drawn.</summary>
     public bool Failed => _failed;
 

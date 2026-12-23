@@ -202,7 +202,7 @@ public partial class TestRender
         var wait = System.Diagnostics.Stopwatch.StartNew();
         while ((!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled && !a.Failed) || panel.Upload.Disabled) && wait.Elapsed < TimeSpan.FromSeconds(30))
             await Frames(1);
-        if (!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled)) _failures.Add($"{scene}: the avatar view did not draw the model in 30 s");
+        if (!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled)) _failures.Add($"{scene}: the avatar view did not draw the model in 30 s: {string.Join("; ", panel.Avatars.Select(a => a.Describe()))}");
         if (panel.Upload.Disabled) _failures.Add($"{scene}: Upload is off for a file that can go");
         await Frames(8);
     }

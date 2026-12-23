@@ -31,8 +31,8 @@ public static class ModelFeature
 
     public sealed record Panels(ModelUploadPanel Model, ModelUploadPanel Bulk, FileDialog ModelDialog, FileDialog BulkDialog);
 
-    /// <summary>The size a window takes for a rigged model, so that its two views and its lines show at once.</summary>
-    private static readonly UiSize RiggedSize = new(460, 700), RiggedBulkSize = new(560, 700);
+    /// <summary>The size a window takes for a rigged model, so that its two views, side by side with its lines, show at once.</summary>
+    private static readonly UiSize RiggedSize = new(820, 660), RiggedBulkSize = new(560, 700);
 
     /// <summary>Opens a model window, made taller when it holds a rigged model (never smaller than it was).</summary>
     public static void OpenWindow(ShellRoot shell, ModelUploadPanel panel)
@@ -415,7 +415,7 @@ public partial class ModelUploadPanel : VBoxContainer
             }
             else
             {
-                // the two views side by side, above the fields
+                // the two views side by side, beside the fields
                 var views = new HBoxContainer { Name = "model_views", Alignment = BoxContainer.AlignmentMode.Center };
                 row.Avatar = new ModelAvatarPreview(model, _body!.Invoke()!, 190);
                 views.AddChild(row.Preview);
@@ -433,8 +433,8 @@ public partial class ModelUploadPanel : VBoxContainer
                 };
                 worn.AddChild(bent);
                 views.AddChild(worn);
-                whole.AddChild(views);
-                whole.MoveChild(views, 0);
+                box.AddChild(views);
+                box.MoveChild(views, 0);
             }
         }
         whole.AddChild(row.TextureList);
