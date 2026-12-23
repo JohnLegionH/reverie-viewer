@@ -99,6 +99,9 @@ public partial class ModelPreview : SubViewportContainer
     private Rid _mesh, _instance;
     private float _angle;
 
+    /// <summary>An angle to hold the model at instead of turning it (the render cases, whose pictures must not depend on time).</summary>
+    public float? Held { get; set; }
+
     public ModelPreview(ImportedModel model, int side, Func<int, ImageTexture?> texture)
     {
         Name = "preview";
@@ -152,7 +155,7 @@ public partial class ModelPreview : SubViewportContainer
     public override void _Process(double delta)
     {
         if (!_instance.IsValid) return;
-        _angle += (float)delta * 0.6f;
+        _angle = Held ?? _angle + (float)delta * 0.6f;
         RenderingServer.InstanceSetTransform(_instance, new Transform3D(new Basis(Vector3.Up, _angle), Vector3.Zero));
     }
 
