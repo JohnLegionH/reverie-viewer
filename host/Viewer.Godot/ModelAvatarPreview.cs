@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -47,6 +46,8 @@ public partial class ModelAvatarPreview : SubViewportContainer
     private Camera3D? _camera;
     private int _count, _sequence;
     private bool _bent, _failed;
+    // the poses are still ones, so the presenter's clock moves only when the pose changes: what is drawn is then the pose for "now"
+    private double _now;
 
     /// <summary>Whether the avatar and every mesh it wears are drawn in the pose asked for.</summary>
     public bool Settled => _presenter is not null && _avatars!.Drawn == 1 && _avatars.BodiesPending == 0 && _prims!.Instances == _count && _prims.Dirty == 0
@@ -117,8 +118,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
         _world = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new NoLog(), "model-preview"));
         _world.BeginRegion(_sim, new Viewer.Core.Session.RegionInfo("model preview", 1000, 1000, 256, 256, true));
         _animations = new AnimationSource((_, _) => Task.FromResult(AssetFetchResult.Ok(BentAnimation())));
-        var clock = Stopwatch.StartNew();
-        _avatars = new AvatarPresenter(scenario, _world, Wearer, Task.FromResult<AvatarPresenter.LoadedBody?>(body), _animations, null, null, () => clock.Elapsed.TotalSeconds);
+        _avatars = new AvatarPresenter(scenario, _world, Wearer, Task.FromResult<AvatarPresenter.LoadedBody?>(body), _animations, null, null, () => _now);
         var geometry = pieces.ToDictionary(p => p.Id, p => p.Geometry);
         _meshes = new MeshSource(new SessionMeshes(new SessionAssets(new SharedAssetStore(1024 * 1024), _ => true,
             (id, _) => Task.FromResult(geometry.ContainsKey(id) ? AssetFetchResult.Ok(new byte[] { 1 }) : AssetFetchResult.Of(AssetFetchStatus.NotFound))),
@@ -140,6 +140,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
     private void Pose()
     {
         if (_world is null) return;
+        _now += 1;
         _world.ApplyAnimations(_sim, Wearer, _bent ? [new(BentPose, ++_sequence)] : []);
     }
 
