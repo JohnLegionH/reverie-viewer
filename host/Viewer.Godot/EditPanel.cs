@@ -142,7 +142,7 @@ public partial class EditPanel : VBoxContainer
         searchRow.AddChild(_search);
         searchRow.AddChild(_counts);
         AddChild(searchRow);
-        _searchStatus = new Label { Name = "search_status", Visible = false, AutowrapMode = TextServer.AutowrapMode.WordSmart, ThemeTypeVariation = ReverieStyle.Caption };
+        _searchStatus = new Label { Name = "search_status", AutowrapMode = TextServer.AutowrapMode.WordSmart, ThemeTypeVariation = ReverieStyle.Caption };
         AddChild(_searchStatus);
 
         // ---------------- the tools: one segmented row, with Undo and Redo beside it ----------------
@@ -585,7 +585,7 @@ public partial class EditPanel : VBoxContainer
         var hits = BuildLayout.Search(query, _s);
         if (query.Trim().Length == 0)
         {
-            _searchStatus.Visible = false;
+            _searchStatus.Text = "";
             ShowPage(_memory.Tab);
             Refresh();
             return;
@@ -610,7 +610,6 @@ public partial class EditPanel : VBoxContainer
         foreach (var (id, b) in toolButtons)
             b.Modulate = b.Modulate with { A = toolHit && !found.Contains(id) ? 0.45f : 1f };
         _searchStatus.Text = BuildLayout.SearchLine(query, hits, _s);   // what the search found, or that it found nothing
-        _searchStatus.Visible = _searchStatus.Text.Length > 0;
     }
 
     private void HideIf(Control c, bool hide)
@@ -646,7 +645,7 @@ public partial class EditPanel : VBoxContainer
     {
         LastRefusal = key;
         _status.Text = _s.Get(key);
-        _status.Visible = true;
+        _status.VisibleRatio = 1;
     }
 
     private void SendSale(bool fromBox)
@@ -672,7 +671,10 @@ public partial class EditPanel : VBoxContainer
     {
         LastRefusal = _edit()?.Link();
         if (LastRefusal is { } why)
+        {
             _status.Text = _s.Get("edit." + why);
+            _status.VisibleRatio = 1;
+        }
     }
 
     /// <summary>A tick box named by the string table; <paramref name="showText"/> false leaves the box without text of its own when a label in the
@@ -998,8 +1000,8 @@ public partial class EditPanel : VBoxContainer
             DisabledTip.Set(Unlink, count == 0, _s.Get("disabled.edit.unlink"));
             if (LastRefusal is null)
                 _status.Text = o is null ? _s.Get("edit.none") : access.ReadOnly ? _s.Get("edit.read_only") : count > 1 ? string.Format(CultureInfo.InvariantCulture, _s.Get("edit.selected"), count) : "";
-            // "nothing selected" and the count stand on the selection line already
-            _status.Visible = _status.Text.Length > 0 && (LastRefusal is not null || access.ReadOnly && o is not null);
+            // "nothing selected" and the count stand on the selection line already; the line itself keeps its room
+            _status.VisibleRatio = LastRefusal is not null || access.ReadOnly && o is not null ? 1 : 0;
             var props = o is null || e is null ? null : e.PropertiesOf(o.Id.LocalId);
             SetText(_name, props?.Name ?? "");
             SetText(_desc, props?.Description ?? "");

@@ -756,6 +756,8 @@ public partial class ShellRoot : Control
             frame.SetContent(box);
         }
         _frames[spec.Id] = frame;
+        // contents that arrive after a window was sized for them size it again, a few frames on
+        frame.ContentGrew += () => { if (Shell.Floaters.IsOpen(spec.Id)) _fitDue.TryAdd(spec.Id, Engine.GetProcessFrames() + FitAfterFrames); };
         _floaterLayer.AddChild(frame);
     }
 
@@ -845,8 +847,11 @@ public partial class ShellRoot : Control
             _fitDue.Remove(id);
             if (Shell.Floaters.IsOpen(id) && _frames.TryGetValue(id, out var frame))
             {
+                if (Shell.Floaters.IsMinimized(id))
+                    continue;
+                float least = frame.NeededSize(shortLists: true).Y;
                 var need = frame.NeededSize();
-                Shell.Floaters.FitToContent(id, need.X, need.Y);
+                Shell.Floaters.FitToContent(id, need.X, need.Y, least);
             }
         }
     }

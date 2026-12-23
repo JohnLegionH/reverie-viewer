@@ -61,8 +61,20 @@ public partial class TestRender
         return cut;
     }
 
-    // a list shows its rows, or all it has; and where it or any area holds more than it shows, an ordinary scroll bar is there
-    private static IEnumerable<string> FitScrollFaults(FloaterFrame frame)
+    private const int ShortRows = 2;
+
+    // the height of the first rows of a list, rows not there yet counted as one button each
+    private static float FitRows(ScrollContainer area, Container body, int count)
+    {
+        var rows = body.GetChildren().OfType<Control>().Where(c => c.Visible && !c.IsQueuedForDeletion()).Take(FloaterFrame.ListRows).Select(r => r.GetCombinedMinimumSize().Y).ToArray();
+        float row = rows.Length > 0 ? rows.Max()
+            : area.GetThemeStylebox("normal", "Button").GetMinimumSize().Y + area.GetThemeFont("font", "Button").GetHeight(area.GetThemeFontSize("font_size", "Button"));
+        return rows.Take(count).Sum() + row * Math.Max(0, count - rows.Length) + body.GetThemeConstant("separation") * (count - 1);
+    }
+
+    // a list keeps six rows; only a view too short for everything takes rows from it, never under two, and before any page scrolls.
+    // Where it or any area holds more than it shows, an ordinary scroll bar is there
+    private static IEnumerable<string> FitScrollFaults(FloaterFrame frame, bool viewShort = false, bool pageHides = false)
     {
         foreach (var s in frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))
         {
@@ -71,14 +83,34 @@ public partial class TestRender
                 continue;
             if (s.VerticalScrollMode != ScrollContainer.ScrollMode.Disabled && body.Size.Y - s.Size.Y > 1 && !s.GetVScrollBar().Visible)
                 yield return $"'{s.Name}' holds more than it shows and has no scroll bar";
-            if (!s.HasMeta(FloaterFrame.ScrollingList))
+            if (!s.HasMeta(FloaterFrame.ScrollingList) || body is not Container list)
                 continue;
-            var rows = body.GetChildren().OfType<Control>().Where(c => c.Visible).Take(FloaterFrame.ListRows).ToArray();
-            float due = rows.Length == 0 ? 0 : rows[^1].Position.Y + rows[^1].Size.Y - rows[0].Position.Y;
-            if (s.Size.Y < due - 1)
-                yield return $"the list '{s.Name}' is {s.Size.Y:0} high, under its {rows.Length} rows of {due:0}";
+            float full = FitRows(s, list, FloaterFrame.ListRows), least = FitRows(s, list, ShortRows);
+            if (s.Size.Y < least - 1)
+                yield return $"the list '{s.Name}' is {s.Size.Y:0} high, under its {ShortRows} rows of {least:0}";
+            else if (!viewShort && s.Size.Y < full - 1)
+                yield return $"the list '{s.Name}' is {s.Size.Y:0} high, under its {FloaterFrame.ListRows} rows of {full:0}";
+            if (pageHides && s.Size.Y > least + 1)
+                yield return $"a page scrolls while the list '{s.Name}' still has rows to give ({s.Size.Y:0} high, {least:0} at {ShortRows} rows)";
         }
     }
+
+    // what arrives in a window after it has opened: a row under its contents, and rows in a list that was empty
+    private static Control? FitLateRow(FloaterFrame frame)
+    {
+        Node? at = frame.FindChild("content_pad", true, false)?.GetChildOrNull<Node>(0);
+        while (at is ScrollContainer area)
+            at = area.GetChildren().OfType<Control>().FirstOrDefault(c => c is not ScrollBar);
+        if (at is not VBoxContainer box)
+            return null;
+        var late = new Button { Name = "late_row", Text = "Example late result", CustomMinimumSize = new Vector2(0, 80) };
+        box.AddChild(late);
+        return late;
+    }
+
+    // the height the long lists of a window have given up
+    private static float FitGiven(FloaterFrame frame) => frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()
+        .Where(a => a.HasMeta(FloaterFrame.ScrollingList) && a.IsVisibleInTree()).Sum(a => Math.Max(0, FitRows(a, a.GetChildren().OfType<Container>().First(), FloaterFrame.ListRows) - a.Size.Y));
 
     // every other page of a window with tabs, chosen as a person chooses it
     private async Task FitEachTab(FloaterFrame frame, Func<string, Task> measure)
@@ -197,7 +229,8 @@ public partial class TestRender
                 var frame = shell.Frames[id];
                 var r = frame.GetGlobalRect();
                 var hid = FitHidden(frame);
-                if (shell.Dock.IsVisibleInTree() && r.Intersects(shell.Dock.GetGlobalRect()))
+                bool theirs = label.EndsWith("#oldmark") && r.Size.Y <= floaters.SpecOf(id)!.MinSize.H;   // their own place, not grown: it stays
+                if (!theirs && shell.Dock.IsVisibleInTree() && r.Intersects(shell.Dock.GetGlobalRect()))
                     problems.Add($"{name} {label}: the window {r} lies over the dock {shell.Dock.GetGlobalRect()}");
                 // what the contents need is measured from them, not taken from the window's own figure: a window that overstated its
                 // need would then be allowed to hide content
@@ -213,7 +246,8 @@ public partial class TestRender
                     problems.Add($"{name} {label}: the view has room but {cut.Count} controls are cut off in a window of {r.Size.X:0}x{r.Size.Y:0}: {string.Join(", ", cut.Take(5))}");
                 if (!room)
                     overs.Add($"{name} {label}: needs {need.X:0}x{need.Y:0}, view {floaters.Bounds.W:0}x{floaters.FitHeight:0}");
-                foreach (var fault in FitScrollFaults(frame))
+                bool viewShort = need.Y + FitGiven(frame) > floaters.FitHeight + 0.5f || r.Size.Y >= floaters.FitHeight - 0.5f;
+                foreach (var fault in FitScrollFaults(frame, viewShort, viewShort && hid.Y > 1))
                     problems.Add($"{name} {label}: {fault}");
             }
             static string F(float v) => ((int)MathF.Round(v)).ToString();
@@ -237,6 +271,43 @@ public partial class TestRender
                 {
                     await Measure(spec.Id, spec.Id);
                     await FitEachTab(shell.Frames[spec.Id], tab => Measure(spec.Id + "/" + tab, spec.Id));
+                }
+                // contents that arrive after the window opened: it is sized for them, and an empty list keeps its rows
+                if (spec.Id != PreferencesFeature.FloaterId)
+                {
+                    floaters.Close(spec.Id, force: true);
+                    places.Remove(spec.Id);
+                    var emptied = shell.Frames[spec.Id].FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()
+                        .Where(a => a.HasMeta(FloaterFrame.ScrollingList)).SelectMany(a => a.GetChildren().OfType<Container>())
+                        .Select(body => (Body: body, Rows: body.GetChildren().ToArray())).ToList();
+                    foreach (var (body, held) in emptied)
+                        foreach (var row in held)
+                            body.RemoveChild(row);
+                    floaters.Open(spec.Id);
+                    await Frames(9);
+                    if (emptied.Count > 0)
+                        await Measure(spec.Id + "#empty", spec.Id);
+                    foreach (var (body, held) in emptied)
+                        foreach (var row in held)
+                            body.AddChild(row);
+                    var late = FitLateRow(shell.Frames[spec.Id]);
+                    await Frames(12);
+                    if (late is not null || emptied.Count > 0)
+                        await Measure(spec.Id + "#late", spec.Id);
+                    late?.GetParent().RemoveChild(late);
+                    late?.QueueFree();
+                    await Frames(2);
+                }
+                // a size saved by an earlier version, with no note of what showed, opens with everything showing
+                if (remembered && spec.Resizable)
+                {
+                    floaters.Close(spec.Id, force: true);
+                    places.Remove(spec.Id);
+                    places.Set(spec.Id, new UiRect(20, 20, RememberedW, RememberedH));
+                    places.SetChosen(spec.Id, true);
+                    floaters.Open(spec.Id);
+                    await Frames(9);
+                    await Measure(spec.Id + "#oldmark", spec.Id);
                 }
                 if (remembered && spec.Resizable)
                 {
@@ -275,7 +346,10 @@ internal sealed class FitPlaces : IFloaterPlaces
     private readonly Dictionary<string, UiRect> _p = new();
     public UiRect? Get(string id) => _p.TryGetValue(id, out var r) ? r : null;
     public void Set(string id, UiRect rect) => _p[id] = rect;
-    public void Remove(string id) { _p.Remove(id); _chosen.Remove(id); }
+    public void Remove(string id) { _p.Remove(id); _chosen.Remove(id); _part.Remove(id); }
+    private readonly HashSet<string> _part = new();
+    public bool ShowedAll(string id) => !_part.Contains(id);
+    public void SetShowedAll(string id, bool all) { if (all) _part.Remove(id); else _part.Add(id); }
     private readonly HashSet<string> _chosen = new();
     public bool IsChosen(string id) => _chosen.Contains(id);
     public void SetChosen(string id, bool chosen) { if (chosen) _chosen.Add(id); else _chosen.Remove(id); }

@@ -51,6 +51,8 @@ public partial class FloaterFrame : PanelContainer
         AccessibilityName = title;
         Visible = false;
         MouseFilter = MouseFilterEnum.Stop;
+        VisibilityChanged += WatchWhileShown;
+        Resized += LookLater;
         // the manager keeps the window at least spec.MinSize unless the main view is smaller; the engine's own minimum must not
         // hold the window open past the main view, so it asks only for the title bar and the grip
         CustomMinimumSize = new Vector2(0, TitleBarHeight);
@@ -174,8 +176,12 @@ public partial class FloaterFrame : PanelContainer
     /// <summary>The size the window needs to show its content without scrolling (title bar, content, grip, frame). Content inside a
     /// scroll area counts at its full size: a scroll area asks for almost nothing itself, so a window of settings in one would
     /// otherwise open needing to scroll.</summary>
-    public Vector2 NeededSize()
+    public Vector2 NeededSize(bool shortLists = false)
     {
+        // long lists count at their full height (or at their shortest), whatever they have given up just now
+        var lists = Areas().Where(a => a.HasMeta(ListFull)).Select(a => (Area: a, High: a.CustomMinimumSize.Y)).ToList();
+        foreach (var (area, _) in lists)
+            SetListHeight(area, area.GetMeta(shortLists ? ListShort : ListFull).AsSingle());
         var chrome = GetThemeStylebox("panel").GetMinimumSize();
         float h = TitleBar.GetCombinedMinimumSize().Y + (_foot?.GetCombinedMinimumSize().Y ?? 0) + (_footer?.GetCombinedMinimumSize().Y ?? 0);
         // content marked as scrolling is left out of the measure (and put back before anything is drawn), so it never makes the window larger
@@ -238,6 +244,14 @@ public partial class FloaterFrame : PanelContainer
                 c.Visible = true;
             foreach (var tabs in held)
                 tabs.UseHiddenTabsForMinSize = false;
+            if (!shortLists)
+            {
+                _measured.Clear();
+                foreach (var (id, size) in ContentSizes())
+                    _measured[id] = size;
+            }
+            foreach (var (area, high) in lists)
+                SetListHeight(area, high);
         }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }
@@ -274,22 +288,154 @@ public partial class FloaterFrame : PanelContainer
     /// <summary>The fewest rows a long list shows.</summary>
     public const int ListRows = 6;
 
-    /// <summary>Makes a scroll area a long list of the rows in <paramref name="body"/>: never lower than its first
-    /// <see cref="ListRows"/> rows (all of them where it has fewer), whatever stands above and below it.</summary>
+    /// <summary>The fewest rows a long list is shortened to where the view is too short for all of the window.</summary>
+    public const int ShortListRows = 2;
+
+    private const string ListFull = "scrolling_list_full", ListShort = "scrolling_list_short";
+
+    /// <summary>Makes a scroll area a long list of the rows in <paramref name="body"/>: it keeps the height of
+    /// <see cref="ListRows"/> rows, loaded or not, and gives rows up, down to <see cref="ShortListRows"/>, only where its window
+    /// cannot be made tall enough for everything.</summary>
     public static void MakeLongList(ScrollContainer area, Container body)
     {
         area.SetMeta(ScrollingList, true);
-        float least = area.CustomMinimumSize.Y;
         void Hold()
         {
-            var rows = body.GetChildren().OfType<Control>().Where(c => c.Visible && !c.IsQueuedForDeletion()).Take(ListRows).ToArray();
-            float high = Math.Max(least, rows.Sum(r => r.GetCombinedMinimumSize().Y) + body.GetThemeConstant("separation") * Math.Max(0, rows.Length - 1));
-            if (Math.Abs(area.CustomMinimumSize.Y - high) > 0.5f)
-                area.CustomMinimumSize = new Vector2(area.CustomMinimumSize.X, high);
+            var rows = body.GetChildren().OfType<Control>().Where(c => c.Visible && !c.IsQueuedForDeletion()).Take(ListRows).Select(r => r.GetCombinedMinimumSize().Y).ToArray();
+            // rows not there yet are taken to be as tall as those that are, or as one button
+            float row = rows.Length > 0 ? rows.Max()
+                : area.GetThemeStylebox("normal", "Button").GetMinimumSize().Y + area.GetThemeFont("font", "Button").GetHeight(area.GetThemeFontSize("font_size", "Button"));
+            float gap = body.GetThemeConstant("separation");
+            float High(int count) => rows.Take(count).Sum() + row * Math.Max(0, count - rows.Length) + gap * (count - 1);
+            float full = High(ListRows);
+            float was = area.HasMeta(ListFull) ? area.GetMeta(ListFull).AsSingle() : -1;
+            area.SetMeta(ListFull, full);
+            area.SetMeta(ListShort, High(ShortListRows));
+            if (Math.Abs(was - full) > 0.5f)
+                SetListHeight(area, full);
         }
         body.MinimumSizeChanged += Hold;
+        area.ThemeChanged += Hold;
         Hold();
     }
+
+    private static void SetListHeight(ScrollContainer area, float high)
+    {
+        if (Math.Abs(area.CustomMinimumSize.Y - high) > 0.5f)
+            area.CustomMinimumSize = new Vector2(area.CustomMinimumSize.X, high);
+    }
+
+    private IEnumerable<ScrollContainer> Areas() => FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>();
+
+    private static Control? ContentOf(ScrollContainer area) => area.GetChildren().OfType<Control>().FirstOrDefault(c => c.Visible && c is not ScrollBar);
+
+    /// <summary>Where the window is too short for everything, its long lists give up rows before any page scrolls: each is as
+    /// tall as the scroll areas around it leave room for, between its short and its full height. Buttons and settings keep theirs.</summary>
+    private void ShortenLists()
+    {
+        foreach (var list in Areas().Where(a => a.HasMeta(ListFull) && a.IsVisibleInTree()))
+        {
+            float over = 0;
+            float? spare = null;
+            for (Node? up = list.GetParent(); up is not null && up != this; up = up.GetParent())
+            {
+                if (up is not ScrollContainer area || ContentOf(area) is not { } content)
+                    continue;
+                float room = area.Size.Y - content.GetCombinedMinimumSize().Y;
+                over += Math.Max(0, -room);
+                spare ??= Math.Max(0, room);
+            }
+            float high = list.CustomMinimumSize.Y + (over > 0.5f ? -over : spare ?? 0);
+            SetListHeight(list, Math.Clamp(high, list.GetMeta(ListShort).AsSingle(), list.GetMeta(ListFull).AsSingle()));
+        }
+    }
+
+    // what each scroll area's content measured when the window was last sized for it, lists at their full height
+    private readonly Dictionary<ulong, Vector2> _measured = new();
+
+    /// <summary>Raised when something in the window has come to need more room than when it was last measured: rows that
+    /// arrived, a line that wrapped onto another.</summary>
+    public event Action? ContentGrew;
+
+    private Dictionary<ulong, Vector2> ContentSizes()
+    {
+        var sizes = new Dictionary<ulong, Vector2>();
+        foreach (var area in Areas())
+        {
+            if (area.HasMeta(ScrollingList) || ContentOf(area) is not { } content)
+                continue;
+            float given = content.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(a => a.HasMeta(ListFull))
+                .Sum(a => Math.Max(0, a.GetMeta(ListFull).AsSingle() - a.CustomMinimumSize.Y));
+            sizes[area.GetInstanceId()] = content.GetCombinedMinimumSize() + new Vector2(0, given);
+        }
+        return sizes;
+    }
+
+    private bool _watching, _lookDue;
+
+    /// <summary>While the window shows, every scroll area in it is watched, also one added later: each says when it has laid
+    /// its content out again.</summary>
+    private void WatchWhileShown()
+    {
+        if (!IsInsideTree() || !IsVisibleInTree())
+        {
+            StopWatching();
+            return;
+        }
+        if (!_watching)
+        {
+            _watching = true;
+            GetTree().NodeAdded += OnNodeAdded;
+        }
+        foreach (var area in Areas())
+            Watch(area);
+        LookLater();
+    }
+
+    private void StopWatching()
+    {
+        if (!_watching)
+            return;
+        _watching = false;
+        GetTree().NodeAdded -= OnNodeAdded;
+    }
+
+    private void OnNodeAdded(Node node)
+    {
+        if (node is ScrollContainer area && IsAncestorOf(area))
+            Watch(area);
+    }
+
+    private const string Watched = "watched_for_content";
+
+    private void Watch(ScrollContainer area)
+    {
+        if (area.HasMeta(Watched))
+            return;
+        area.SetMeta(Watched, true);
+        area.SortChildren += LookLater;
+    }
+
+    // once per frame however many areas laid out
+    private void LookLater()
+    {
+        if (_lookDue)
+            return;
+        _lookDue = true;
+        Callable.From(Look).CallDeferred();
+    }
+
+    private void Look()
+    {
+        _lookDue = false;
+        if (!IsInstanceValid(this) || !IsInsideTree() || !IsVisibleInTree() || Minimized)
+            return;
+        ShortenLists();
+        if (_measured.Count > 0 && ContentSizes().Any(s => !_measured.TryGetValue(s.Key, out var was) || s.Value.X > was.X + 0.5f || s.Value.Y > was.Y + 0.5f))
+            ContentGrew?.Invoke();
+    }
+
+    public override void _ExitTree() => StopWatching();
 
     /// <summary>How much more room the content inside the scroll areas under a node needs than those areas ask for.</summary>
     private static Vector2 ScrolledAway(Node node)
