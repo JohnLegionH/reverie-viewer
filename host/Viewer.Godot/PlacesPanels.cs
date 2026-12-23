@@ -400,7 +400,7 @@ public partial class PlacesPanel : VBoxContainer
 
     private Tree List(Control page, string name, string key)
     {
-        var tree = new Tree { Name = name, HideRoot = true, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 120) };
+        var tree = new Tree { Name = name, HideRoot = true, EnableDragUnfolding = false, SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 120) };
         tree.AccessibilityName = _strings.Get(key);
         page.AddChild(tree);
         return tree;
