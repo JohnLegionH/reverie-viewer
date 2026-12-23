@@ -98,12 +98,13 @@ public class ModelSkinTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_vertex_without_weights_refuses_the_model()
+    public void A_vertex_without_weights_is_warned_about_and_a_face_with_no_weights_at_all_refused()
     {
-        Assert.Equal((ModelRefusals.SkinUnweighted, (string?)"tri: 1"), ModelSkins.Check(Triangle(SkinOf("mPelvis"), V((0, 1f)), V(), V((0, 1f)))));
+        Assert.Null(ModelSkins.Check(Triangle(SkinOf("mPelvis"), V((0, 1f)), V(), V((0, 1f)))));
         Assert.Equal((ModelRefusals.SkinUnweighted, (string?)"tri: 3"), ModelSkins.Check(Triangle(SkinOf("mPelvis"))));
         var model = new ImportedModel([Triangle(SkinOf("mPelvis"), V((0, 1f)), V(), V((0, 1f)))], [ModelMaterial.Default], []);
-        Assert.Equal(ModelRefusals.SkinUnweighted, ModelImport.Validate(model).Refusal);
+        // without a skeleton a rigged mesh is still never passed on
+        Assert.Equal(ModelRefusals.SkinInvalid, ModelImport.Validate(model).Refusal);
     }
 
     [Fact]
@@ -132,7 +133,7 @@ public class ModelSkinTests(ITestOutputHelper output)
     [Fact]
     public void The_writer_never_guesses_a_missing_weight()
     {
-        var mesh = Triangle(SkinOf("mPelvis"), V((0, 1f)), V(), V((0, 1f)));
+        var mesh = Triangle(SkinOf("mPelvis"));   // a face that was given no weights at all
         IReadOnlyList<ModelFace>[] lods = [mesh.Faces, mesh.Faces, mesh.Faces, mesh.Faces];
         Assert.Throws<InvalidOperationException>(() => LmvModelUpload.WriteMeshAsset(lods, PhysicsSource.None, mesh.Skin));
     }

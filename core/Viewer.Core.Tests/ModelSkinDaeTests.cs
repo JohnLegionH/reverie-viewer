@@ -267,14 +267,66 @@ public class ModelSkinDaeTests
     }
 
     [Fact]
-    public void A_vertex_without_weights_is_refused()
+    public void A_vertex_without_weights_is_read_without_influences_counted_and_written_so()
     {
         var weights = Weights.ToArray();
         weights[2] = [];
         var model = Read(Dae(Mesh() with { Weights = weights }).Bytes());
-        Assert.Equal(ModelRefusals.SkinUnweighted, model.Refusal);
+        Assert.True(model.Ok, $"{model.Refusal} {model.Detail}");
+        var mesh = Assert.Single(model.Meshes);
+        AssertFollowsFile(mesh, Points, weights, Matrix4x4.Identity, Matrix4x4.Identity);
+        int empty = mesh.Faces.Sum(f => f.Weights!.Unweighted.Count);
+        Assert.True(empty > 0);
+        Assert.Equal([(ModelWarnings.SkinUnweightedFirstJoint, $"sleeve: {empty}")], model.Warnings);
+        // written as the official viewer writes it, an empty list, which the official viewer wears on the skin's first joint
+        var asset = Assert.Single(LmvModelUpload.Plan(model, new ModelSettings(), "rig", "", Guid.Empty, Guid.Empty, _ => null).Meshes);
+        var read = MeshSkinReader.Read(asset);
+        Assert.NotNull(read.Block);
+        var decoded = LmvMesh.Decode(Guid.NewGuid(), asset);
+        Assert.True(decoded.Ok);
         // a list shorter than the positions leaves the rest without a weight
-        Assert.Equal(ModelRefusals.SkinUnweighted, Read(Dae(Mesh() with { Weights = Weights[..3] }).Bytes()).Refusal);
+        Assert.True(Read(Dae(Mesh() with { Weights = Weights[..3] }).Bytes()).Ok);
+    }
+
+    [Fact]
+    public void Thousands_of_meshes_that_share_one_huge_array_are_read_in_time()
+    {
+        var positions = Enumerable.Range(0, 100_000).Select(i => new Vector3(i % 100 * 0.01f, i / 100 * 0.001f, 1)).ToArray();
+        var dae = Dae(new RiggedDae.Mesh("sheet", positions, [Vector3.UnitZ], [[0, 1, 2]], positions.Select(_ => new (int, float)[] { (0, 1f) }).ToArray()));
+        string text = dae.Text();
+        int a = text.IndexOf("<geometry ", StringComparison.Ordinal), b = text.IndexOf("</geometry>", StringComparison.Ordinal) + "</geometry>".Length;
+        var geometries = new StringBuilder();
+        var nodes = new StringBuilder();
+        for (int i = 0; i < 2000; i++)
+        {
+            geometries.Append($"<geometry id=\"s{i}\"><mesh><vertices id=\"s{i}-v\"><input semantic=\"POSITION\" source=\"#g0-p\"/></vertices>")
+                .Append($"<triangles><input semantic=\"VERTEX\" source=\"#s{i}-v\" offset=\"0\"/><p>0 1 2</p></triangles></mesh></geometry>");
+            nodes.Append($"<node><instance_geometry url=\"#s{i}\"/></node>");
+        }
+        text = text[..b] + geometries + text[b..];
+        text = text.Replace("</visual_scene>", nodes + "</visual_scene>");
+        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the read did not end");
+        Assert.True(task.Result.Ok, $"{task.Result.Refusal} {task.Result.Detail}");
+        Assert.Equal(2001, task.Result.Meshes.Count);
+    }
+
+    [Fact]
+    public void One_geometry_shown_by_thousands_of_nodes_ends_in_a_refusal()
+    {
+        var positions = Enumerable.Range(0, 60_000).Select(i => new Vector3(i % 100 * 0.01f, i / 100 * 0.001f, 1)).ToArray();
+        var dae = Dae(new RiggedDae.Mesh("sheet", positions, [Vector3.UnitZ], [Enumerable.Range(0, 60_000).ToArray()], positions.Select(_ => new (int, float)[] { (0, 1f) }).ToArray()));
+        string nodes = string.Concat(Enumerable.Repeat("<node><instance_geometry url=\"#g0\"/></node>", 5000));
+        // without its skin, which would make it one mesh however often it is shown
+        string text = dae.Text();
+        int a = text.IndexOf("<library_controllers>", StringComparison.Ordinal), b = text.IndexOf("</library_controllers>", StringComparison.Ordinal);
+        text = text[..a] + "<library_controllers>" + text[b..];
+        a = text.IndexOf("<node id=\"n0\"", StringComparison.Ordinal);
+        b = text.IndexOf("</node>", a, StringComparison.Ordinal) + "</node>".Length;
+        text = text[..a] + nodes + text[b..];
+        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
+        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
     }
 
     private static string Valid() => Dae().Text();

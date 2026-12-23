@@ -135,7 +135,7 @@ public static class LmvModelUpload
     }
 
     /// <summary>Per vertex, up to four (joint byte, 16-bit little-endian weight) pairs, ended by 0xFF when fewer than four (the SL mesh format,
-    /// SL wiki "Mesh"). A vertex without a weight is an error here: the model is refused long before (<see cref="ModelSkins.Check"/>).</summary>
+    /// SL wiki "Mesh"). A vertex without a weight is an empty list, the 0xFF alone, as the official viewer writes it (llmodel.cpp writeModel).</summary>
     private static byte[] WeightBytes(ModelFace f)
     {
         if (f.Weights is not { } w || w.Vertices != f.Vertices)
@@ -154,8 +154,6 @@ public static class LmvModelUpload
                 bytes.Add((byte)(value >> 8));
                 n++;
             }
-            if (n == 0)
-                throw new InvalidOperationException("a vertex of a rigged mesh has no weight");
             if (n < ModelWeights.PerVertex)
                 bytes.Add(0xFF);
         }

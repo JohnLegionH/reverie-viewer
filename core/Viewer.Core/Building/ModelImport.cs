@@ -63,6 +63,10 @@ public sealed record ImportedModel(IReadOnlyList<ModelMesh> Meshes, IReadOnlyLis
     string? Refusal = null, string? Detail = null)
 {
     public bool Ok => Refusal is null;
+    /// <summary>What the user should know about a model that is read all the same: a string-table key (<see cref="ModelWarnings"/>) and a detail.</summary>
+    public IReadOnlyList<(string Key, string? Detail)> Warnings { get; init; } = [];
+    /// <summary>How many skins the reader started to read, whether or not the file was then refused (for measuring the damaged-file tests).</summary>
+    internal int SkinsReached { get; init; }
     public int Triangles => Meshes.Sum(m => m.Triangles);
 
     public static ImportedModel Refused(string key, string? detail = null) => new([], [], [], key, detail);
@@ -76,6 +80,13 @@ public static class ModelRefusals
         SkinUnweighted = "model.refused.skin_unweighted", SkinInvalid = "model.refused.skin_invalid",
         NoGeometry = "model.refused.no_geometry", TooManyFaces = "model.refused.too_many_faces", TooManyVertices = "model.refused.too_many_vertices",
         MissingFile = "model.refused.missing_file", TooLarge = "model.refused.too_large";
+}
+
+/// <summary>What a model that is read all the same is warned about (keys of the string table).</summary>
+public static class ModelWarnings
+{
+    public const string SkinUnweightedFirstJoint = "model.warn.skin_unweighted_first_joint", SkinUnweightedNearest = "model.warn.skin_unweighted_nearest",
+        SkinWornLarge = "model.warn.skin_worn_large", SkinWornSmall = "model.warn.skin_worn_small";
 }
 
 /// <summary>Reads a model file by its extension: .glb and .gltf (glTF 2.0) or .dae (COLLADA 1.4).</summary>
@@ -119,7 +130,7 @@ public static class ModelImport
 
     /// <summary>Reads <paramref name="bytes"/> as the file at <paramref name="path"/>; <paramref name="sibling"/> reads a file the model names
     /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none. A rigged model is read only when the avatar skeleton
-    /// <paramref name="rig"/> is given (a .dae alone so far); without it, it is refused as rigged.</summary>
+    /// <paramref name="rig"/> is given ; without it, it is refused as rigged.</summary>
     public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         if (!IsSupportedFile(path))
@@ -130,7 +141,7 @@ public static class ModelImport
         ImportedModel model;
         try
         {
-            model = ext == ".dae" ? DaeReader.Read(bytes, sibling, rig) : GltfReader.Read(bytes, sibling);
+            model = ext == ".dae" ? DaeReader.Read(bytes, sibling, rig) : GltfReader.Read(bytes, sibling, rig);
         }
         catch (ModelFileTooLargeException)
         {
@@ -165,9 +176,10 @@ public static class ModelImport
                 return ImportedModel.Refused(ModelRefusals.SkinInvalid, mesh.Name);   // its joint names cannot be checked: never passed on
         }
         // a skin leaves with the skeleton's own joint names
-        if (rig is not null)
-            meshes = meshes.Select(x => x.Skin is { } s ? x with { Skin = ModelSkins.Match(s, rig).Skin } : x).ToArray();
-        return m with { Meshes = meshes };
+        if (rig is null)
+            return m with { Meshes = meshes };
+        meshes = meshes.Select(x => x.Skin is { } s ? x with { Skin = ModelSkins.Match(s, rig).Skin } : x).ToArray();
+        return m with { Meshes = meshes, Warnings = [.. m.Warnings, .. ModelSkins.Warnings(meshes, rig)] };
     }
 }
 

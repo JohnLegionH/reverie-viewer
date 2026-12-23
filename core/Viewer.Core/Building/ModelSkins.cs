@@ -11,7 +11,7 @@ namespace Viewer.Core.Building;
 /// The skin of a rigged mesh to upload: the joints it binds to, in the order the vertex joint indices refer to, one inverse bind matrix per joint,
 /// and the bind shape matrix. Row-vector convention, as <see cref="MeshSkinBlock"/>: p * BindShape * InverseBind[j] * world(j), with p a position as
 /// the mesh's faces hold it, is the posed position in the viewer's axes and metres. A reader that converted axes or units or applied a node's
-/// transform to the positions folds the opposite into the matrices (glTF gives a skinned mesh's node transform no effect).
+/// transform to the positions gives the matrices to match (<see cref="DaeReader"/>, <see cref="GltfSkinMatrices"/>).
 /// The last three values are the optional joint position overrides of the mesh format, written only when the alternate matrices are given.
 /// </summary>
 public sealed record ModelSkin(IReadOnlyList<string> JointNames, IReadOnlyList<Matrix4x4> InverseBind, Matrix4x4 BindShape)
@@ -107,9 +107,51 @@ public static class ModelSkins
             for (int i = 0; i < w.Weights.Length; i++)
                 if (w.Weights[i] > 0 && w.Joints[i] >= joints)
                     return (ModelRefusals.SkinInvalid, mesh.Name);
-            unweighted += w.Unweighted.Count;
         }
+        // a vertex without a weight is warned about (<see cref="Warnings"/>); a face that was given none at all cannot be written
         return unweighted > 0 ? (ModelRefusals.SkinUnweighted, $"{mesh.Name}: {unweighted}") : null;
+    }
+
+    /// <summary>A worn mesh longer than this in its longest direction, or shorter than <see cref="SmallestWorn"/>, is far from the avatar's size
+    /// (metres): matrices written in centimetres or the like.</summary>
+    public const float LargestWorn = 5f, SmallestWorn = 0.01f;
+
+    /// <summary>What to tell the user about rigged meshes that are read all the same: vertices without a weight (kept empty, as the official
+    /// viewer's .dae importer keeps them, which wears them on the skin's first joint) and a mesh worn far larger or smaller than the avatar.</summary>
+    public static IEnumerable<(string Key, string? Detail)> Warnings(IReadOnlyList<ModelMesh> meshes, AvatarRig rig)
+    {
+        var rest = new Matrix4x4[rig.NodeCount];
+        JointWorlds.Rest(rig, rest);
+        foreach (var mesh in meshes)
+        {
+            if (mesh.Skin is not { } skin) continue;
+            int unweighted = mesh.Faces.Sum(f => f.Weights?.Unweighted.Count ?? 0);
+            if (unweighted > 0)
+                yield return (ModelWarnings.SkinUnweightedFirstJoint, $"{mesh.Name}: {unweighted}");
+            // where the rest pose puts each vertex
+            var bound = skin.JointNames.Select((n, j) => skin.BindShape * skin.InverseBind[j] * JointWorlds.Of(rig.Find(n), rest)).ToArray();
+            var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
+            foreach (var f in mesh.Faces)
+            {
+                if (f.Weights is not { } w) continue;
+                for (int v = 0; v < f.Vertices; v++)
+                {
+                    var p = new Vector3(f.Positions[v * 3], f.Positions[v * 3 + 1], f.Positions[v * 3 + 2]);
+                    var worn = Vector3.Zero;
+                    float sum = 0;
+                    for (int i = v * 4; i < v * 4 + 4; i++)
+                        if (w.Weights[i] > 0) { worn += Vector3.Transform(p, bound[w.Joints[i]]) * w.Weights[i]; sum += w.Weights[i]; }
+                    worn = sum > 0 ? worn / sum : Vector3.Transform(p, bound[0]);
+                    min = Vector3.Min(min, worn); max = Vector3.Max(max, worn);
+                }
+            }
+            var size = max - min;
+            float longest = MathF.Max(size.X, MathF.Max(size.Y, size.Z));
+            if (longest > LargestWorn || !float.IsFinite(longest))
+                yield return (ModelWarnings.SkinWornLarge, $"{mesh.Name}: {longest.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} m");
+            else if (longest >= 0 && longest < SmallestWorn)
+                yield return (ModelWarnings.SkinWornSmall, $"{mesh.Name}: {(longest * 1000).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} mm");
+        }
     }
 
     /// <summary>
