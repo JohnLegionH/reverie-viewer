@@ -23,7 +23,7 @@ namespace Viewer.Core.Building;
 public static class DaeReader
 {
     /// <summary>The most nodes one file's scene may lead to, instances counted each time: nodes that instance each other double at every step.</summary>
-    private const int MaxVisitedNodes = 100_000;
+    private const int MaxVisitedNodes = 1_000_000;
 
     public static ImportedModel Read(byte[] file, Func<string, byte[]?> sibling, AvatarRig? rig = null)
     {
@@ -115,7 +115,7 @@ public static class DaeReader
         foreach (var skin in root.Elements(N("library_controllers")).Elements(N("controller")).Elements(N("skin")))
             if (Ref((string?)skin.Attribute("source")) is { } source)
                 skins.TryAdd(source, skin);
-        var rigged = new HashSet<XElement>();
+        var rigged = new HashSet<XElement>();   // the skins already made into a mesh
         var joints = rig is null ? null : new JointNames(root, ns, rig);
         string? badSkin = null;   // the name of a mesh whose skin cannot be read
 
@@ -123,9 +123,7 @@ public static class DaeReader
         {
             if (geometry?.Element(N("mesh")) is not { } mesh) return;
             string name = (string?)node.Attribute("name") ?? (string?)geometry.Attribute("name") ?? $"mesh{meshes.Count}";
-            var bind = new Dictionary<string, string?>();
-            foreach (var m in instance.Descendants(N("instance_material")))
-                bind.TryAdd((string?)m.Attribute("symbol") ?? "", (string?)m.Attribute("target"));
+            var bind = instance.Descendants(N("instance_material")).ToDictionary(m => (string?)m.Attribute("symbol") ?? "", m => (string?)m.Attribute("target"));
             int Material(string? sym) => MaterialOf(sym is not null && bind.TryGetValue(sym, out var t) ? t : null);
             if (skin is null)
             {
@@ -134,7 +132,7 @@ public static class DaeReader
                     meshes.Add(new ModelMesh(name, faces));
                 return;
             }
-            if (!rigged.Add(geometry)) return;   // a skinned geometry is one mesh however often it is instanced
+            if (!rigged.Add(skin)) return;   // a skin is one mesh however often it is instanced
             if (ReadSkin(skin, ns, Ref, joints!) is not { } read)
             {
                 badSkin ??= name;
@@ -294,9 +292,12 @@ public static class DaeReader
                 int joint = v[at + jointAt], weight = v[at + weightAt];
                 // -1 binds to the bind shape, which is no joint; it is left out as the official viewer leaves it
                 if (joint < -1 || joint >= entries.Length || weight < 0 || weight >= weights.Length) return null;
-                list.Add((joint, weights[weight]));
+                float value = weights[weight];
+                if (joint >= 0 && value > 0 && float.IsFinite(value))
+                    list.Add((joint, value));
             }
-            perPosition[p] = list;
+            // cut here, once per position: every vertex made from it sorts its list again (ModelWeights.From)
+            perPosition[p] = list.Count > ModelWeights.PerVertex ? list.OrderByDescending(i => i.Item2).Take(ModelWeights.PerVertex).ToArray() : list;
         }
         var jointNames = entries.Select(e => names.Name(e, idRef)).ToArray();
         return (new ModelSkin(jointNames, inverse, bindShape), perPosition);

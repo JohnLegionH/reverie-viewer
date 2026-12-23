@@ -349,6 +349,34 @@ public class ModelSkinDaeTests
     }
 
     [Fact]
+    public void Millions_of_influences_on_one_position_do_not_stall_the_read()
+    {
+        var weights = Weights.ToArray();
+        weights[0] = Enumerable.Repeat((0, 1f), 200_000).ToArray();
+        string text = Dae(Mesh() with { Weights = weights }).Text();
+        // thirty thousand corners of that one position, each a vertex of its own by its normal index
+        int a = text.IndexOf("<p>", StringComparison.Ordinal) + 3, b = text.IndexOf("</p>", a, StringComparison.Ordinal);
+        text = text[..a] + string.Join(" ", Enumerable.Range(1, 30_000).Select(n => "0 " + n)) + text[b..];
+        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the read did not end");
+        Assert.True(task.Result.Ok, task.Result.Refusal);
+    }
+
+    [Fact]
+    public void Two_skins_of_one_geometry_are_two_meshes()
+    {
+        string text = Valid();
+        int a = text.IndexOf("<controller ", StringComparison.Ordinal), b = text.IndexOf("</controller>", StringComparison.Ordinal) + "</controller>".Length;
+        string second = text[a..b].Replace("id=\"c0", "id=\"d0").Replace("#c0", "#d0").Replace("<bind_shape_matrix>1 0 0 0", "<bind_shape_matrix>1 0 0 5");
+        text = text[..b] + second + text[b..];
+        text = text.Replace("</visual_scene>", "<node name=\"other\"><instance_controller url=\"#d0\"/></node></visual_scene>");
+        var model = Read(Encoding.UTF8.GetBytes(text));
+        Assert.True(model.Ok, $"{model.Refusal} {model.Detail}");
+        Assert.Equal(2, model.Meshes.Count);
+        Assert.Equal([0f, 5f], model.Meshes.Select(m => m.Skin!.BindShape.M41).Order());
+    }
+
+    [Fact]
     public void Randomly_damaged_rigged_files_are_read_or_refused_and_never_throw_or_hang()
     {
         var random = new Random(20261223);
