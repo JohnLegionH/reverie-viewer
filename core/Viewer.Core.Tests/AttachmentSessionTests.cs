@@ -264,6 +264,22 @@ public class AttachmentSessionTests
     }
 
     [Fact]
+    public void Double_click_wears_an_object_and_a_second_one_takes_it_off()
+    {
+        var region = new Region();
+        var c = new Client(region, T0);
+        c.Outfit().DoubleClick(Id(1));
+        c.Run();
+        c.AssertAgrees("after the first double-click");
+        Assert.Contains(Id(1), c.Attached());
+        c.Outfit().DoubleClick(Id(1));
+        c.Run();
+        c.AssertAgrees("after the second double-click");
+        Assert.Empty(region.Attached);
+        Assert.Empty(region.Links);
+    }
+
+    [Fact]
     public void A_hud_is_seen_as_worn_and_its_link_left_alone()
     {
         var region = new Region();
