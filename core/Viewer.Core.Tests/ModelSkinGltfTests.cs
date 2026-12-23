@@ -15,7 +15,7 @@ namespace Viewer.Core.Tests;
 /// <summary>
 /// Reading rigged glTF files. Every file is generated here; no grid, no engine and no shared state. A skinned mesh is read as the official
 /// viewer reads it (llgltfloader.cpp): its node transforms go into the positions, and each inverse bind matrix is rebuilt as the joint's place
-/// (and a collision volume's scale) without the file's joint rotations.
+/// (and a collision volume's scale and, unlike the official viewer, its turn) without the file's joint rotations.
 /// </summary>
 public class ModelSkinGltfTests
 {
@@ -114,16 +114,18 @@ public class ModelSkinGltfTests
     }
 
     [Fact]
-    public void A_collision_volume_takes_the_skeletons_scale()
+    public void A_collision_volume_takes_the_skeletons_scale_and_turn()
     {
         var glb = Glb();
         glb.Joints = [new("PELVIS", new(0, 0, 1)), new("L_UPPER_LEG", new(0, 0.12f, 0.8f)), new("L_LOWER_LEG", new(0, 0.12f, 0.4f))];
         var mesh = One(Read(glb.Bytes()));
         for (int j = 0; j < 3; j++)
         {
-            var scale = Rig.Value.DefaultScale[Rig.Value.Find(glb.Joints[j].Name)];
+            int node = Rig.Value.Find(glb.Joints[j].Name);
+            var scale = Rig.Value.DefaultScale[node];
             Assert.NotEqual(Vector3.One, scale);
-            Near(InversePlace(glb.Joints[j].At, scale), mesh.Skin!.InverseBind[j]);
+            Matrix4x4.Invert(Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(Rig.Value.DefaultRotation[node]) * Matrix4x4.CreateTranslation(glb.Joints[j].At), out var want);
+            Near(want, mesh.Skin!.InverseBind[j]);
         }
     }
 
@@ -215,6 +217,54 @@ public class ModelSkinGltfTests
     [Fact]
     public void A_rigged_glb_read_without_a_skeleton_is_refused_as_rigged() =>
         Assert.Equal(ModelRefusals.Rigged, ModelImport.Read("rig.glb", Glb().Bytes(), _ => null).Refusal);
+
+    // ---------------- the same meshes as Blender exports them both ways ----------------
+
+    /// <summary>Where each vertex is worn with every joint bent <paramref name="bend"/> radians about one axis, from the skeleton's rest.</summary>
+    private static List<Vector3> Worn(ModelMesh mesh, float bend)
+    {
+        var rig = Rig.Value;
+        var rotation = rig.DefaultRotation.Select(r => Quaternion.Normalize(r * Quaternion.CreateFromAxisAngle(Vector3.Normalize(new Vector3(1, 0.3f, 0.2f)), bend))).ToArray();
+        var world = new Matrix4x4[rig.NodeCount];
+        JointWorlds.Compute(rig, rig.DefaultPosition, rotation, world);
+        var skin = mesh.Skin!;
+        var bound = skin.JointNames.Select((n, j) => skin.BindShape * skin.InverseBind[j] * world[rig.Find(n)]).ToArray();
+        var result = new List<Vector3>();
+        foreach (var f in mesh.Faces)
+            for (int v = 0; v < f.Vertices; v++)
+            {
+                var worn = Vector3.Zero;
+                for (int k = v * 4; k < v * 4 + 4; k++)
+                    if (f.Weights!.Weights[k] > 0) worn += Vector3.Transform(Vertex(f, v), bound[f.Weights.Joints[k]]) * f.Weights.Weights[k];
+                result.Add(worn);
+            }
+        return result;
+    }
+
+    [Theory]
+    [InlineData("sleeve")]
+    [InlineData("fitted-leg")]
+    public void The_glb_of_a_test_mesh_is_worn_as_its_dae_is_within_a_millimetre(string name)
+    {
+        string folder = Path.Combine(TestPaths.RepoRoot, "fixtures", "rigged-upload");
+        ModelMesh Of(string extension)
+        {
+            string file = Path.Combine(folder, name + extension);
+            var model = ModelImport.Read(file, File.ReadAllBytes(file), _ => null, Rig.Value);
+            Assert.Empty(model.Warnings);
+            return One(model);
+        }
+        var glb = Of(".glb");
+        var dae = Of(".dae");
+        Assert.Equal(dae.Skin!.JointNames, glb.Skin!.JointNames);
+        foreach (float bend in new[] { 0f, 0.9f })
+        {
+            var a = Worn(glb, bend);
+            var b = Worn(dae, bend);
+            float far = Math.Max(a.Max(p => b.Min(q => Vector3.Distance(p, q))), b.Max(p => a.Min(q => Vector3.Distance(p, q))));
+            Assert.True(far < 0.001f, $"bent {bend}: {far * 1000:0.00} mm apart");
+        }
+    }
 
     // ---------------- vertices without a weight ----------------
 

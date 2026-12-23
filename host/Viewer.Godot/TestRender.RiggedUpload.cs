@@ -23,7 +23,7 @@ using GVector3 = Godot.Vector3;
 namespace Viewer.Godot;
 
 /// <summary>
-/// Rigged model files on the viewer's own avatar (--tr-avatars=riggedupload --tr-models=&lt;folder of .dae files&gt;): each file is read, planned and
+/// Rigged model files on the viewer's own avatar (--tr-avatars=riggedupload --tr-models=&lt;folder of .dae, .glb and .gltf files&gt;): each file is read, planned and
 /// written as the upload would write it, the mesh assets are decoded again and worn, and the avatar is drawn standing in its rest pose and in two
 /// poses with a bent arm and a bent leg, from the front and its left. The check is that every mesh is read, drawn and skinned and that each pose
 /// changes the picture; where the meshes sit is judged from the pictures.
@@ -57,8 +57,8 @@ public partial class TestRender
 
     private async Task<int> AvatarRiggedUpload(AvatarBody body, PreparedSkinnedSurface[] surfaces, string? models)
     {
-        var files = models is null || !Directory.Exists(models) ? [] : Directory.GetFiles(models, "*.dae").Order(StringComparer.Ordinal).ToArray();
-        if (files.Length == 0) { _failures.Add("--tr-models= must name a folder with .dae files"); return 1; }
+        var files = models is null || !Directory.Exists(models) ? [] : Directory.GetFiles(models).Where(ModelImport.IsSupportedFile).Order(StringComparer.Ordinal).ToArray();
+        if (files.Length == 0) { _failures.Add("--tr-models= must name a folder with model files"); return 1; }
         var avatarRig = new AvatarRig(body.Skeleton);
         var assets = new Viewer.Core.Assets.LocalAssetCache(Path.Combine(_out, _tag + "-poses"));
         assets.PutAnimation(UploadPoseA, HeldPose(("mShoulderLeft", Vector3.UnitX, -45), ("mElbowLeft", Vector3.UnitZ, -90),
@@ -69,7 +69,8 @@ public partial class TestRender
         uint local = 9000;
         foreach (var file in files)
         {
-            string name = Path.GetFileNameWithoutExtension(file);
+            // the extension stays in the name: a mesh may be there both as .dae and as .glb
+            string name = Path.GetFileName(file).Replace('.', '-');
             var model = ModelImport.Read(file, File.ReadAllBytes(file), ModelFiles.Beside(Path.GetDirectoryName(Path.GetFullPath(file))!), avatarRig);
             if (!model.Ok) { _failures.Add($"{name}: {model.Refusal} {model.Detail}"); continue; }
             var plan = LmvModelUpload.Plan(model, new ModelSettings(), name, "", Guid.Empty, Guid.Empty, _ => null);
@@ -148,7 +149,7 @@ public partial class TestRender
                 new DiffTolerance(ChannelThreshold: 24, MaxDifferingFraction: 1, MaxMeanAbsError: 255)).DifferingFraction;
             double changedA = Changed(standing, first), changedB = Changed(first, second);
             if (!(changedA > 0.003 && changedB > 0.003)) _failures.Add($"{name}: the poses changed only {changedA:P2} and {changedB:P2} of the picture");
-            report.Add(new { file = name, meshes = pieces.Count, drawn = prims.Instances, shown = Figure(prims.Describe(), "rigged_shown"), changed_a = Math.Round(changedA, 4), changed_b = Math.Round(changedB, 4) });
+            report.Add(new { file = name, warnings = model.Warnings.Select(w => $"{w.Key}: {w.Detail}").ToArray(), meshes = pieces.Count, drawn = prims.Instances, shown = Figure(prims.Describe(), "rigged_shown"), changed_a = Math.Round(changedA, 4), changed_b = Math.Round(changedB, 4) });
 
             presenter.Dispose();
             prims.Clear();
