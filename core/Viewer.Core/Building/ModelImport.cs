@@ -118,8 +118,9 @@ public static class ModelImport
     }
 
     /// <summary>Reads <paramref name="bytes"/> as the file at <paramref name="path"/>; <paramref name="sibling"/> reads a file the model names
-    /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none.</summary>
-    public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling)
+    /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none. A rigged model is read only when the avatar skeleton
+    /// <paramref name="rig"/> is given (a .dae alone so far); without it, it is refused as rigged.</summary>
+    public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         if (!IsSupportedFile(path))
             return ImportedModel.Refused(ModelRefusals.Format);
@@ -129,7 +130,7 @@ public static class ModelImport
         ImportedModel model;
         try
         {
-            model = ext == ".dae" ? DaeReader.Read(bytes, sibling) : GltfReader.Read(bytes, sibling);
+            model = ext == ".dae" ? DaeReader.Read(bytes, sibling, rig) : GltfReader.Read(bytes, sibling);
         }
         catch (ModelFileTooLargeException)
         {
@@ -139,7 +140,7 @@ public static class ModelImport
         {
             return ImportedModel.Refused(ModelRefusals.Unreadable, e.GetType().Name);
         }
-        return model.Ok ? Validate(model) : model;
+        return model.Ok ? Validate(model, rig) : model;
     }
 
     /// <summary>The limits every model meets, whatever file it came from. A rigged mesh needs the avatar skeleton: its joint names are checked
