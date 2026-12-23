@@ -274,6 +274,9 @@ public partial class TestRender
         // the warning list is meant to scroll inside itself: what it keeps below its own edge is not the window hiding something
         foreach (var list in frame.FindChildren("warning_scroll", "", true, false).OfType<ScrollContainer>().Where(l => l.IsVisibleInTree()))
             y -= Math.Max(0, ((Control)list.GetChild(0)).Size.Y - list.Size.Y);
+        // the window's own list of models, on its own: the measure above gives the largest hidden amount only
+        if (frame.FindChild("model_scroll", true, false) is ScrollContainer models && ((Control)models.GetChild(0)).Size.Y - models.Size.Y > 0.5f)
+            _failures.Add($"{what}: the upload window's list of models scrolls when it opens, {((Control)models.GetChild(0)).Size.Y - models.Size.Y:F0} hidden");
         _result["upload_window"] = new { hiddenWidth = x, hiddenHeight = y, width = frame.Size.X, height = frame.Size.Y };
         if (x > 0.5f || y > 0.5f)
             _failures.Add($"{what}: the upload window hides {x:F0} x {y:F0} of its content when it opens");
