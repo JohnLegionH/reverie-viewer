@@ -14,6 +14,7 @@ using Viewer.Core.Meshing;
 using Viewer.Core.Protocol;
 using Viewer.Core.World;
 using Viewer.Godot.Presentation;
+using Viewer.Shell;
 using Matrix4x4 = System.Numerics.Matrix4x4;
 using Quaternion = System.Numerics.Quaternion;
 using Vector3 = System.Numerics.Vector3;
