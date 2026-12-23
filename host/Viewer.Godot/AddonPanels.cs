@@ -163,6 +163,7 @@ public sealed partial class AddonWindowView : BoxContainer
     public Action<IReadOnlyList<AddonDropped>>? HandedOver { get; init; }
     private AddonWindow? _window;
     private bool _syncing;
+    private bool _tabbed;   // a window with tabs is narrow: long names are cut rather than widening it
     private readonly List<Action> _unhook = [];
 
     /// <param name="resolve">What an inventory id dragged from the inventory window is (an animation or a folder); null for anything else.</param>
@@ -181,6 +182,13 @@ public sealed partial class AddonWindowView : BoxContainer
         Bind(null);
     }
 
+    /// <summary>The floater an add-on's window is shown in. One with tabs is made for its content: narrow, and tall enough that no
+    /// tab has to scroll.</summary>
+    internal static FloaterSpec FloaterFor(string key, AddonWindow window) =>
+        window.Controls.Any(c => c is AddonTabs)
+            ? new FloaterSpec(key, key + ".title", new UiSize(360, 600), new UiSize(300, 360), OpensAtDefault: true)
+            : new FloaterSpec(key, key + ".title", new UiSize(380, 420), new UiSize(260, 200));
+
     /// <summary>The add-on's window as it is now (a new one each time the add-on starts), or null while the add-on is off.</summary>
     public void Bind(AddonWindow? window)
     {
@@ -196,6 +204,10 @@ public sealed partial class AddonWindowView : BoxContainer
     {
         foreach (var unhook in _unhook) unhook();   // the controls drawn before are freed: they must not hear the add-on any more
         _unhook.Clear();
+        var scrolled = Scrolls().ToDictionary(s => s.Name.ToString(), s => s.ScrollVertical);   // a redraw keeps where the person had scrolled to
+        _tabbed = _window?.Controls.Any(c => c is AddonTabs) == true;
+        if (_tabbed)
+            SizeFlagsVertical = SizeFlags.ExpandFill;
         foreach (var child in GetChildren()) { RemoveChild(child); child.QueueFree(); }
         if (_window is null)
         {
@@ -205,6 +217,70 @@ public sealed partial class AddonWindowView : BoxContainer
         }
         foreach (var control in _window.Controls)
             AddChild(Make(control));
+        foreach (var scroll in Scrolls())
+            if (scrolled.TryGetValue(scroll.Name.ToString(), out int at) && at > 0)
+                scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, at);
+    }
+
+    private IEnumerable<ScrollContainer> Scrolls() => FindChildren("*", nameof(ScrollContainer), true, false).OfType<ScrollContainer>();
+
+    /// <summary>The row of tabs and, under it, the pages: the one chosen is shown, filling the room left, and scrolls on its own.</summary>
+    private Control MakeTabs(AddonTabs tabs)
+    {
+        var box = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        box.SetMeta(FloaterFrame.SizedForLargestPage, true);
+        var track = new PanelContainer { Name = "tabs_track", ThemeTypeVariation = ReverieStyle.Track };
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 0);
+        track.AddChild(row);
+        box.AddChild(track);
+        var shown = new List<(Button Button, ScrollContainer Page)>();
+        foreach (var page in tabs.Pages)
+        {
+            var button = new Button { Name = "tab_" + page.Id, Text = page.Title, ToggleMode = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, ThemeTypeVariation = ReverieStyle.Segment };
+            button.AccessibilityName = page.Title;
+            int index = shown.Count;
+            button.Pressed += () =>
+            {
+                _host.Run(_addonId, () => tabs.Choose(index));
+                Show();   // a press on the tab shown leaves it pressed
+            };
+            row.AddChild(button);
+            // never squeezed to nothing: where the window is that short, the window itself scrolls and the page keeps two rows
+            var scroll = new ScrollContainer { Name = "page_" + page.Id, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 64) };
+            scroll.SetMeta(FloaterFrame.PageAlternative, true);
+            var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+            body.AddThemeConstantOverride("separation", 8);
+            foreach (var control in page.Controls)
+                body.AddChild(Make(control));
+            scroll.AddChild(body);
+            box.AddChild(scroll);
+            shown.Add((button, scroll));
+        }
+        void Show()
+        {
+            for (int i = 0; i < shown.Count; i++)
+            {
+                shown[i].Page.Visible = i == tabs.Selected;
+                shown[i].Button.SetPressedNoSignal(i == tabs.Selected);
+            }
+        }
+        tabs.Changed += Show;
+        _unhook.Add(() => tabs.Changed -= Show);
+        Show();
+        return box;
+    }
+
+    /// <summary>A list that takes the room its page has left and scrolls inside it.</summary>
+    private Control MakeList(AddonList list)
+    {
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 64), FollowFocus = true };
+        var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (var control in list.Controls)
+            body.AddChild(Make(control));
+        scroll.AddChild(body);
+        FloaterFrame.MakeLongList(scroll, body);
+        return scroll;
     }
 
     private Control Make(AddonControl control)
@@ -212,6 +288,12 @@ public sealed partial class AddonWindowView : BoxContainer
         Control made;
         switch (control)
         {
+            case AddonTabs tabs:
+                made = MakeTabs(tabs);
+                break;
+            case AddonList list:
+                made = MakeList(list);
+                break;
             case AddonToggle toggle:
             {
                 var box = new CheckBox();
@@ -233,6 +315,18 @@ public sealed partial class AddonWindowView : BoxContainer
                 {
                     var made1 = MakeButton(b);
                     made1.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                    if (_tabbed && row.Id.StartsWith("anim_", StringComparison.Ordinal))
+                    {
+                        bool name = b == row.Buttons[0];
+                        made1.SizeFlagsHorizontal = name ? SizeFlags.ExpandFill : SizeFlags.ShrinkEnd;
+                        if (name)
+                        {
+                            made1.ClipText = true;
+                            made1.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                            made1.Alignment = HorizontalAlignment.Left;
+                            made1.TooltipText = b.Text;
+                        }
+                    }
                     h.AddChild(made1);
                 }
                 made = h;
@@ -317,6 +411,7 @@ public sealed partial class AddonWindowView : BoxContainer
                 // Enter and Esc in the field are the add-on's to answer (a name prompt makes or cancels on them)
                 edit.SetMeta(ShellRoot.TakesEscapeMeta, true);
                 edit.TextSubmitted += _ => _host.Run(_addonId, field.Submit);
+                edit.FocusExited += () => { if (!_syncing) _host.Run(_addonId, field.Leave); };
                 edit.GuiInput += e =>
                 {
                     if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
@@ -351,7 +446,15 @@ public sealed partial class AddonWindowView : BoxContainer
                 var label = new Label { CustomMinimumSize = new Vector2(_row ? 0 : 70, 0) };
                 // in the quick bar a list keeps a fixed width, so a long set name cannot push the toolbar's buttons away
                 var list = _row ? new OptionButton { FitToLongestItem = false, CustomMinimumSize = new Vector2(140, 0), ClipText = true }
-                    : new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                    : new OptionButton { SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = !_tabbed, ClipText = _tabbed };
+                if (_tabbed && choice.Id.StartsWith("review_", StringComparison.Ordinal))
+                {
+                    label.ClipText = true;
+                    label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                    label.CustomMinimumSize = new Vector2(150, 0);
+                    label.TooltipText = choice.Text;
+                    label.MouseFilter = MouseFilterEnum.Stop;
+                }
                 list.ItemSelected += index => { if (!_syncing) _host.Run(_addonId, () => choice.Choose((int)index)); };
                 h.AddChild(label);
                 h.AddChild(list);
@@ -378,7 +481,13 @@ public sealed partial class AddonWindowView : BoxContainer
             {
                 var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(_row ? 0 : 240, 0) };
                 made = label;
-                void Sync() { label.Text = control.Text; label.AccessibilityName = control.Text; }
+                void Sync()
+                {
+                    label.Text = control.Text;
+                    label.AccessibilityName = control.Text;
+                    if (_tabbed)
+                        label.Visible = control.Text.Length > 0;   // no empty line in a window that has to stay short
+                }
                 control.Changed += Sync;
                 _unhook.Add(() => control.Changed -= Sync);
                 Sync();

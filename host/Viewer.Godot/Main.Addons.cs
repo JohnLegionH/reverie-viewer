@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Viewer.Addons;
+using Viewer.Core.Actions;
 using Viewer.Core.Diagnostics;
 using Viewer.Core.Inventory;
 using Viewer.Core.Session;
@@ -158,8 +159,26 @@ public partial class Main
             return made > 0;
         }
 
-        public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name) =>
-            System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.Rename(folder, name).Submitted);
+        /// <summary>The new name is shown at once: a set's and a state's options are part of the folder's name, and the next change
+        /// is built from it.</summary>
+        public System.Threading.Tasks.Task<bool> RenameFolderAsync(Guid folder, string name)
+        {
+            return System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.RenameFolderShown(folder, name).Submitted);
+        }
+
+        /// <summary>Sends the item whole with its new description, as Firestorm numbers a set's links (updateServer). The model
+        /// shows it at once; the folder is not read again, as a read can be answered before the grid applied it.</summary>
+        public System.Threading.Tasks.Task<bool> SetDescriptionAsync(Guid item, string description)
+        {
+            if (session.IsEnded || session.Inventory.Item(item) is not { Permissions: not null } held)
+                return System.Threading.Tasks.Task.FromResult(false);
+            var changed = held with { Description = description };
+            var result = session.Actions.Submit(new InventoryItemUpdateIntent(changed));
+            bool sent = result.Status is ActionStatus.Sent or ActionStatus.OutcomeUnknown;
+            if (sent)
+                session.Inventory.ShowLocally(new InventoryChanged([], [changed], [], []));
+            return System.Threading.Tasks.Task.FromResult(sent);
+        }
 
         public System.Threading.Tasks.Task<bool> MoveToTrashAsync(Guid id, bool isFolder) =>
             System.Threading.Tasks.Task.FromResult(!session.IsEnded && Actions.Trash(id, confirmed: true).Submitted);
@@ -389,7 +408,8 @@ public partial class Main
                 // a long window scrolls inside its floater
                 var scroll = new ScrollContainer { Name = "addon_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
                 scroll.AddChild(view);
-                _shell.AddFloater(new FloaterSpec(key, key + ".title", new UiSize(380, 420), new UiSize(260, 200)), scroll);
+                var spec = AddonWindowView.FloaterFor(key, window);
+                _shell.AddFloater(spec, scroll);
                 shown = (view, null);
             }
             if (!ReferenceEquals(shown.Window, window))
@@ -608,7 +628,10 @@ public partial class Main
                 string idList = text is { } t1 && t1.Contains('|') ? t1[(t1.IndexOf('|') + 1)..] : text ?? "";
                 var dropped = idList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(t => Guid.TryParse(t, out var g) ? ResolveDropped(g) : null).OfType<AddonDropped>().ToArray();
-                if (dropped.Length == 0 || _addons.Windows.FirstOrDefault(w => w.AddonId == ao.Id && w.Window.Id == "editor").Window?.Controls.OfType<AddonDropZone>().FirstOrDefault(c => c.Id == zoneId) is not { } zone)
+                if (zoneId.StartsWith("state_", StringComparison.Ordinal))
+                    _addons.Diagnose(ao.Id, "pick_state", zoneId["state_".Length..]);   // only the picked state's drop area is in the window
+                var controls = _addons.Windows.FirstOrDefault(w => w.AddonId == ao.Id && w.Window.Id == "main").Window?.Controls;
+                if (dropped.Length == 0 || controls is null || DropZones(controls).FirstOrDefault(c => c.Id == zoneId) is not { } zone)
                     return new { error = "drop" };
                 AddonHandedOver(dropped);
                 _addons.Run(ao.Id, () => zone.Drop(dropped));
@@ -617,6 +640,16 @@ public partial class Main
         }
         return _addons.Diagnose(ao.Id, action is "drop" ? "review" : action, text);
     }
+
+    /// <summary>The drop areas of an add-on's window, those on its tabs and in its lists too.</summary>
+    private static IEnumerable<AddonDropZone> DropZones(IEnumerable<AddonControl> controls) =>
+        controls.SelectMany(c => c switch
+        {
+            AddonDropZone zone => [zone],
+            AddonTabs tabs => DropZones(tabs.Pages.SelectMany(p => p.Controls)),
+            AddonList list => DropZones(list.Controls),
+            _ => [],
+        });
 
     /// <summary>
     /// Lays out a small set in the agent's own inventory for a live check (development builds only): the folders the

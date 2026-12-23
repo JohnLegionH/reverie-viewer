@@ -9,14 +9,13 @@ namespace Viewer.Addon.Ao;
 /// <summary>
 /// The animation overrider as an add-on: the engine (Viewer.Overrider) reads the user's animation sets from the inventory
 /// folders the Firestorm viewer keeps them in and plays them in place of the default animations. This class only connects
-/// it to add-on interface 0.1: the region's list of the avatar's animations goes in, animation requests come out, and its
-/// window offers the switch, the set list, the previous and next animation, reading the sets again and the set editor
-/// (AoEditor.cs); the switch and the set list are also in the viewer's quick bar. The switch and the set chosen are kept in
-/// the add-on's own settings.
+/// it to the add-on interface: the region's list of the avatar's animations goes in, animation requests come out, and its
+/// window holds the switch and the set list above the set editor's tabs (AoEditor.cs); the switch and the set list are also
+/// on the viewer's dock. The switch, the set, the tab and the state shown are kept in the add-on's own settings.
 /// </summary>
 public sealed partial class AoAddon : IAddon, IAddonDiagnostics
 {
-    private const string UseKey = "use", SetKey = "set";
+    private const string UseKey = "use", SetKey = "set", TabKey = "tab", StateKey = "state";
 
     /// <summary>The AO is on unless the person turned it off: a fresh install has no saved choice and starts on.</summary>
     private static bool UseOn(string? saved) => saved != "false";
@@ -34,7 +33,9 @@ public sealed partial class AoAddon : IAddon, IAddonDiagnostics
     public void Start(IAddonContext context)
     {
         _context = context;
-        _window = context.AddWindow("overrider", "Animation Overrider");
+        _window = context.AddWindow("main", "Animation Overrider: sets and animations");
+        _tab = context.GetSetting(TabKey) == "sets" ? 1 : 0;
+        _shown = Enum.TryParse(context.GetSetting(StateKey), out AoStateId kept) && Enum.IsDefined(kept) ? kept : AoStateId.Standing;
         _use = _window.Add(new AddonToggle("use") { Text = "Use my animation set", On = UseOn(context.GetSetting(UseKey)) });
         _use.Toggled += Use;
         _sets = _window.Add(new AddonChoice("sets") { Text = "Set:" });
@@ -43,11 +44,11 @@ public sealed partial class AoAddon : IAddon, IAddonDiagnostics
         _next = new AddonButton("next") { Text = "Next" };
         _previous.Pressed += () => Stand(false);
         _next.Pressed += () => Stand(true);
-        _window.Add(new AddonButtonRow("stand_row", _previous, _next));
-        _reload = _window.Add(new AddonButton("reload") { Text = "Read my sets again" });
+        _standRow = new AddonButtonRow("stand_row", _previous, _next);
+        _reload = new AddonButton("reload") { Text = "Read my sets again" };
         _reload.Pressed += Reload;
         _status = _window.Add(new AddonLabel("status"));
-        context.AddMenuItem("Animation Overrider", () => _editor?.Open());   // the set editor; its button opens the switch and stand controls
+        context.AddMenuItem("Animation Overrider", () => _window?.Open());
         StartEditor(context);
 
         context.LoggedIn += Attach;
@@ -209,6 +210,17 @@ public sealed partial class AoAddon : IAddon, IAddonDiagnostics
             case "reload": Reload(); break;
             case "review_add": AddReviewed(); break;
             case "review_cancel": _review = null; Layout(); break;
+            case "pick_state":   // the state whose drop area a tool wants
+                if (_show is not null && Enum.TryParse(text, out AoStateId wanted))
+                    _show.Choose(Array.IndexOf(States, wanted));
+                break;
+            case "tab":
+                if (int.TryParse(text, out int page) && page is 0 or 1 && _tabs is not null)
+                {
+                    PickTab(page);
+                    _tabs.Selected = page;
+                }
+                break;
             case "newset":       // New set, the name typed and Enter pressed in the prompt
                 if (_newName is not null && _setRow is not null)
                 {
@@ -251,7 +263,8 @@ public sealed partial class AoAddon : IAddon, IAddonDiagnostics
             edit_sets = _editSet?.Items.Count ?? 0,
             edited_id = EditedSet()?.ToString(),
             set_ids = (Library()?.SetFolders() ?? []).Select(s => s.Id.ToString()).ToArray(),
-            editor_controls = _editor?.Controls.Select(c => c.Id).ToArray() ?? [],
+            editor_controls = _window is null ? [] : Flat(_window.Controls).Select(c => c.Id).ToArray(),
+            tab = _tab,
             dock = _dockItem is not null,
             use = engine.UseAo,
             enabled = engine.Enabled,

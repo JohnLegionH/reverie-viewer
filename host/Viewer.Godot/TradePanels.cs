@@ -44,12 +44,11 @@ public partial class ContentsPanel : VBoxContainer
         Copy.Disabled = CopyWear.Disabled = !canCopy;
         string key = messageKey ?? (view is null || (!view.Loaded && !view.Failed) ? "contents.loading" : view.Failed ? "contents.unavailable" : view.Items!.Count == 0 ? "contents.empty" : "");
         _status.Text = key.Length == 0 ? "" : _strings.Get(key);
-        _status.Visible = key.Length > 0;
         Rows.Set((view?.Items ?? []).Select(i => (i.Name, TradeText.AssetTypeKey(i.AssetType))));
     }
 
     public IReadOnlyList<(string Label, string Value)> Texts() => Rows.Texts();
-    public string StatusText => _status.Visible ? _status.Text : "";
+    public string StatusText => _status.Text;
 }
 
 /// <summary>The Buy window: what is offered, its price, and (for contents) what is inside, with Buy and Cancel.</summary>
@@ -86,7 +85,6 @@ public partial class BuyPanel : VBoxContainer
     {
         Buy.Disabled = offer is not { CanBuy: true };
         _status.Text = messageKey is null ? "" : _strings.Get(messageKey);
-        _status.Visible = messageKey is not null;
         if (offer is null)
         {
             Rows.Set([]);
@@ -102,7 +100,7 @@ public partial class BuyPanel : VBoxContainer
         Items.Set(offer.SaleType == 3 && contents?.Items is { } items ? items.Select(i => (i.Name, TradeText.AssetTypeKey(i.AssetType))) : []);
     }
 
-    public string StatusText => _status.Visible ? _status.Text : "";
+    public string StatusText => _status.Text;
 }
 
 /// <summary>The Pay window: the amounts the object asked for as buttons, a field for any amount, and Pay.</summary>

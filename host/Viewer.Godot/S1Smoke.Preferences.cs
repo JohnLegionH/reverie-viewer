@@ -58,19 +58,20 @@ public partial class S1Smoke
             {
                 panel.ShowCategory(id);
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                var visiblePages = Descendants(frame).OfType<Control>().Where(n => (n.Name.ToString().StartsWith("page_", StringComparison.Ordinal) || n.Name == "scroll") && n.Visible).Select(n => n.Name.ToString()).ToList();
-                string expected = id == "interface" ? "scroll" : "page_" + id;
+                var visiblePages = Descendants(frame).OfType<ScrollContainer>().Where(n => (n.Name.ToString().StartsWith("page_", StringComparison.Ordinal) || n.Name.ToString().StartsWith("scroll_", StringComparison.Ordinal)) && n.Visible).Select(n => n.Name.ToString()).ToList();
+                string first = PreferenceTabs.Of(id)[0];
+                string expected = id == "interface" ? "scroll_" + first : "page_" + id + (first == PreferenceTabs.Single ? "" : "_" + first);
                 if (visiblePages.Count != 1 || visiblePages[0] != expected) problems.Add($"category {id} shows {string.Join(",", visiblePages)} (expected {expected})");
-                if (Find<Label>("category")?.Text != table.Get("prefs.category." + id)) problems.Add($"category {id}: the title does not name it");
+                if (Find<TabBar>("tabs") is not { } bar || bar.TabCount != PreferenceTabs.Of(id).Count || bar.GetTabTitle(0) != table.Get(PreferenceTabs.TitleKey(id, first))) problems.Add($"category {id}: its tabs do not name it");
             }
 
             // Graphics: previews, presets, Custom, Cancel, Save
-            panel.ShowCategory("graphics");
+            panel.ShowCategory("graphics", "general");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             var preset = (OptionButton?)panel.ControlFor("graphics_preset");
             var draw = (SpinBox?)panel.ControlFor("draw_distance");
             var clouds = (CheckBox?)panel.ControlFor("clouds_enabled");
-            var backendNote = Find<Label>("note_graphics_backend");
+            var backendNote = Find<Label>("note_graphics_backend");   // on the Advanced tab
             if (preset is null || draw is null || clouds is null) problems.Add("the Graphics page lacks its quality controls");
             else
             {

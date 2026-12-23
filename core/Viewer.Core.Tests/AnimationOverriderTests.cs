@@ -12,7 +12,7 @@ namespace Viewer.Core.Tests;
 /// changes state (aoengine.cpp override, enable, cycle, selectSet, checkBelowWater; llvoavatar.cpp startMotion and
 /// stopMotion). A fixture inventory and a recording agent; time is a clock the test moves. Pure, runs in parallel.
 /// </summary>
-public class AnimationOverriderTests
+public partial class AnimationOverriderTests
 {
     private static readonly Guid Stand = Guid.Parse("2408fe9e-df1d-1d7d-f4ff-1384fa7b350f");
     private static readonly Guid Stand1 = Guid.Parse("15468e00-3400-bb66-cecc-646d7c14458e");
@@ -61,6 +61,12 @@ public class AnimationOverriderTests
             if (targetKnown) Assets[linkId] = asset;
             Add(folder, new AoItem(linkId, name, description, true, true, Guid.NewGuid(), targetKnown ? asset : Guid.Empty));
             return asset;
+        }
+
+        public void Describe(Guid folder, Guid link, string description)
+        {
+            int at = _items[folder].FindIndex(i => i.Id == link);
+            _items[folder][at] = _items[folder][at] with { Description = description };
         }
 
         public void Add(Guid folder, AoItem item)

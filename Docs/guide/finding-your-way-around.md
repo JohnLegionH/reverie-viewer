@@ -71,7 +71,7 @@ The command search finds a window, a command or a setting by its name. Use it wh
 
 Other keys:
 
-- **Ctrl+Enter** opens the menu or the Preferences page the result lives in, and marks it, so you learn where it is.
+- **Ctrl+Enter** opens the menu or the Preferences category and tab the result lives in, and marks it, so you learn where it is.
 - **Esc** closes the search.
 
 With nothing typed, the search shows the things you picked recently.
@@ -88,7 +88,7 @@ Every window has a title bar with two buttons at its right end: **Minimize** and
 
 - **Move a window.** Press on its title bar, hold the button, drag, and let go.
 - **Resize a window.** Drag one of its edges or corners. The corner at the bottom right has a small grip. Some windows cannot be resized.
-- **See everything in a window.** A window opens large enough for what is in it where the view has room. If something is still out of sight, the bottom of the window says **Scrolls: more below**, **Scrolls: more above** or **Scrolls sideways**: scroll to reach it. Open windows stay above the dock where there is room, unless you move or resize them there.
+- **See everything in a window.** A window opens large enough for what is in it, on every tab, where the view has room. A long list scrolls inside itself and keeps the height of six rows; where the view is too short, a list gives up rows, down to two, before the window scrolls. A window also grows when more arrives in it after it opened, unless you have resized it. No window moves or grows while you hold a mouse button down. A window you moved or resized gets its size and place back when a smaller view has room again. If a window is smaller than its contents, a scroll bar shows at its side. A size you set by dragging is kept. If everything showed at that size, the window opens large enough for everything next time, growing if there is more in it; if something was cut off, it opens as you left it. Open windows stay above the dock where there is room, unless you move or resize them there.
 - **Minimize a window.** Press **Minimize**. The window folds up to its title bar, and the button changes to **Restore**. Press it, or click the title bar, to open the window again.
 - **Close a window.** Press **Close**, or choose its menu entry again. **Ctrl+W** closes the window in front.
 - **Bring a window to the front.** Click it, or click its dock button.
@@ -99,7 +99,7 @@ Windows do not dock to each other or to the edges of the screen. The dock at the
 
 ## Changing how it looks
 
-Preferences has an **Interface** page for the theme, the accent colour, the window opacity and the interface size. See the [cheat sheet](../FEATURES.md#settings-and-add-ons).
+Preferences has an **Interface** category for the theme, the accent colour, the window opacity and the interface size. See the [cheat sheet](../FEATURES.md#settings-and-add-ons).
 
 ## Next
 

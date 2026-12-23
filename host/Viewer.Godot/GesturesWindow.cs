@@ -108,6 +108,7 @@ public sealed partial class GesturesWindow : VBoxContainer
         _scroll.GuiInput += OnListKey;
         _rows = new VBoxContainer { Name = "gesture_list", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _scroll.AddChild(_rows);
+        FloaterFrame.MakeLongList(_scroll, _rows);
         AddChild(_scroll);
 
         _empty = new Label { Name = "empty", ThemeTypeVariation = ReverieStyle.Muted, Text = strings.Get("gestures.empty"), AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };

@@ -12,8 +12,9 @@ public enum ResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 /// names no place does (LLFloater::initFloaterXML, indra/llui/llfloater.cpp, puts left and top at 0), not in the cascade.
 /// <see cref="FromBottomRight"/>: with no remembered place its right and bottom edges stand that far in from the main view's, as an
 /// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp);
-/// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).</summary>
-public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true);
+/// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).
+/// <see cref="MaxWidth"/> above 0 is the widest the window is ever made: a wider remembered size, content or drag stops there.</summary>
+public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true, float MaxWidth = 0);
 
 /// <summary>How far a window's right and bottom edges stand from the main view's, as an official floater XML's negative right and
 /// bottom values give them.</summary>
@@ -37,6 +38,17 @@ public interface IFloaterPlaces
     bool IsChosen(string id) => false;
     /// <summary>Marks or unmarks the place just <see cref="Set"/> for a window as the person's.</summary>
     void SetChosen(string id, bool chosen) { }
+    /// <summary>True when the size kept for a window is the person's: they set it by dragging. A marked place that never said
+    /// otherwise counts, as one saved before moves and resizes were told apart.</summary>
+    bool IsSized(string id) => IsChosen(id);
+    /// <summary>Says whether the marked place just <see cref="Set"/> for a window holds a size the person dragged, or only where
+    /// they moved it.</summary>
+    void SetSized(string id, bool sized) { }
+    /// <summary>True when everything in the window showed at the moment the person set its size. A size saved with no such
+    /// note counts as one where everything showed.</summary>
+    bool ShowedAll(string id) => true;
+    /// <summary>Says, for the size just <see cref="Set"/> for a window, whether everything showed when the person set it.</summary>
+    void SetShowedAll(string id, bool all) { }
 }
 
 /// <summary>Places kept in the settings file between runs, one text value per window ("x,y,w,h"), as the official viewer keeps each
@@ -72,6 +84,36 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
 
     public void SetChosen(string id, bool chosen) => _marks[id] = chosen;
 
+    private readonly Dictionary<string, bool> _sizeMarks = new();
+
+    // kept the other way round, as a copy of a place the person only moved: a mark written before this existed keeps its size
+    private static string MovedKeyOf(string id) => KeyOf(id) + "_moved";
+
+    public bool IsSized(string id)
+    {
+        if (!IsChosen(id))
+            return false;
+        if (_sizeMarks.TryGetValue(id, out var held))
+            return held;
+        return Get(id) is not { } place || settings.GetText(MovedKeyOf(id)) != Format(place);
+    }
+
+    public void SetSized(string id, bool sized) => _sizeMarks[id] = sized;
+
+    private readonly Dictionary<string, bool> _showedAll = new();
+
+    // a copy of a place whose size left something out; no copy means everything showed
+    private static string PartKeyOf(string id) => KeyOf(id) + "_part";
+
+    public bool ShowedAll(string id)
+    {
+        if (_showedAll.TryGetValue(id, out var held))
+            return held;
+        return Get(id) is not { } place || settings.GetText(PartKeyOf(id)) != Format(place);
+    }
+
+    public void SetShowedAll(string id, bool all) => _showedAll[id] = all;
+
     public void Flush()
     {
         foreach (var (id, rect) in _changed)
@@ -83,8 +125,24 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
             else if (settings.GetText(MarkKeyOf(id)) is { Length: > 0 })
                 settings.SetText(MarkKeyOf(id), "");
         }
+        foreach (var (id, sized) in _sizeMarks)
+        {
+            if (!sized && _marks.GetValueOrDefault(id) && Get(id) is { } place)
+                settings.SetText(MovedKeyOf(id), Format(place));
+            else if (settings.GetText(MovedKeyOf(id)) is { Length: > 0 })
+                settings.SetText(MovedKeyOf(id), "");
+        }
+        foreach (var (id, all) in _showedAll)
+        {
+            if (!all && Get(id) is { } place)
+                settings.SetText(PartKeyOf(id), Format(place));
+            else if (settings.GetText(PartKeyOf(id)) is { Length: > 0 })
+                settings.SetText(PartKeyOf(id), "");
+        }
         _changed.Clear();
+        _showedAll.Clear();
         _marks.Clear();
+        _sizeMarks.Clear();
     }
 
     /// <summary>The windows already given the one-time size check, kept as one comma-separated setting.</summary>
@@ -143,6 +201,38 @@ public sealed class MemoryFloaterPlaces : IFloaterPlaces
         {
             if (chosen) _chosen.Add(id);
             else _chosen.Remove(id);
+        }
+    }
+
+    private readonly HashSet<string> _moved = new();
+
+    public bool IsSized(string id)
+    {
+        lock (_places) return _chosen.Contains(id) && !_moved.Contains(id);
+    }
+
+    public void SetSized(string id, bool sized)
+    {
+        lock (_places)
+        {
+            if (sized) _moved.Remove(id);
+            else _moved.Add(id);
+        }
+    }
+
+    private readonly HashSet<string> _part = new();
+
+    public bool ShowedAll(string id)
+    {
+        lock (_places) return !_part.Contains(id);
+    }
+
+    public void SetShowedAll(string id, bool all)
+    {
+        lock (_places)
+        {
+            if (all) _part.Remove(id);
+            else _part.Add(id);
         }
     }
 }
@@ -248,14 +338,44 @@ public sealed class FloaterManager
         if (resting is { } now && _restingTop is { } was ? Math.Abs(now - was) < 0.5f : resting == _restingTop)
             return;
         _restingTop = resting;
+        if (_isHeld)
+        {
+            _placeDue = true;
+            return;
+        }
         if (PlaceOpenWindows())
             Changed?.Invoke();
     }
 
     private float? _restingTop;
 
+    /// <summary>True while the person holds a mouse button down: the dock coming, going or moving places no window until it is up.</summary>
+    public bool Held
+    {
+        get => _isHeld;
+        set
+        {
+            _isHeld = value;
+            if (value || !_placeDue)
+                return;
+            _placeDue = false;
+            if (PlaceOpenWindows())
+                Changed?.Invoke();
+        }
+    }
+
+    private bool _isHeld, _placeDue;
+
     // windows whose place is the person's: moved or resized since they opened, or opened at a place kept with that mark
     private readonly HashSet<string> _dragged = new();
+    // of those, the windows whose size the person set by dragging
+    private readonly HashSet<string> _sized = new();
+    // of those, the ones where something did not show at that moment: the viewer never grows one
+    private readonly HashSet<string> _partial = new();
+    // windows the person has resized since they last opened: nothing grows one while it stays open
+    private readonly HashSet<string> _resizedNow = new();
+    // what each window's content last measured: the size that shows everything, and the least height with its lists shortened
+    private readonly Dictionary<string, (float W, float H, float Least)> _needs = new();
 
     /// <summary>
     /// The one place the dock limit applies, for every path that shows or places a window. A window the viewer placed ends at the dock
@@ -277,6 +397,10 @@ public sealed class FloaterManager
             var (id, now) = _open[i];
             var wanted = _wanted.GetValueOrDefault(id, now);
             var rect = IsMinimized(id) ? Clamp(_specs[id], wanted) : Shown(id, wanted);
+            // a window the viewer placed is grown again to its contents, where the view has come to have more room; one the
+            // person placed goes back to their place
+            if (!_dragged.Contains(id))
+                rect = Grown(id, rect);
             changed |= rect != now;
             _open[i] = (id, rect);
         }
@@ -324,6 +448,15 @@ public sealed class FloaterManager
             _dragged.Add(id);
         else
             _dragged.Remove(id);
+        if (chosen && _places.IsSized(id))
+            _sized.Add(id);
+        else
+            _sized.Remove(id);
+        if (_sized.Contains(id) && !_places.ShowedAll(id))
+            _partial.Add(id);
+        else
+            _partial.Remove(id);
+        _resizedNow.Remove(id);
         if (remembered is null)
             _firstOpening.Add(id);
         else
@@ -464,7 +597,11 @@ public sealed class FloaterManager
         else if (_minimized.Remove(id, out var before))
         {
             bool unchanged = before.Bounds == _bounds && before.DockTop == _restingTop;
-            _open[at] = (id, unchanged ? before.Shown : Shown(id, before.Wanted));
+            var rect = unchanged ? before.Shown : Shown(id, before.Wanted);
+            // placed again as an open window is: one the viewer placed grows to its contents where there is more room now
+            if (!unchanged && !_dragged.Contains(id))
+                rect = Grown(id, rect);
+            _open[at] = (id, rect);
             _wanted[id] = before.Wanted;
         }
         Changed?.Invoke();
@@ -480,8 +617,19 @@ public sealed class FloaterManager
         if (at < 0)
             return false;
         var r = _open[at].Rect;
-        Replace(at, Clamp(_specs[id], r with { X = x, Y = y }));
+        var shown = Clamp(_specs[id], r with { X = x, Y = y });
+        Replace(at, shown, Wanted(id, shown, keepWidth: true, keepHeight: true));
         return true;
+    }
+
+    /// <summary>Where a window the person has just moved or resized is wanted: as shown, but along an axis they did not drag
+    /// (<paramref name="keepWidth"/>, <paramref name="keepHeight"/>) a size the view is squeezing just now is not lost, so the
+    /// window gets it back when there is room again.</summary>
+    private UiRect Wanted(string id, UiRect shown, bool keepWidth, bool keepHeight)
+    {
+        if (IsMinimized(id) || !_wanted.TryGetValue(id, out var was))
+            return shown;
+        return shown with { W = keepWidth ? Math.Max(shown.W, was.W) : shown.W, H = keepHeight ? Math.Max(shown.H, was.H) : shown.H };
     }
 
     public bool Resize(string id, float w, float h)
@@ -490,7 +638,8 @@ public sealed class FloaterManager
         if (at < 0 || !_specs[id].Resizable || IsMinimized(id))
             return false;
         var r = _open[at].Rect;
-        Replace(at, Clamp(_specs[id], r with { W = w, H = h }));
+        var shown = Clamp(_specs[id], r with { W = w, H = h });
+        Replace(at, shown, shown, sized: true);
         return true;
     }
 
@@ -516,7 +665,22 @@ public sealed class FloaterManager
             bottom = Math.Min(Math.Max(bottom + dy, top + minH), _bounds.Bottom);
         else if (edges.HasFlag(ResizeEdges.Top))
             top = Math.Min(Math.Max(top + dy, _bounds.Y), bottom - minH);
-        Replace(at, Clamp(spec, new UiRect(left, top, right - left, bottom - top)));
+        // at its widest the window stops there: the edge being dragged stays, the opposite one does not move
+        if (spec.MaxWidth > 0 && right - left > spec.MaxWidth)
+        {
+            if (edges.HasFlag(ResizeEdges.Left))
+                left = right - spec.MaxWidth;
+            else
+                right = left + spec.MaxWidth;
+        }
+        var shown = Clamp(spec, new UiRect(left, top, right - left, bottom - top));
+        // an axis the drag did not change (a corner dragged sideways only) keeps the size, and the place, the person had for it
+        bool across = (edges & (ResizeEdges.Left | ResizeEdges.Right)) != 0 && shown.W != start.W;
+        bool down = (edges & (ResizeEdges.Top | ResizeEdges.Bottom)) != 0 && shown.H != start.H;
+        var wanted = Wanted(id, shown, keepWidth: !across, keepHeight: !down);
+        if (_dragged.Contains(id) && !IsMinimized(id) && _wanted.TryGetValue(id, out var was))
+            wanted = wanted with { X = across ? wanted.X : was.X, Y = down ? wanted.Y : was.Y };
+        Replace(at, shown, wanted, sized: true);
         return true;
     }
 
@@ -528,25 +692,23 @@ public sealed class FloaterManager
 
     /// <summary>
     /// Makes an open window at least as large as its content needs, in width and in height, up to the whole main view, or the space above the dock while it shows (never smaller than
-    /// it was); true when that changed it. The shell asks each time a window opens, whether it opened at its first-open size or at a
-    /// remembered one, so a remembered size that is too small for what the window holds now (a newer version's added controls, a page
-    /// that is larger than the one it was last closed on) is grown. A later drag can still make the window smaller than its content
-    /// (which then scrolls) until it is closed. Where the content is larger than the main view, the window fills the view and scrolls.
+    /// it was); true when that changed it. The shell asks each time a window opens and again when its content grows, so a remembered size
+    /// that is too small for what the window holds now (a newer version's added controls, rows that arrived late) is grown. Two are left as
+    /// the person made them: one resized since it opened, and one whose size the person set while something did not show. A size set while
+    /// everything showed still shows everything, growing as the content does. <paramref name="least"/> is the height that holds the content
+    /// with its long lists shortened (0: the content has none to shorten). Where the content is larger than the main view, the window fills the view and scrolls.
     /// The size the person last chose is kept as it was where it is larger than the fitted one (a small main view does not shrink it).
     /// </summary>
-    public bool FitToContent(string id, float width, float height)
+    public bool FitToContent(string id, float width, float height, float least = 0)
     {
         int at = IndexOf(id);
-        if (at < 0 || IsMinimized(id))
+        if (at < 0)
+            return false;
+        _needs[id] = (width, height, least);
+        if (IsMinimized(id) || _partial.Contains(id) || _resizedNow.Contains(id))
             return false;
         var r = _open[at].Rect;
-        float w = Math.Max(r.W, Math.Min(width, _bounds.W));
-        float h = Math.Max(r.H, Math.Min(height, FitHeight));
-        // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
-        var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
-        var fitted = Clamp(_specs[id], grown);
-        // a window that grew down past the dock, or is taller than the space above it, moves up so it ends where the dock begins
-        fitted = Limit(id, fitted, grown: fitted.H > r.H);
+        var fitted = Grown(id, r);
         if (fitted == r)
             return false;
         var chosen = _wanted.GetValueOrDefault(id, r);
@@ -558,6 +720,35 @@ public sealed class FloaterManager
                 : fitted;
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>The content of a window the person has just finished resizing, measured at the width it has now (wrapped text needs
+    /// another height at another width): whether everything showed at that size is judged by this.</summary>
+    public void MeasuredAfterResize(string id, float width, float height, float least = 0)
+    {
+        int at = IndexOf(id);
+        if (at < 0 || IsMinimized(id) || !_resizedNow.Contains(id))
+            return;
+        _needs[id] = (width, height, least);
+        if (ShowsAll(id, _open[at].Rect))
+            _partial.Remove(id);
+        else
+            _partial.Add(id);
+    }
+
+    /// <summary>A window at least as large as its content last measured, where it is one the viewer grows (see
+    /// <see cref="FitToContent"/>); otherwise, or before it was measured, as it is.</summary>
+    private UiRect Grown(string id, UiRect r)
+    {
+        if (!_needs.TryGetValue(id, out var need) || IsMinimized(id) || _partial.Contains(id) || _resizedNow.Contains(id))
+            return r;
+        float w = Math.Max(r.W, Math.Min(need.W, _bounds.W));
+        float h = Math.Max(r.H, Math.Min(need.H, FitHeight));
+        // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
+        var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
+        var fitted = Clamp(_specs[id], grown);
+        // a window that grew down past the dock, or is taller than the space above it, moves up so it ends where the dock begins
+        return Limit(id, fitted, grown: fitted.H > r.H);
     }
 
     /// <summary>Keeps where every open window is now (the viewer calls this as it closes).</summary>
@@ -573,7 +764,14 @@ public sealed class FloaterManager
     {
         _places.Set(id, KeptRect(id, now));
         _places.SetChosen(id, _dragged.Contains(id));
+        _places.SetSized(id, _sized.Contains(id));
+        _places.SetShowedAll(id, !_partial.Contains(id));
     }
+
+    /// <summary>Whether a window of this size shows everything its content last measured: all of it, or, in a view too short for
+    /// that, all the view's height with nothing but the long lists giving way. A window not measured yet counts as not.</summary>
+    private bool ShowsAll(string id, UiRect r) => _needs.TryGetValue(id, out var need)
+        && r.W >= Math.Min(need.W, _bounds.W) - 0.5f && r.H >= Math.Max(Math.Min(need.H, FitHeight), need.Least) - 0.5f;
 
     public UiRect? RectOf(string id) => IndexOf(id) is var at and >= 0 ? _open[at].Rect : null;
 
@@ -595,14 +793,26 @@ public sealed class FloaterManager
         return true;
     }
 
-    private void Replace(int at, UiRect rect)
+    private void Replace(int at, UiRect rect, UiRect wanted, bool sized = false)
     {
         if (_open[at].Rect == rect)
             return;
         _open[at] = (_open[at].Id, rect);
-        _wanted[_open[at].Id] = rect;
+        _wanted[_open[at].Id] = wanted;
         if (!IsMinimized(_open[at].Id))
+        {
             _dragged.Add(_open[at].Id);   // a bar dragged while minimized goes back on restore
+            if (sized)
+            {
+                string id = _open[at].Id;
+                _sized.Add(id);
+                _resizedNow.Add(id);
+                if (ShowsAll(id, rect))
+                    _partial.Remove(id);
+                else
+                    _partial.Add(id);
+            }
+        }
         Changed?.Invoke();
     }
 
@@ -611,6 +821,8 @@ public sealed class FloaterManager
     private UiRect Clamp(FloaterSpec spec, UiRect r)
     {
         float w = Math.Min(Math.Max(r.W, spec.MinSize.W), _bounds.W);
+        if (spec.MaxWidth > 0)
+            w = Math.Min(w, spec.MaxWidth);
         float h = Math.Min(Math.Max(r.H, spec.MinSize.H), _bounds.H);
         float x = Math.Min(Math.Max(r.X, _bounds.X), _bounds.Right - w);
         float y = Math.Min(Math.Max(r.Y, _bounds.Y), _bounds.Bottom - h);

@@ -237,6 +237,9 @@ Package versions are pinned in `Directory.Packages.props` and the `packages.lock
   - **ENet 1.3.18** (MIT, "Expat" in `COPYRIGHT.txt`): "Copyright: 2002-2024, Lee Salzman".
   - **Mbed TLS 3.6.7** (Apache License 2.0): "Copyright: The Mbed TLS Contributors". The licence text is in
     `ThirdPartyLicenses/LICENSE-Apache-2.0.txt`.
+- **Godot GDExtension interface header** (MIT): `native/reverie-locale/gdextension_interface.h`, as Godot 4.7.2 writes it
+  (`--dump-gdextension-interface`), with its notice and licence text at the top. The viewer's Windows locale add-in
+  (`reverie_locale.dll`, this project's own code) is compiled against it.
 - **JoltPhysicsSharp 2.19.1** (MIT): "Copyright (c) Amer Koleci and Contributors" (package metadata). The package does not
   ship a licence file; the same holder's MIT text is in `native/joltc/win-x64/LICENSE-joltc.txt`.
 - **JoltPhysics.Native 1.0.4** (MIT): the package ships `LICENSE.MIT.txt` (Jolt Physics, "Copyright 2021 Jorrit Rouwe"),

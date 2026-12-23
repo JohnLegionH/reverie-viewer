@@ -7,7 +7,8 @@ using Viewer.Overrider;
 namespace Viewer.Addon.Ao;
 
 /// <summary>
-/// The overrider's set editor: building a set needs no notecard and no naming rules. Animations or a folder dropped on the
+/// The overrider's set editor, on the two tabs of its window: one state's animations on the first; the sets, importing and
+/// reading again on the second. Building a set needs no notecard and no naming rules. Animations or a folder dropped on the
 /// editor open a review list where each animation shows the state its name suggests (or Unsorted), in a list the user can
 /// change, with Skip; nothing is written until Add. Animations dragged onto a state's row are linked there directly. A state's
 /// animations are listed: clicking one plays it on the user's own avatar in this viewer only, and Remove moves its link to the
@@ -21,8 +22,10 @@ public sealed partial class AoAddon
     private static readonly AoStateId[] States = Enum.GetValues<AoStateId>();
     private static readonly AoSet StateNames = new(Guid.Empty);
 
-    private AddonWindow? _editor;
     private AddonLabel? _setLabel, _editorStatus;
+    private AddonButtonRow? _standRow;
+    private AddonTabs? _tabs;
+    private int _tab;
     private AddonTextField? _newName;
     private AddonButtonRow? _newRow;
     private AddonButton? _make;
@@ -52,18 +55,23 @@ public sealed partial class AoAddon
     }
     private IReadOnlyList<AoReviewRow>? _review;
     private Guid _confirmRemove;
-    private AoStateId? _shown;
+    private AoStateId _shown = AoStateId.Standing;
+    private Guid _chosen;            // the step of the state shown that Move up and Move down act on
+    private AddonButton? _up, _down;
+    private AddonButtonRow? _orderRow;
+    private AddonToggle? _cycle, _random, _defaultSet, _sitOverride, _mouselookStand;
+    private AddonTextField? _cycleTime;
+    private string? _timeShown;      // what the time field was last filled for, so typing in it is not overwritten
     private Guid _previewing;
 
     private static string StateName(AoStateId id) => StateNames.GetState(id).Name;
 
-    /// <summary>The editor window, its menu entry and the quick-bar controls; called from <see cref="Start"/>.</summary>
+    /// <summary>The window's set editing controls and the dock button; called from <see cref="Start"/>.</summary>
     private void StartEditor(IAddonContext context)
     {
-        _editor = context.AddWindow("editor", "Animation Overrider: sets and animations");
         _setLabel = new AddonLabel("set_label");
         // the sets, to pick the one being edited; a set just made, copied or renamed is picked here
-        _editSet = new AddonChoice("edit_set") { Text = "Set:" };
+        _editSet = new AddonChoice("edit_set") { Text = "Set to edit:" };
         _editSet.Chosen += index =>
         {
             var sets = Library()?.SetFolders() ?? [];
@@ -92,14 +100,38 @@ public sealed partial class AoAddon
         _setRow = new AddonButtonRow("set_row", newSet, copy, rename, remove);
         _drop = new AddonDropZone("drop") { Text = "Drop animations or a folder from your inventory here to add them to this set." };
         _drop.Dropped += Dropped;
-        _show = new AddonChoice("show") { Text = "Animations of:" };
-        _show.Chosen += index => { _shown = index >= 0 && index < _show.Items.Count ? StateByName(_show.Items[index]) : null; Layout(); };
+        _show = new AddonChoice("show") { Text = "State:" };
+        _show.Chosen += index =>
+        {
+            if (index < 0 || index >= States.Length)
+                return;
+            _shown = States[index];
+            _context?.SetSetting(StateKey, _shown.ToString());
+            Layout();
+        };
         _editorStatus = new AddonLabel("editor_status");
-        var edit = new AddonButton("edit") { Text = "Edit sets and animations…" };
-        edit.Pressed += _editor.Open;
-        _window!.Insert(_window.Controls.Count - 1, edit);
-        _controlsButton = new AddonButton("switch_window") { Text = "On/off switch and stand controls…" };
-        _controlsButton.Pressed += _window.Open;
+
+        _up = new AddonButton("move_up") { Text = "Move up" };
+        _down = new AddonButton("move_down") { Text = "Move down" };
+        _up.Pressed += () => Move(-1);
+        _down.Pressed += () => Move(1);
+        _orderRow = new AddonButtonRow("order_row", _up, _down);
+        _cycle = new AddonToggle("cycle") { Text = "Cycle" };
+        _cycle.Toggled += on => SaveStateOptions(o => o with { Cycle = on });
+        _random = new AddonToggle("random") { Text = "Random order" };
+        _random.Toggled += on => SaveStateOptions(o => o with { Random = on });
+        _cycleTime = new AddonTextField("cycle_time") { Text = "Cycle time in seconds:" };
+        _cycleTime.Submitted += SaveCycleTime;
+        _cycleTime.Left += SaveCycleTime;
+        _cycleTime.Cancelled += () => { _timeShown = null; Layout(); };
+        _defaultSet = new AddonToggle("default_set") { Text = "Default set" };
+        _defaultSet.Toggled += on => SaveOptions(async (lib, set) => await lib.SetDefaultSetAsync(set, on));
+        _sitOverride = new AddonToggle("sit_override") { Text = "Override sits" };
+        _sitOverride.Toggled += on => SaveOptions(async (lib, set) =>
+            await lib.SetSetOptionsAsync(set, on, lib.SetOptions(set).Smart, lib.SetOptions(set).MouselookStandDisable));
+        _mouselookStand = new AddonToggle("mouselook_stand") { Text = "Disable stands in mouselook" };
+        _mouselookStand.Toggled += on => SaveOptions(async (lib, set) =>
+            await lib.SetSetOptionsAsync(set, lib.SetOptions(set).SitOverride, lib.SetOptions(set).Smart, on));
 
         // the dock button (interface 0.5): a click turns the AO on or off; its menu lists the sets, the one in use checked, then
         // "Edit sets...", which opens this editor
@@ -113,14 +145,12 @@ public sealed partial class AoAddon
                 if (index < _names.Length)
                     Select(_names[index]);
                 else
-                    _editor.Open();
+                    _window?.Open();
             };
         }
         context.Tick += LookForAwaited;
         Layout();
     }
-
-    private AddonButton? _controlsButton;
 
     /// <summary>Opens the name prompt for one of the three changes, with the keyboard in its field.</summary>
     private void Ask(Prompt prompt, string start)
@@ -162,14 +192,24 @@ public sealed partial class AoAddon
         }
         var prompt = _prompt;
         _prompt = Prompt.None;
-        const string Refused = "Choose a name no other set has, without a colon.";
+        const string Refused = NameRefused;
         switch (prompt)
         {
             case Prompt.New:
                 Write(async lib => Picked(await lib.NewSetAsync(name)) ? $"Set \"{name}\" made." : $"No set was made: \"{name}\" is taken or has a colon. " + Refused);
                 break;
             case Prompt.Copy:
-                Write(async lib => EditedSet() is { } set && Picked(await lib.DuplicateSetAsync(set, name)) ? $"Set copied as \"{name}\"." : "No copy was made. " + Refused);
+                Write(async lib =>
+                {
+                    if (EditedSet() is not { } set)
+                        return "Make a set first.";
+                    if (!lib.IsWholeSetKnown(set))
+                        return "No copy was made: your inventory is still loading that set. Try again in a moment.";
+                    bool short_ = false;
+                    if (!Picked(await lib.DuplicateSetAsync(set, name, () => short_ = true)))
+                        return "No copy was made. " + Refused;
+                    return short_ ? $"\"{name}\" was made, but not all of the set could be copied into it." : $"Set copied as \"{name}\".";
+                });
                 break;
             case Prompt.Rename:
                 Rename(name);
@@ -206,7 +246,7 @@ public sealed partial class AoAddon
         else if (context.Now > _awaitUntil)
         {
             _awaiting = Guid.Empty;
-            Status("The new set has not shown in your inventory yet. Press \"Read my sets again\" in the switch window to look again.");
+            Status("The new set has not shown in your inventory yet. Press \"Read my sets again\" on the Sets tab to look again.");
         }
     }
 
@@ -227,28 +267,95 @@ public sealed partial class AoAddon
         return sets is [var first, ..] ? first.Id : null;
     }
 
+    private const string NameRefused = "Choose a name no other set has, without a colon, and no more than 63 characters with the set's options.";
+
     private void Rename(string name)
     {
         Write(async lib =>
         {
+            bool inUse = EditedSet() is { } edited && _engine?.CurrentSet?.InventoryId == edited;
             if (EditedSet() is not { } set || !await lib.RenameSetAsync(set, name))
-                return "Choose a name no other set has, without a colon.";
-            _context?.SetSetting(SetKey, name);
-            if (_engine is { } engine)
-                engine.SavedSetName = name;
+                return NameRefused;
+            // only the set in use is remembered by its name
+            if (inUse)
+            {
+                _context?.SetSetting(SetKey, name);
+                if (_engine is { } engine)
+                    engine.SavedSetName = name;
+            }
             return "Set renamed.";
         });
     }
 
-    /// <summary>Runs a change to the inventory, then reads the sets again and shows the result. The change finishes where it
-    /// started (the viewer's main thread), so the window is drawn again from there.</summary>
-    private void Write(Func<AoLibrary, Task<string>> change)
+    // ---------------- the options and the order ----------------
+
+    private void SaveStateOptions(Func<AoStateOptions, AoStateOptions> change)
+    {
+        var state = _shown;
+        Write(async lib =>
+        {
+            if (EditedSet() is not { } set)
+                return "Make a set first.";
+            var wanted = change(lib.StateOptions(set, state));
+            return await lib.SetStateOptionsAsync(set, state, wanted.Cycle, wanted.Random, wanted.CycleTime)
+                ? $"{StateName(state)} saved." : "That could not be saved.";
+        }, readAgain: false);
+    }
+
+    private void SaveCycleTime()
+    {
+        string typed = (_cycleTime?.Value ?? "").Trim().Replace(',', '.');
+        if (!float.TryParse(typed, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float seconds)
+            || !(seconds >= 0 && seconds <= 999))
+        {
+            Status("Type a number of seconds from 0 to 999. 0 means no timed change.");
+            _timeShown = null;   // the field goes back to the time that is saved
+            Layout();
+            return;
+        }
+        // leaving a field nobody typed in, or leaving it after Enter, writes nothing
+        if (Library() is { } library && EditedSet() is { } edited
+            && Math.Abs(library.StateOptions(edited, _shown).CycleTime - seconds) < 0.005f)
+            return;
+        _timeShown = null;
+        SaveStateOptions(o => o with { CycleTime = seconds });
+    }
+
+    private void SaveOptions(Func<AoLibrary, Guid, Task<bool>> change) =>
+        Write(async lib => EditedSet() is not { } set ? "Make a set first." : await change(lib, set) ? "Set options saved." : "That could not be saved.", readAgain: false);
+
+    private void Move(int delta)
+    {
+        var entry = _chosen;
+        var state = _shown;
+        Write(async lib => EditedSet() is { } set && FolderHolding(lib, set, state, entry) is { } folder && await lib.MoveAsync(folder, entry, delta)
+            ? "Order saved." : "That could not be moved.", readAgain: false);
+    }
+
+    private Guid? FolderHolding(AoLibrary lib, Guid set, AoStateId state, Guid entry)
+    {
+        foreach (var folder in _context?.Inventory?.Folders(set) ?? [])
+        {
+            if (StateByName(AoFolderName.Parse(folder.Name).Name) == state && lib.Entries(folder.Id).Any(e => e.Id == entry))
+                return folder.Id;
+        }
+        return null;
+    }
+
+    /// <summary>Runs a change to the inventory, then has the engine read the sets and shows the result. The change finishes where
+    /// it started (the viewer's main thread), so the window is drawn again from there. <paramref name="readAgain"/> false keeps what
+    /// the viewer holds of the folders: a change of options or order is already in it.</summary>
+    private void Write(Func<AoLibrary, Task<string>> change, bool readAgain = true)
     {
         if (Library() is not { } lib)
         {
             Status("Log in to change your animation sets.");
             return;
         }
+        // hold on to the set the change is made on: while the engine reads the sets again after a change it has no current
+        // set, and the editor would fall back to the first one listed
+        if (EditedSet() is { } on)
+            _editing = on;
         _ = Run();
 
         async Task Run()
@@ -257,7 +364,13 @@ public sealed partial class AoAddon
             try { said = await change(lib); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { said = "That change did not go through: " + ex.Message; }
             Status(said);
-            Reload();
+            if (readAgain)
+                Reload();
+            else
+            {
+                _engine?.Reload();
+                Show();
+            }
             Layout();
         }
     }
@@ -391,11 +504,12 @@ public sealed partial class AoAddon
 
     private static AoStateId? StateByName(string name) => StateNames.GetStateByName(name)?.Num;
 
-    /// <summary>The state folders of the edited set, by state, with the links each holds directly.</summary>
-    private Dictionary<AoStateId, List<AddonItem>> StateLinks()
+    /// <summary>The edited set's animations by state, in play order: one row for a link, a group or a track (the last two listed by
+    /// their first animation).</summary>
+    private Dictionary<AoStateId, List<(AoEntry Entry, AddonItem Item)>> StateLinks()
     {
-        var found = new Dictionary<AoStateId, List<AddonItem>>();
-        if (_context?.Inventory is not { } inventory || EditedSet() is not { } set)
+        var found = new Dictionary<AoStateId, List<(AoEntry, AddonItem)>>();
+        if (_context?.Inventory is not { } inventory || Library() is not { } lib || EditedSet() is not { } set)
             return found;
         foreach (var folder in inventory.Folders(set))
         {
@@ -403,10 +517,8 @@ public sealed partial class AoAddon
                 continue;
             if (!found.TryGetValue(state, out var list))
                 found[state] = list = [];
-            list.AddRange(inventory.Items(folder.Id).Where(i => i.IsLink));
-            // a group or a track counts as one entry each, listed by its folder's first animation
-            foreach (var sub in inventory.Folders(folder.Id))
-                list.AddRange(inventory.Items(sub.Id).Where(i => i.IsLink).Take(1));
+            var items = inventory.Items(folder.Id).Concat(inventory.Folders(folder.Id).SelectMany(f => inventory.Items(f.Id))).ToDictionary(i => i.Id);
+            list.AddRange(lib.Entries(folder.Id).Select(e => (e, items[e.FirstLink])));
         }
         return found;
     }
@@ -427,18 +539,48 @@ public sealed partial class AoAddon
 
     // ---------------- drawing ----------------
 
-    /// <summary>Puts the editor's controls in order for what it shows now.</summary>
+    /// <summary>Puts the window's controls in order for what it shows now: the switch and the set list above the two tabs.</summary>
     private void Layout()
     {
-        if (_editor is null || _setLabel is null || _setRow is null || _drop is null || _show is null || _editorStatus is null)
+        if (_window is null || _use is null || _sets is null || _status is null || _standRow is null || _reload is null
+            || _setLabel is null || _setRow is null || _drop is null || _show is null || _editorStatus is null)
             return;
         Guid? edited = EditedSet();
         var setFolders = Library()?.SetFolders() ?? [];
         string? setName = edited is { } e ? setFolders.Where(s => s.Id == e).Select(s => s.Name.Name).FirstOrDefault() : null;
-        _setLabel.Text = setName is null ? "Make a set first: press New set." : $"Editing the set \"{setName}\".";
-        var controls = new List<AddonControl>();
-        if (_askingName && _newName is not null && _newRow is not null)
-            controls.AddRange([_newName, _newRow]);
+        _setLabel.Text = setName is null ? "Make a set first: press New set on the Sets tab." : $"Editing the set \"{setName}\".";
+
+        // the first tab: the state picked, its animations in order, and previous and next
+        var links = StateLinks();
+        string[] states = [.. States.Select(s => $"{StateName(s)}: {(links.TryGetValue(s, out var l) ? l.Count : 0)}")];
+        if (!_show.Items.SequenceEqual(states))
+            _show.Items = states;
+        if (_show.Selected != Array.IndexOf(States, _shown))
+            _show.Selected = Array.IndexOf(States, _shown);
+        AoStateId state = _shown;
+        var anims = links.TryGetValue(state, out var found) ? found : [];
+        var zone = new AddonDropZone($"state_{state}") { Text = $"{StateName(state)}: {anims.Count} — drop animations here" };
+        zone.Dropped += d => DroppedOnState(state, d);
+        var rows = new List<AddonControl>();
+        for (int i = 0; i < anims.Count; i++)
+        {
+            var (entry, item) = anims[i];
+            var play = new AddonButton($"anim_{i}_play") { Text = (entry.Id == _chosen ? "• ▶ " : "▶ ") + item.Name };
+            var drop = new AddonButton($"anim_{i}_remove") { Text = "Remove" };
+            play.Pressed += () =>
+            {
+                _chosen = entry.Id;
+                Preview(item.AssetId != Guid.Empty ? item.AssetId : _context?.Inventory?.AssetOf(item.Id) ?? Guid.Empty);
+                Layout();
+            };
+            drop.Pressed += () => Write(async lib => await lib.RemoveFromStateAsync(item.Id) ? "Moved to the Trash." : "That could not be removed.");
+            rows.Add(new AddonButtonRow($"anim_{i}", play, drop));
+        }
+        ShowOptions(edited, state, anims.Select(a => a.Entry).ToList());
+        AddonControl[] animationsPage = [_setLabel, _show, zone, new AddonList($"anims_{state}", [.. rows]), _orderRow!, _cycle!, _random!, _cycleTime!, _standRow];
+
+        // the second tab: the sets, importing and reading again
+        var setsPage = new List<AddonControl>();
         if (_editSet is not null)
         {
             string[] names = setFolders.Select(s => s.Name.Name).ToArray();
@@ -447,82 +589,125 @@ public sealed partial class AoAddon
             int at = edited is { } id ? setFolders.ToList().FindIndex(s => s.Id == id) : -1;
             if (_editSet.Selected != at)
                 _editSet.Selected = at;
-            controls.Add(_editSet);
+            setsPage.Add(_editSet);
         }
-        controls.AddRange([_setLabel, _setRow, _editorStatus]);   // the result of a change is said here, where it is seen
-        if (_controlsButton is not null)
-            controls.Add(_controlsButton);
-
+        setsPage.Add(_setRow);
+        setsPage.AddRange([_defaultSet!, _sitOverride!, _mouselookStand!]);
+        if (_askingName && _newName is not null && _newRow is not null)
+            setsPage.AddRange([_newName, _newRow]);
         if (_confirmRemove != Guid.Empty)
         {
             var yes = new AddonButton("confirm_yes") { Text = "Move it to the Trash" };
             var no = new AddonButton("confirm_no") { Text = "Keep it" };
             Guid target = _confirmRemove;
+            // the question names the set it removes, whichever set is being edited by now
+            string? doomed = setFolders.Where(s => s.Id == target).Select(s => s.Name.Name).FirstOrDefault();
             yes.Pressed += () => { _confirmRemove = Guid.Empty; Write(async lib => await lib.RemoveSetAsync(target, confirmed: true) ? "Set moved to the Trash." : "That set could not be removed."); };
             no.Pressed += () => { _confirmRemove = Guid.Empty; Layout(); };
-            controls.Add(new AddonLabel("confirm_text") { Text = $"Remove \"{setName}\"? Its folder goes to the Trash; nothing is purged." });
-            controls.Add(new AddonButtonRow("confirm_row", yes, no));
+            setsPage.Add(new AddonLabel("confirm_text") { Text = $"Remove \"{doomed}\"? Its folder goes to the Trash; nothing is purged." });
+            setsPage.Add(new AddonButtonRow("confirm_row", yes, no));
         }
-
-        controls.Add(_drop);
-
+        setsPage.Add(_drop);
         if (_review is { } review)
         {
             string[] choices = [.. States.Select(StateName), Unsorted, Skip];
-            controls.Add(new AddonLabel("review_note") { Text = "Where each animation goes:" });
+            var listed = new List<AddonControl> { new AddonLabel("review_note") { Text = "Where each animation goes:" } };
             for (int i = 0; i < review.Count; i++)
             {
                 var row = review[i];
                 var choice = new AddonChoice($"review_{i}") { Text = row.Name, Items = choices, Selected = row.Choice.Skip ? choices.Length - 1 : row.Choice.State is { } s ? Array.IndexOf(choices, StateName(s)) : choices.Length - 2 };
                 choice.Chosen += index => row.Choice = index == choices.Length - 1 ? AoTarget.Skipped : index == choices.Length - 2 ? AoTarget.Unsorted : AoTarget.To(States[index]);
-                controls.Add(choice);
+                listed.Add(choice);
             }
             var add = new AddonButton("review_add") { Text = "Add" };
             var cancel = new AddonButton("review_cancel") { Text = "Cancel" };
             add.Pressed += AddReviewed;
             cancel.Pressed += () => { _review = null; Status("Nothing was added."); Layout(); };
-            controls.Add(new AddonButtonRow("review_row", add, cancel));
+            setsPage.Add(new AddonList("review", [.. listed]));
+            setsPage.Add(new AddonButtonRow("review_row", add, cancel));
         }
+        setsPage.Add(_reload);
 
-        var links = StateLinks();
-        foreach (var state in States)
+        var tabs = new AddonTabs("tabs", new AddonTabPage("animations", "Animations", animationsPage), new AddonTabPage("sets", "Sets", setsPage))
         {
-            int count = links.TryGetValue(state, out var l) ? l.Count : 0;
-            var zone = new AddonDropZone($"state_{state}") { Text = $"{StateName(state)}: {count} — drop animations here" };
-            zone.Dropped += d => DroppedOnState(state, d);
-            controls.Add(zone);
-        }
-
-        string[] withAnimations = States.Where(links.ContainsKey).Select(StateName).ToArray();
-        _show.Items = withAnimations;
-        _show.Selected = _shown is { } shown ? Array.IndexOf(withAnimations, StateName(shown)) : -1;
-        controls.Add(_show);
-        if (_shown is { } showing && links.TryGetValue(showing, out var anims))
-        {
-            for (int i = 0; i < anims.Count; i++)
-            {
-                var item = anims[i];
-                var play = new AddonButton($"anim_{i}_play") { Text = "▶ " + item.Name };
-                var drop = new AddonButton($"anim_{i}_remove") { Text = "Remove" };
-                play.Pressed += () => Preview(item.AssetId != Guid.Empty ? item.AssetId : _context?.Inventory?.AssetOf(item.Id) ?? Guid.Empty);
-                drop.Pressed += () => Write(async lib => await lib.RemoveFromStateAsync(item.Id) ? "Moved to the Trash." : "That could not be removed.");
-                controls.Add(new AddonButtonRow($"anim_{i}", play, drop));
-            }
-        }
+            Selected = _tab,
+        };
+        tabs.Chosen += PickTab;
+        AddonControl[] controls = [_use, _sets, _status, _editorStatus, tabs];   // the result of a change is said above the tabs, where it is seen from both
         // redrawn only when what it shows has changed: a redraw replaces every control, so a click or a name being typed would be lost
-        string laidOut = string.Join("\n", controls.Select(Describe));
+        string laidOut = string.Join("\n", Flat(controls).Select(Describe));
         if (laidOut == _laidOut)
             return;
         _laidOut = laidOut;
-        _editor.SetControls(controls);
+        _tabs = tabs;
+        _window.SetControls(controls);
     }
 
-    /// <summary>What a control shows, for telling whether the editor's content changed (a label's or a button's own text changes in place).</summary>
+    /// <summary>Puts the switches, the time and the move buttons at what the folders say for the set and state shown.</summary>
+    private void ShowOptions(Guid? edited, AoStateId state, List<AoEntry> entries)
+    {
+        var lib = Library();
+        bool any = lib is not null && edited is not null;
+        var options = any ? lib!.StateOptions(edited!.Value, state) : default;
+        var own = any ? lib!.SetOptions(edited!.Value) : default;
+        Set(_cycle!, options.Cycle);
+        Set(_random!, options.Random);
+        Set(_defaultSet!, own.Default);
+        Set(_sitOverride!, own.SitOverride);
+        Set(_mouselookStand!, own.MouselookStandDisable);
+        string time = options.CycleTime.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        string shown = $"{edited}/{state}/{time}";
+        if (shown != _timeShown)
+        {
+            _timeShown = shown;
+            _cycleTime!.Value = time;
+        }
+        if (_cycleTime!.Enabled != any)
+            _cycleTime.Enabled = any;
+        var steps = entries.Where(e => !e.IsTrack).ToList();
+        int at = steps.FindIndex(e => e.Id == _chosen);
+        _up!.Enabled = at > 0;
+        _down!.Enabled = at >= 0 && at < steps.Count - 1;
+
+        void Set(AddonToggle toggle, bool on)
+        {
+            if (toggle.On != on)
+                toggle.On = on;
+            if (toggle.Enabled != any)
+                toggle.Enabled = any;
+        }
+    }
+
+    private void PickTab(int index)
+    {
+        _tab = index;
+        _context?.SetSetting(TabKey, index == 1 ? "sets" : "animations");
+    }
+
+    /// <summary>Every control of the window, those on the tabs and in lists too, top down.</summary>
+    private static IEnumerable<AddonControl> Flat(IEnumerable<AddonControl> controls)
+    {
+        foreach (var c in controls)
+        {
+            yield return c;
+            IEnumerable<AddonControl> inside = c switch { AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, _ => [] };
+            foreach (var x in Flat(inside))
+                yield return x;
+        }
+    }
+
+    /// <summary>What a control shows, for telling whether the window's content changed (a label's or a button's own text changes in place).
+    /// The switch, the set list above the tabs and the tab shown change in place too.</summary>
     private static string Describe(AddonControl c) => c switch
     {
-        AddonTextField => c.Id,
+        AddonTextField or AddonTabs or AddonList => c.Id,
+        AddonToggle => c.Id,
+        AddonChoice { Id: "sets" } => c.Id,
         AddonChoice choice => $"{c.Id}={c.Text}[{string.Join(",", choice.Items)}]@{choice.Selected}",
+        AddonButtonRow { Id: "stand_row" or "order_row" } => c.Id,
         AddonButtonRow row => c.Id + "(" + string.Join(",", row.Buttons.Select(b => b.Id + "=" + b.Text)) + ")",
+        AddonLabel { Id: "status" or "editor_status" or "set_label" } => c.Id,
+        AddonButton { Id: "reload" } => c.Id,
         _ => c.Id + "=" + c.Text,
     };
 
@@ -533,5 +718,6 @@ public sealed partial class AoAddon
         public Task<bool> LinkAsync(Guid folder, Guid target, string description) => writer.LinkAsync(folder, target, description);
         public Task<bool> RenameFolderAsync(Guid folder, string name) => writer.RenameFolderAsync(folder, name);
         public Task<bool> MoveToTrashAsync(Guid id, bool isFolder) => writer.MoveToTrashAsync(id, isFolder);
+        public Task<bool> SetDescriptionAsync(Guid item, string description) => writer.SetDescriptionAsync(item, description);
     }
 }

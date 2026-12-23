@@ -222,11 +222,16 @@ throws. The mouse wheel scrolls the window rather than moving the slider; with t
 viewer draws in its own style: `AddonLabel`, `AddonButton` (`Pressed`), `AddonToggle` (`Toggled`), `AddonChoice` (a list
 to pick from, `Chosen`), `AddonButtonRow`, `AddonTextField` (a one-line text box; `Value` is what the user typed) and
 `AddonDropZone` (a place the user drops rows dragged from the inventory window on; `Dropped` gives each animation or
-folder dropped, as `AddonDropped`: its id, whether it is a folder, and its name). A text field also raises `Submitted`
+folder dropped, as `AddonDropped`: its id, whether it is a folder, and its name). A text field raises `Left` when the keyboard leaves it, and `Submitted`
 when the user presses Enter in it and `Cancelled` on Esc, and its `Focus()` asks for the keyboard. Changing a control's
 `Text`, `Enabled`, `On`, `Items`, `Selected` or `Value` redraws it; `Insert`, `Remove` and `SetControls` change a
 window's controls. A long window scrolls. `AddMenuItem(label, action)` adds an item to the Me menu; a label of the form
 `"Group > Item"` puts the item in a submenu named `Group` (RLV adds `RLV > Restrictions…` this way). Both need `window`.
+
+`AddonTabs(id, pages)` (0.6) puts pages of controls behind a row of tabs: the controls before it stay above the tabs, each
+`AddonTabPage(id, title, controls)` scrolls on its own, `Selected` is the page shown and `Chosen` says when the user picked
+one. `AddonList(id, controls)` (0.6) is a list that takes the room its page has left and scrolls inside it. **Not yet
+public:** they are for add-ons that come with the viewer and may still change.
 
 `AddQuickControl(control)` puts a switch or a choice list at the end of the viewer's toolbar row. **Not yet public:**
 only add-ons that come with the viewer may use it; for any other add-on it throws `AddonPermissionException`. Needs
@@ -269,7 +274,7 @@ not be read, answers null. An add-on never gets the notecard's file or any other
 `InventoryWriter` changes the inventory inside the one folder the manifest names in `inventory_folder`, and nowhere
 else: `CreateFolderAsync` (inside the folder, or the folders of its own path, one after another, when they are missing),
 `LinkAsync` (a link inside the folder to any of the user's items: making it changes nothing of the item),
-`RenameFolderAsync` and `MoveToTrashAsync` (inside the folder, never the folder itself). Moving to the Trash never purges.
+`RenameFolderAsync`, `SetDescriptionAsync` (the description of an item inside the folder) and `MoveToTrashAsync` (inside the folder, never the folder itself). Moving to the Trash never purges.
 A change that would fall outside answers false (or an empty id) and changes nothing. Needs `inventory.write`.
 
 ### Restraints (not yet public)

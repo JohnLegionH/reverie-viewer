@@ -395,6 +395,18 @@ public sealed class InventoryModel
         return changed;
     }
 
+    /// <summary>Shows a change the grid has been sent but may not have applied yet: a folder's new name, an item's new description.</summary>
+    public void ShowLocally(InventoryChanged change)
+    {
+        lock (_gate)
+        {
+            foreach (var parent in change.Folders.Select(f => f.ParentId).Concat(change.Items.Select(i => i.ParentId)))
+                if (_inFlight.Contains(parent))
+                    _staleAnswer.Add(parent);   // that answer predates the change
+        }
+        Apply(change);
+    }
+
     /// <summary>Drops what is known of a folder's contents and asks for them again (after a command, so the grid's answer settles what the folder holds).</summary>
     public bool Invalidate(Guid folderId)
     {

@@ -516,6 +516,7 @@ public partial class NotificationListPanel : VBoxContainer
         Rows = new VBoxContainer { Name = "rows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         Rows.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(Rows);
+        FloaterFrame.MakeLongList(scroll, Rows);
         AddChild(scroll);
     }
 

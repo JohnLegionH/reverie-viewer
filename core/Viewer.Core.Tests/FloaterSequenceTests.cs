@@ -56,9 +56,14 @@ public class FloaterSequenceTests
         private readonly Random _random;
         private readonly Store _store = new();
         private readonly Dictionary<string, UiRect> _dragged = new();
+        // windows whose size a drag set: content never grows one again
+        private readonly HashSet<string> _sized = new();
         private readonly Dictionary<string, UiSize> _sizes = new();
         // windows the person placed that are shown grown to their content just now: where the fit left them
         private readonly Dictionary<string, UiRect> _grown = new();
+        // where a move or resize left a window, which it shows until something places it again (the person's place may be larger:
+        // a size the view was squeezing when they moved it is still theirs)
+        private readonly Dictionary<string, UiRect> _left = new();
         private SettingsFloaterPlaces _places = null!;
         private FloaterManager _m = null!;
         private UiRect _view = Views[0];
@@ -83,6 +88,7 @@ public class FloaterSequenceTests
             foreach (var spec in Specs)
                 _m.Register(spec);
             _grown.Clear();
+            _left.Clear();
             Dock();
         }
 
@@ -98,7 +104,11 @@ public class FloaterSequenceTests
         {
             for (_step = 1; _step <= Steps; _step++)
             {
+                var (view, dock) = (_view, _dock);
                 Step();
+                // a view or a dock that changed has placed every window again: none still shows where a move left it
+                if (view != _view || dock != _dock)
+                    _left.Clear();
                 Check();
             }
         }
@@ -107,7 +117,7 @@ public class FloaterSequenceTests
         {
             var spec = Specs[_random.Next(Specs.Length)];
             string id = spec.Id;
-            int op = _random.Next(_drags ? 14 : 11);
+            int op = _random.Next(_drags ? 16 : 11);
             if (!_drags && op >= 9)
                 op += 3;   // past the drag operations
             _did = $"op {op} on {id}";
@@ -129,7 +139,9 @@ public class FloaterSequenceTests
                 case 7: _m.SavePlaces(); Load(); break;
                 case 8: _m.Toggle(id); break;
                 case 12:
-                    if (_m.FitToContent(id, _random.Next(100, 1400), _random.Next(100, 1400)) && _dragged.ContainsKey(id))
+                    bool grew = _m.FitToContent(id, _random.Next(100, 1400), _random.Next(100, 1400));
+                    Assert.False(grew && _sized.Contains(id), $"seed {_seed} step {_step}: contents grew {id}, whose size was dragged");
+                    if (grew && _dragged.ContainsKey(id))
                         _grown[id] = _m.RectOf(id)!.Value;
                     break;
                 case 13:
@@ -142,15 +154,29 @@ public class FloaterSequenceTests
                 default:
                     if (_m.RectOf(id) is not { } before)
                         break;
-                    if (op == 11)
-                        _m.ResizeBy(id, ResizeEdges.Right | ResizeEdges.Bottom, before, _random.Next(-200, 200), _random.Next(-200, 200));
+                    bool resize = op is 11 or 14 or 15;
+                    _m.SavePlaces();
+                    var wanted = _places.Get(id)!.Value;   // where it is wanted before the change
+                    if (resize)
+                        // 14 and 15 drag well inwards, to less than the contents
+                        _m.ResizeBy(id, ResizeEdges.Right | ResizeEdges.Bottom, before,
+                            op == 11 ? _random.Next(-200, 200) : -_random.Next(200, 900), op == 11 ? _random.Next(-200, 200) : -_random.Next(200, 900));
                     else
                         _m.Move(id, _random.Next(0, (int)_view.W), _random.Next(0, (int)_view.H));
                     // a minimized bar dragged about goes back on restore: not a place
                     if (!_m.IsMinimized(id) && _m.RectOf(id) is { } after && after != before)
                     {
-                        _dragged[id] = after;
+                        // a move keeps the size the window had, or was to have where the view squeezes it; a resize sets both
+                        // and an axis a resize did not change keeps the person's size and place on it
+                        bool across = !resize || after.W == before.W, down = !resize || after.H == before.H;
+                        bool was = _dragged.ContainsKey(id);
+                        _dragged[id] = new UiRect(
+                            resize && across && was ? wanted.X : after.X, resize && down && was ? wanted.Y : after.Y,
+                            across ? Math.Max(after.W, wanted.W) : after.W, down ? Math.Max(after.H, wanted.H) : after.H);
+                        _left[id] = after;
                         _grown.Remove(id);
+                        if (resize)
+                            _sized.Add(id);
                     }
                     break;
             }
@@ -169,21 +195,28 @@ public class FloaterSequenceTests
                     {
                         var own = Fitted(spec, place);
                         // grown to its content it is where the fit left it, above the dock; anything that places it again ends that
-                        if (_grown.TryGetValue(id, out var grown) && r == grown && r != own)
+                        if (_left.TryGetValue(id, out var left) && r == left)
                         {
-                            Assert.True(r.W >= own.W && r.H >= own.H, $"{at}: shown {r}, smaller than dragged {place}");
+                        }
+                        else if (_grown.TryGetValue(id, out var grown) && r == grown && r != own)
+                        {
+                            // never smaller than it showed before: the person's size, or where a move left it squeezed, that
+                            var floor = _left.TryGetValue(id, out var squeezed) ? squeezed : own;
+                            Assert.True(r.W >= floor.W && r.H >= floor.H, $"{at}: shown {r}, smaller than {floor}, dragged {place}");
                             if (r.H > own.H && _dock is { } rest && Math.Min(rest, _view.H) >= 240)
                                 Assert.True(r.Bottom <= rest, $"{at}: grown, ends at {r.Bottom}");
                         }
                         else
                         {
                             _grown.Remove(id);
+                            _left.Remove(id);
                             Assert.True(r == own, $"{at}: shown {r}, dragged {place}");
                         }
                     }
                     if (!_m.IsOpen(id))
                     {
                         _grown.Remove(id);
+                        _left.Remove(id);
                         Assert.True(saved == place, $"{at}: saved {saved}, dragged {place}");
                     }
                     continue;

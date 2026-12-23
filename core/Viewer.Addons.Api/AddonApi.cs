@@ -123,6 +123,8 @@ public interface IAddonInventoryWriter
     /// <summary>A link in <paramref name="folder"/> to the item <paramref name="target"/> with the description given.</summary>
     Task<bool> LinkAsync(Guid folder, Guid target, string description);
     Task<bool> RenameFolderAsync(Guid folder, string name);
+    /// <summary>(Interface 0.6, not yet public.) Changes the description of an item inside the add-on's folder.</summary>
+    Task<bool> SetDescriptionAsync(Guid item, string description) => Task.FromResult(false);
     /// <summary>Moves an item or a folder inside the add-on's folder to the Trash.</summary>
     Task<bool> MoveToTrashAsync(Guid id, bool isFolder);
 }
@@ -682,6 +684,10 @@ public sealed class AddonTextField(string id) : AddonControl(id)
     public void Submit() => Submitted?.Invoke();
     /// <summary>The viewer calls this when the user presses Esc in the field.</summary>
     public void Cancel() => Cancelled?.Invoke();
+    /// <summary>Raised when the keyboard leaves the field, however it left.</summary>
+    public event Action? Left;
+    /// <summary>The viewer calls this when the field loses the keyboard.</summary>
+    public void Leave() => Left?.Invoke();
     /// <summary>Asks the viewer to put the keyboard in this field.</summary>
     public void Focus() { FocusRequests++; FocusRequested?.Invoke(); }
 }
@@ -698,4 +704,28 @@ public sealed class AddonDropZone(string id) : AddonControl(id)
 public sealed class AddonButtonRow(string id, params AddonButton[] buttons) : AddonControl(id)
 {
     public IReadOnlyList<AddonButton> Buttons { get; } = buttons;
+}
+
+/// <summary>(Interface 0.6, not yet public.) One page of <see cref="AddonTabs"/>: an id, the tab's title and its controls, top down.</summary>
+public sealed record AddonTabPage(string Id, string Title, IReadOnlyList<AddonControl> Controls);
+
+/// <summary>
+/// (Interface 0.6, not yet public.) Pages of controls behind a row of tabs. The controls before it in the window stay above the
+/// tabs; each page fills the room below and scrolls on its own when the window is too small for it. <see cref="Selected"/> is the
+/// page shown.
+/// </summary>
+public sealed class AddonTabs(string id, params AddonTabPage[] pages) : AddonControl(id)
+{
+    private int _selected;
+    public IReadOnlyList<AddonTabPage> Pages { get; } = pages;
+    public int Selected { get => _selected; set { _selected = value; Raise(); } }
+    public event Action<int>? Chosen;
+    /// <summary>The viewer calls this when the user picks a tab.</summary>
+    public void Choose(int index) { _selected = index; Chosen?.Invoke(index); }
+}
+
+/// <summary>(Interface 0.6, not yet public.) A list that may grow long: its controls, top down, scrolling inside the room the page has left for it.</summary>
+public sealed class AddonList(string id, params AddonControl[] controls) : AddonControl(id)
+{
+    public IReadOnlyList<AddonControl> Controls { get; } = controls;
 }

@@ -136,44 +136,15 @@ public partial class TestRender
                 else
                     fails.Add($"the Preferences button {name} is not found");
         }
-        // the Preferences window keeps the size it had before the Updates and Confirmations sections were added to General: the window opens at
-        // the size its General page needs without them (they scroll inside it), so its rectangle equals what the page without them gives,
-        // and it never covers the dock where the page without them did not
-        if (shell.FindChild("floater_" + PreferencesFeature.FloaterId, true, false) is not FloaterFrame prefsFrame
-            || prefsFrame.FindChild("section_updates", true, false) is not Control updatesSection
-            || prefsFrame.FindChild("section_confirm", true, false) is not Control confirmSection
-            || shell.Shell.Floaters.RectOf(PreferencesFeature.FloaterId) is not { } actualRect || shell.Shell.Floaters.SpecOf(PreferencesFeature.FloaterId) is not { } prefsSpec)
-            fails.Add("the Preferences window, its Updates or Confirmations section, its place or its spec was not found: the window size check could not run");
+        // the Preferences window is never wider than 700 units, and at 1920x1080 and 100 % it stands clear of the dock
+        if (shell.FindChild("floater_" + PreferencesFeature.FloaterId, true, false) is not FloaterFrame prefsFrame)
+            fails.Add("the Preferences window was not found: its size check could not run");
         else
         {
-            var withSection = prefsFrame.NeededSize();
-            updatesSection.Visible = false;
-            confirmSection.Visible = false;
-            var without = prefsFrame.NeededSize();
-            updatesSection.Visible = true;
-            confirmSection.Visible = true;
-            if (Math.Abs(withSection.X - without.X) > 0.5f || Math.Abs(withSection.Y - without.Y) > 0.5f)
-                fails.Add($"the Preferences window asks for {withSection} with the scrolling sections and {without} without them: they must scroll, not size the window");
-            // at 1920x1080 and 100 % the window stands clear of the dock
+            if (prefsFrame.Size.X > 700.5f)
+                fails.Add($"the Preferences window is {prefsFrame.Size.X:F0} wide, more than 700");
             if (w == 1920 && h == 1080 && pct == 100 && Rect("dock") is { } dockHere && prefsFrame.GetGlobalRect().Intersects(dockHere))
                 fails.Add($"the Preferences window {prefsFrame.GetGlobalRect()} overlaps the dock {dockHere}");
-            // the same manager arithmetic as the viewer's, run on the page without the section
-            var reference = new FloaterManager();
-            reference.Register(prefsSpec);
-            reference.SetBounds(shell.Shell.Floaters.Bounds);
-            reference.SetDockTop(Rect("dock")?.Position.Y);
-            reference.Open(PreferencesFeature.FloaterId);
-            reference.FitToContent(PreferencesFeature.FloaterId, without.X, without.Y);
-            var refRect = reference.RectOf(PreferencesFeature.FloaterId)!.Value;
-            if (Math.Abs(refRect.W - actualRect.W) > 0.5f || Math.Abs(refRect.H - actualRect.H) > 0.5f)
-                fails.Add($"the Preferences window is {actualRect.W}x{actualRect.H} with the scrolling sections, {refRect.W}x{refRect.H} without them");
-            if (Rect("dock") is { } dockNow)
-            {
-                var framed = prefsFrame.GetGlobalRect();
-                var wasAt = new Rect2(framed.Position.X, framed.Position.Y, refRect.W, refRect.H);   // the window as it would be, at the place it has
-                if (framed.Intersects(dockNow) && !wasAt.Intersects(dockNow))
-                    fails.Add($"the Preferences window {framed} covers the dock {dockNow}, which the window without the scrolling sections {wasAt} does not");
-            }
         }
         _result["ui_chrome"] = new Dictionary<string, object?>
         {

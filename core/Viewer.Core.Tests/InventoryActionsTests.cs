@@ -76,6 +76,16 @@ public class InventoryActionsTests
     }
 
     [Fact]
+    public void A_folder_renamed_and_shown_at_once_is_not_read_again()
+    {
+        var r = new Rig();
+        Assert.True(r.Actions.RenameFolderShown(MineSub, "Sub:CY").Submitted);
+        Assert.IsType<InventoryFolderRenameIntent>(Assert.Single(r.Submitted));
+        Assert.Equal("Sub:CY", r.Model.Folder(MineSub)!.Name);
+        Assert.Empty(r.Requests);
+    }
+
+    [Fact]
     public void With_nothing_selected_a_new_folder_goes_under_my_inventory()
     {
         var r = new Rig();

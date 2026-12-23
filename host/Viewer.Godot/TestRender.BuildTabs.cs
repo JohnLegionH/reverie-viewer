@@ -162,7 +162,7 @@ public partial class TestRender
         }
     }
 
-    private void CheckAllInView(FloaterFrame frame, EditPanel panel, string tag, Dictionary<string, float> heights)
+    private void CheckAllInView(FloaterFrame frame, Control panel, string tag, Dictionary<string, float> heights)
     {
         var outer = frame.GetGlobalRect();
         foreach (var scroll in frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(s => s.IsVisibleInTree()))

@@ -134,7 +134,7 @@ public partial class ShellRoot : Control
             AddFrame(spec);
         shell.Floaters.Changed += SyncFloaters;
         // a window is made large enough for its content each time it opens, so a closed one is measured again at its next opening
-        shell.Floaters.Closed += id => { _fitted.Remove(id); _fitDue.Remove(id); };
+        shell.Floaters.Closed += id => { _fitted.Remove(id); _fitDue.Remove(id); _resizeEnded.Remove(id); };
 
         ModalLayer = new Control { Name = "modal_layer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 200 };
         ModalLayer.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -756,6 +756,15 @@ public partial class ShellRoot : Control
             frame.SetContent(box);
         }
         _frames[spec.Id] = frame;
+        // contents that arrive after a window was sized for them size it again, a few frames on
+        frame.ContentGrew += () => { if (Shell.Floaters.IsOpen(spec.Id)) _fitDue.TryAdd(spec.Id, Engine.GetProcessFrames() + FitAfterFrames); };
+        frame.EdgeDragEnded += () =>
+        {
+            if (!Shell.Floaters.IsOpen(spec.Id))
+                return;
+            _resizeEnded.Add(spec.Id);
+            _fitDue[spec.Id] = Engine.GetProcessFrames() + FitAfterFrames;
+        };
         _floaterLayer.AddChild(frame);
     }
 
@@ -831,6 +840,8 @@ public partial class ShellRoot : Control
     // windows opened this run that are measured for their content a few frames after they first show: on the first frame wrapped
     // text has no width yet and asks for far more height than it will take
     private readonly Dictionary<string, ulong> _fitDue = new();
+    // of those, the ones whose edge the person has just let go of
+    private readonly HashSet<string> _resizeEnded = new();
     private const ulong FitAfterFrames = 3;
 
     private void FitOpenedWindows()
@@ -842,11 +853,19 @@ public partial class ShellRoot : Control
         {
             if (now < due)
                 continue;
+            // measuring shows each page of a tabbed window in turn: not while a button is down on one
+            if (_frames.TryGetValue(id, out var pressed) && pressed.Held)
+                continue;
             _fitDue.Remove(id);
             if (Shell.Floaters.IsOpen(id) && _frames.TryGetValue(id, out var frame))
             {
+                if (Shell.Floaters.IsMinimized(id))
+                    continue;
+                float least = frame.NeededSize(shortLists: true).Y;
                 var need = frame.NeededSize();
-                Shell.Floaters.FitToContent(id, need.X, need.Y);
+                if (_resizeEnded.Remove(id))
+                    Shell.Floaters.MeasuredAfterResize(id, need.X, need.Y, least);
+                Shell.Floaters.FitToContent(id, need.X, need.Y, least);
             }
         }
     }

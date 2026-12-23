@@ -262,21 +262,21 @@ try {
     # a window's place and size: closed and opened again, then left open for the restart below
     [void](Api $v "windows" '{"action":"open","name":"preferences"}')
     [void](Api $v "windows" '{"action":"move","name":"preferences","x":300,"y":140}')
-    [void](Api $v "windows" '{"action":"resize","name":"preferences","w":760,"h":580}')
+    [void](Api $v "windows" '{"action":"resize","name":"preferences","w":660,"h":580}')
     $placed = @((Api $v "windows" '{"action":"state"}').open | Where-Object { $_.id -eq "preferences" })
     [void](Api $v "windows" '{"action":"close","name":"preferences"}')
     $reopened = @((Api $v "windows" '{"action":"open","name":"preferences"}').open | Where-Object { $_.id -eq "preferences" })
-    $wantRect = "300,140,760,580"
+    $wantRect = "300,140,660,580"
     Record "window_reopens" ($placed.Count -eq 1 -and ($placed[0].rect -join ",") -eq $wantRect -and $reopened.Count -eq 1 -and ($reopened[0].rect -join ",") -eq $wantRect) `
         "placed [$(@($placed | ForEach-Object { $_.rect -join ',' }))], opened again at [$(@($reopened | ForEach-Object { $_.rect -join ',' }))]"
     [void](Api $v "windows" '{"action":"move","name":"preferences","x":320,"y":160}')
 
     # the overrider's set editor at its default size (a new run's settings: no remembered place)
-    $ed = Api $v "windows" '{"action":"open","name":"addon.ao.editor"}'
+    $ed = Api $v "windows" '{"action":"open","name":"addon.ao.main"}'
     Start-Sleep -Milliseconds 1200
-    $fit = Api $v "windows" '{"action":"fit","name":"addon.ao.editor"}'
+    $fit = Api $v "windows" '{"action":"fit","name":"addon.ao.main"}'
     Record "ao_editor_fits" ($ed.done -and $fit -and @($fit.problems).Count -eq 0) "editor open $($ed.done) at [$($fit.rect -join ',')]; problems: [$(@($fit.problems) -join '; ')]"
-    [void](Api $v "windows" '{"action":"close","name":"addon.ao.editor"}')
+    [void](Api $v "windows" '{"action":"close","name":"addon.ao.main"}')
 
     # the inventory sorted by date, kept for the restart below
     $sorted = Api $v "inventory_view" '{"action":"sort","sort":"date"}'
@@ -286,7 +286,7 @@ $v = Start-Viewer "offline-2"
 if (-not $v) { Record "start again" $false "no automation token file within $StartSeconds s"; exit 1 }
 try {
     $again = @((Api $v "windows" '{"action":"open","name":"preferences"}').open | Where-Object { $_.id -eq "preferences" })
-    Record "window_after_restart" ($again.Count -eq 1 -and ($again[0].rect -join ",") -eq "320,160,760,580") "left open at quit at [320,160,760,580]; after the restart it opened at [$(@($again | ForEach-Object { $_.rect -join ',' }))]"
+    Record "window_after_restart" ($again.Count -eq 1 -and ($again[0].rect -join ",") -eq "320,160,660,580") "left open at quit at [320,160,660,580]; after the restart it opened at [$(@($again | ForEach-Object { $_.rect -join ',' }))]"
     $view = Api $v "inventory_view" '{"action":"state"}'
     Record "sort_after_restart" ($sorted.sort -eq "ByDate" -and $view.sort -eq "ByDate" -and ($view.stored -band 1) -eq 1) "sorted before quit: $($sorted.sort); after the restart the window shows $($view.sort) (stored InventorySortOrder $($view.stored))"
     [void](Api $v "inventory_view" '{"action":"sort","sort":"name"}')   # the run's own settings: back to the default
@@ -329,7 +329,7 @@ if ($Live) {
             $shots = Join-Path $Sandbox "windows"
             New-Item -ItemType Directory -Force -Path $shots | Out-Null
             $mainBad = @(); $mainRows = @()
-            foreach ($id in @("inventory", "preferences", "addon.ao.editor", "nearby_chat", "conversations", "people", "world_map", "appearance", "outfits", "about_land", "personal_lighting")) {
+            foreach ($id in @("inventory", "preferences", "addon.ao.main", "nearby_chat", "conversations", "people", "world_map", "appearance", "outfits", "about_land", "personal_lighting")) {
                 $o = Api $v "windows" (@{ action = "open"; name = $id })
                 if (-not $o.done) { $mainRows += "  $id`: did not open"; continue }
                 Start-Sleep -Milliseconds 1500
@@ -346,7 +346,7 @@ if ($Live) {
             if ($InventoryWrites) {
                 # the AO set editor: New set asks for a name with the keyboard in the field; Esc closes it; Enter makes the set, which is then listed and picked
                 $name = "Check set " + (Get-Date -Format "HHmmss")
-                [void](Api $v "windows" '{"action":"open","name":"addon.ao.editor"}')   # a person presses New set in the open editor
+                [void](Api $v "windows" '{"action":"open","name":"addon.ao.main"}')   # a person presses New set in the open editor
                 Start-Sleep -Milliseconds 800
                 $ask = Api $v "overrider" '{"action":"newset_ask"}'
                 # the real keys through the engine's input path: the keyboard must be in the prompt's field, Enter must reach it

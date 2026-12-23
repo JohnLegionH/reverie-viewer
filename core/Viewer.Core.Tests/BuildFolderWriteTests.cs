@@ -47,7 +47,7 @@ public sealed class BuildFolderWriteTests
                 "foreach ($n in 'Viewer.MediaHelper.exe','Viewer.MediaHelper.dll','Viewer.MediaHelper.deps.json','Viewer.MediaHelper.runtimeconfig.json') { [IO.File]::WriteAllText((Join-Path $DataFolder $n), 'new') }",
                 "Write-Output 'stand-in helper step'",
                 "exit 0") + "\r\n");
-            foreach (var guard in new[] { "assert-joltc.ps1", "assert-no-linden.ps1" })
+            foreach (var guard in new[] { "assert-joltc.ps1", "assert-no-linden.ps1", "assert-locale-addin.ps1" })
                 File.WriteAllText(Path.Combine(Tools, guard), "Write-Output 'stand-in guard'\r\nexit 0\r\n");
             foreach (var read in new[] { "core/Viewer.Core/Identity/ViewerIdentity.cs", "core/Viewer.Core/Viewer.Core.csproj" })   // package.ps1 reads these
                 Write(Path.Combine(Root, read), File.ReadAllText(Path.Combine(TestPaths.RepoRoot, read)));

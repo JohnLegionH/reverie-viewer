@@ -70,7 +70,8 @@ public partial class Main
         var controls = new List<object>();
         foreach (var def in PreferenceCatalog.OfPage(which))
         {
-            if (view.ControlFor(def.Key) is not { } c)
+            // a setting on another tab of the category is not part of what is showing
+            if (PreferenceTabs.Find(def.Key)?.Tab != prefs.CurrentTab || view.ControlFor(def.Key) is not { } c)
                 continue;
             var r = c.GetGlobalRect();
             controls.Add(new
@@ -79,7 +80,7 @@ public partial class Main
                 top = (int)(r.Position.Y - visible.Position.Y),
                 bottom = (int)(r.End.Y - visible.Position.Y),
                 visible = c.IsVisibleInTree() && r.Position.Y >= visible.Position.Y && r.End.Y <= visible.End.Y + 0.5f,
-                collapsed = !c.IsVisibleInTree(),   // inside a section that is closed: not meant to be seen until it is opened
+                collapsed = false,
             });
         }
         var window = prefs.GetGlobalRect();

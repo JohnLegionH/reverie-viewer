@@ -260,6 +260,8 @@ Reverie reads the sets from the **#AO** folder inside the **#Firestorm** folder 
 
 If no sets are found, the AO window says so.
 
+These options and the order are stored the way Firestorm stores them, so a change made in one viewer shows in the other. Options Reverie does not know are kept. Firestorm's **Be smart** option has no control here, and Reverie does not act on it.
+
 ### Switch it on and off
 
 - Click the **AO** button on the dock. A click turns it on or off.
@@ -267,23 +269,32 @@ If no sets are found, the AO window says so.
 
 ### Use it
 
-1. Open **Me > Animation Overrider**. This is the sets editor.
-2. Press **On/off switch and stand controls...** to open the small **Animation Overrider** window.
-3. In the small window, tick **Use my animation set**.
-4. Choose a set in **Set:**.
-5. Press **Previous** or **Next** to change the animation of what your avatar is doing now, such as the stand.
-6. If you changed the folders in your inventory, press **Read my sets again**.
+1. Open **Me > Animation Overrider**, or choose **Edit sets...** from the **AO** button's menu.
+2. Tick **Use my animation set** at the top.
+3. Choose a set in **Set:**.
+4. On the **Animations** tab, press **Previous** or **Next** to change the animation of what your avatar is doing now, such as the stand.
 
-![The animation overrider's sets editor](../../fixtures/ui/golden-ui-addon-ao-classic-vulkan.png)
+The window has the switch and the set list at the top, and two tabs below them. It remembers its place, size, tab and state.
 
-### Edit sets
+![The animation overrider's window](../../fixtures/ui/golden-ui-addon-ao-classic-vulkan.png)
 
-In the sets editor:
+### The Animations tab
 
+- Choose a state in **State:**. The number beside each state is how many animations it has.
+- Its animations are listed in the order they play. Press the ▶ button beside a name to try it. **Remove** moves it to the Trash.
+- Drop animations or a folder from your inventory onto the drop area to add them to that state.
+- To change the order, press an animation's ▶ button to choose it, then press **Move up** or **Move down**.
+- **Cycle** makes the state change from one animation to the next. **Random order** picks them at random while Cycle is on.
+- **Cycle time in seconds** is how long each one plays (0 to 999; 0 means no timed change). It is saved when you press Enter or leave the box; anything else in the box goes back to the saved time. A set or state name, with its options, can be at most 63 characters.
+
+### The Sets tab
+
+- **Set to edit:** picks the set being edited.
+- **Default set** makes the set the one used when you log in. **Override sits** replaces the sit animation with the set's. **Disable stands in mouselook** stops the set's stand in mouselook.
 - **New set**, **Copy**, **Rename** and **Remove set** work on sets. New set, Copy and Rename ask for a name. Type it and press Enter. Esc cancels. A name cannot contain a colon, and no two sets may share a name.
 - Remove set moves the set to the Trash, after a question.
-- **Animations of:** shows the animations of one state. Press the ▶ button beside a name to try it. **Remove** moves it to the Trash.
-- Drop animations or a whole folder from your inventory onto the drop area to add them. A list shows where each animation will go. Check it, then press **Add**. Nothing changes before that.
+- Drop animations or a whole folder from your inventory onto the drop area to import them. A list shows where each animation will go. Check it, then press **Add**. Nothing changes before that.
+- If you changed the folders in your inventory, press **Read my sets again**.
 
 ## Not in Reverie yet
 

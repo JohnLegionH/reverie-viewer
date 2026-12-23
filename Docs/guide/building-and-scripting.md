@@ -49,7 +49,7 @@ A line under the tools tells you what the mouse does with the tool you have. It 
 
 With **Create** the window shows fifteen shape buttons: **Cube**, **Prism**, **Pyramid**, **Tetrahedron**, **Cylinder**, **Hemicylinder**, **Cone**, **Hemicone**, **Sphere**, **Hemisphere**, **Torus**, **Tube**, **Ring**, **Tree** and **Grass**. Press one, then click the ground or an object. A shape you make arrives selected. A tree or a patch of grass does not: the region picks a kind of tree or grass at random, and a patch of grass comes in a random size.
 
-- **Keep Tool selected**: stay in Create after each placement. Otherwise the tool goes back to Edit. The size of a new shape is set in Preferences > Building.
+- **Keep Tool selected**: stay in Create after each placement. Otherwise the tool goes back to Edit. The size of a new shape is set in Preferences > Building > Shape.
 - **Copy selection**: the next click places a copy of what you have selected instead of a new shape. Pressing a shape button turns it off again. Nothing is copied if you have nothing selected.
 - **Center Copy** and **Rotate Copy**: only while Copy selection is ticked. Center Copy is on by default. They decide how the copy sits at the click.
 

@@ -70,14 +70,14 @@ public partial class TestRender
     public static readonly string[] UiScenes =
     [
         "inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
-        "permission", "inspect", "land", "preferences", "preferences-general", "preferences-graphics", "preferences-chat", "preferences-moveview",
-        "preferences-privacy", "preferences-cache", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-open", "preferences-sound-open-150", "preferences-sound-open-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "build",
+        "permission", "inspect", "land", 
+        "preferences", "preferences-150", "preferences-200", "preferences-general", "preferences-general-150", "preferences-general-200", "preferences-general-nametags", "preferences-general-nametags-150", "preferences-general-nametags-200", "preferences-chat", "preferences-chat-150", "preferences-chat-200", "preferences-interface-colors", "preferences-interface-colors-150", "preferences-interface-colors-200", "preferences-interface-size", "preferences-interface-size-150", "preferences-interface-size-200", "preferences-graphics", "preferences-graphics-150", "preferences-graphics-200", "preferences-graphics-advanced", "preferences-graphics-advanced-150", "preferences-graphics-advanced-200", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-media", "preferences-sound-media-150", "preferences-sound-media-200", "preferences-sound-viewer", "preferences-sound-viewer-150", "preferences-sound-viewer-200", "preferences-sound-chat", "preferences-sound-chat-150", "preferences-sound-chat-200", "preferences-sound-world", "preferences-sound-world-150", "preferences-sound-world-200", "preferences-cache", "preferences-cache-150", "preferences-cache-200", "preferences-moveview", "preferences-moveview-150", "preferences-moveview-200", "preferences-moveview-movement", "preferences-moveview-movement-150", "preferences-moveview-movement-200", "preferences-moveview-mouselook", "preferences-moveview-mouselook-150", "preferences-moveview-mouselook-200", "preferences-privacy", "preferences-privacy-150", "preferences-privacy-200", "preferences-building", "preferences-building-150", "preferences-building-200", "preferences-building-surface", "preferences-building-surface-150", "preferences-building-surface-200", "preferences-building-owner", "preferences-building-owner-150", "preferences-building-owner-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "build",
         "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
-        "gestures-used", "addons", "addon-ao", "addon-rlv",
+        "gestures-used", "addons", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv",
         "upload-image", "upload-bulk", "upload-model", "upload-model-textures", "upload-model-textures-150", "upload-model-textures-200", "upload-model-refused", "upload-model-refused-150", "upload-model-refused-200", "upload-model-rig-ok", "upload-model-rig-ok-150", "upload-model-rig-ok-200", "upload-model-rig-warn", "upload-model-rig-warn-150", "upload-model-rig-warn-200", "upload-model-rig-refused", "upload-model-rig-refused-150", "upload-model-rig-refused-200", "upload-model-rig-avatar", "upload-model-rig-avatar-150", "upload-model-rig-avatar-200", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
-        "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", "preferences-general-updates", "preferences-general-updates-150", "preferences-general-updates-200",
+        "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", 
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
         "media-hint-pack", "media-note-novideo", "media-note-packbusy",
@@ -435,16 +435,15 @@ public partial class TestRender
         // "media-settings-sites": the media settings window with its content scrolled to the allowed-sites section
         bool sitesView = scene.StartsWith("media-settings-sites", StringComparison.Ordinal);
         int pct = scene.EndsWith("-150", StringComparison.Ordinal) ? 150 : scene.EndsWith("-200", StringComparison.Ordinal) ? 200 : 100;
-        // "preferences-videopack-<state>": the Sound page with More open, the video pack row in that state (none, installed, downloading or unavailable)
+        // "preferences-videopack-<state>": the Sound page's Media tab, the video pack row in that state (none, installed, downloading or unavailable)
         const string VideoPackScene = "preferences-videopack-";
         string? videoPackState = scene.StartsWith(VideoPackScene, StringComparison.Ordinal) ? scene[VideoPackScene.Length..].Replace("-150", "").Replace("-200", "") : null;
         if (videoPackState is not null)
-            scene = "preferences-sound-open";
-        bool soundOpen = scene.StartsWith("preferences-sound-open", StringComparison.Ordinal);
-        if (scene.StartsWith("preferences-sound", StringComparison.Ordinal))
-            scene = soundOpen ? "preferences-sound" : scene;
+            scene = "preferences-sound-media";
         if (pct != 100 && scene.StartsWith("build", StringComparison.Ordinal))
             scene = scene[..^4];   // a Build case at 150 or 200 %: the same window, drawn larger
+        else if (pct != 100 && scene.StartsWith("addon-ao", StringComparison.Ordinal))
+            scene = scene[..^4];   // the overrider's window at 150 or 200 %
         else if (pct != 100 && scene.StartsWith("media-settings", StringComparison.Ordinal))
             scene = "media-settings";
         else if (pct != 100 && scene.StartsWith("snapshot", StringComparison.Ordinal))
@@ -455,18 +454,14 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal)))
             scene = scene[..^4];
-        else if (pct != 100 && (scene.StartsWith("update-", StringComparison.Ordinal) || scene.StartsWith("preferences-general-", StringComparison.Ordinal)))
+        else if (pct != 100 && (scene.StartsWith("update-", StringComparison.Ordinal) || (scene.StartsWith("preferences", StringComparison.Ordinal) && videoPackState is null)))
             scene = scene[..^4];
         else if (pct != 100 && scene.StartsWith("upload-model-", StringComparison.Ordinal))
             scene = scene[..^4];
         else if (pct != 100)
-            scene = "preferences-sound";
+            scene = "preferences-sound-media";   // the video pack cases
         if (scene == "media-settings-sites")
             scene = "media-settings";
-        // "preferences-general-updates": the General page scrolled to its Updates section
-        bool updatesView = scene == "preferences-general-updates";
-        if (updatesView)
-            scene = "preferences-general";
         // --tr-ui-small-window: not a larger picture but the same one, the window staying the smallest supported size on screen, so at
         // 150 and 200 percent the layout has that much less room (a by-hand look, not a case of the render set: it has no golden)
         bool smallWindow = OS.GetCmdlineUserArgs().Contains("--tr-ui-small-window");
@@ -491,8 +486,6 @@ public partial class TestRender
             shell.ScaleSink = _ => { };   // the override above stands in for the window's content scale
         rig.Viewport.AddChild(shell);
         var settings = new SettingsService(null);
-        if (soundOpen)
-            settings.SetText(PrefPageView.SoundSectionsKey, "interface,more");
         ThemeStore.Save(settings, "render", ThemeChoice.Default with { Preset = ThemePresets.Classic });   // the stored look the pictures were made with (the Classic preset)
         settings.Set(Settings.DrawDistance, 1024);   // the pictures keep a distance of 1,024 (no level has it: Custom), whatever the default level is
 
@@ -735,7 +728,7 @@ public partial class TestRender
                     else if (scene == "build-contents")
                         rig.Viewport.GuiEmbedSubwindows = true;   // the right-click menu is drawn inside the picture
                 }
-                if (scene is "addons" or "addon-ao" or "addon-rlv")
+                if (scene is "addons" or "addon-rlv" || scene.StartsWith("addon-ao", StringComparison.Ordinal))
                     ExampleAddons(shell, strings, scene);
                 if (scene.StartsWith("upload-", StringComparison.Ordinal))
                     riggedShown = ExampleUploads(shell, scene);
@@ -749,7 +742,12 @@ public partial class TestRender
                 if (videoPackState is not null)
                     prefs.VideoPack = new VideoPackPrefs(() => ExampleVideoPack(videoPackState), () => { }, () => true);
                 if (scene.StartsWith("preferences", StringComparison.Ordinal))
-                    prefs.ShowCategory(scene == "preferences" ? "interface" : scene["preferences-".Length..]);   // "preferences" is the Interface page
+                {
+                    // "preferences" is the Interface page's first tab; then "preferences-<category>" or "preferences-<category>-<tab>"
+                    var parts = scene.Split('-');
+                    string category = parts.Length == 1 ? "interface" : parts[1];
+                    prefs.ShowCategory(category, parts.Length > 2 ? parts[2] : PreferenceTabs.Of(category)[0]);
+                }
                 if (scene.StartsWith("commandlist", StringComparison.Ordinal))
                     ExampleCommandList(shell, settings, prefs, scene);
                 if (scene.StartsWith("hover", StringComparison.Ordinal))
@@ -777,6 +775,7 @@ public partial class TestRender
                     "media-settings" => MediaSettingsWindow.FloaterId,
                     "build" or "build-look" or "build-media" or "build-placement" or "build-search" or "build-contents" or "build-create" or "build-object" or "build-features" or "build-arrange" => EditPanel.FloaterId,
                     "colourpicker" or "texturepicker" or "gridoptions" or "takefolder" or "objectcontents" or "buy" or "objectinfo" or "addons" or "addon-ao" or "addon-rlv" => "",
+                    _ when scene.StartsWith("addon-ao", StringComparison.Ordinal) => "",
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
                     "upload-model" or "upload-model-textures" or "upload-model-refused" => ModelFeature.ModelFloaterId,
@@ -853,27 +852,6 @@ public partial class TestRender
                 sitesScroll.ScrollVertical = (int)(sitesSection.GetGlobalRect().Position.Y - sitesScroll.GetGlobalRect().Position.Y + sitesScroll.ScrollVertical - 6);
             await Frames(4);
         }
-        if (updatesView)
-        {
-            if (shell.FindChild("page_general", true, false) is not PrefPageView general
-                || general.FindChild("section_updates", true, false) is not Control updates)
-                _failures.Add("preferences-general-updates: the Updates section is not found");
-            else
-            {
-                general.ScrollVertical = (int)(updates.GlobalPosition.Y - general.GetGlobalRect().Position.Y + general.ScrollVertical - 6);
-                await Frames(4);
-                var row = general.ControlFor(Settings.CheckForUpdatesAtStart.Key);
-                if (row is null || !general.GetGlobalRect().Encloses(row.GetGlobalRect()))
-                    _failures.Add("preferences-general-updates: the row does not stand wholly inside the page");
-            }
-        }
-        if (scene == "preferences-sound" && soundOpen && shell.FindChild("page_sound", true, false) is PrefPageView soundView
-            && soundView.FindChild("section_more", true, false) is Control moreSection)
-        {
-            // the picture of the opened sections starts at More, so the table of interface sounds is in it
-            soundView.ScrollVertical = (int)(moreSection.GlobalPosition.Y - soundView.GetGlobalRect().Position.Y + soundView.ScrollVertical - 6);
-            await Frames(4);
-        }
         if (newMenuOf is not null)
         {
             newMenuOf.ShowNewMenu(clothing: true);   // the + menu with New Clothes open
@@ -938,10 +916,12 @@ public partial class TestRender
             UploadWindowShowsAll(shell, $"{scene}@{pct}");
         if (scene == "upload-model-textures" && shell.FindChild("include_skin", true, false) is CheckBox { Visible: true })
             _failures.Add("upload-model-textures: an unrigged file offers skin weights");
+        if (scene == "preferences-building-surface")
+            TextureIdShowsInFull(shell, $"{scene}@{pct}");
         var img = rig.Texture.GetImage();
         img.Convert(Image.Format.Rgba8);
-        if (scene == "preferences-sound" && !wrongToken)
-            SoundPageStandard(shell, soundOpen, pct, img);
+        if (scene.StartsWith("preferences-sound", StringComparison.Ordinal) && !wrongToken)
+            SoundPageStandard(shell, scene.Split('-') is { Length: > 2 } soundParts ? soundParts[2] : "volume", pct, img);
         if (loginShown is not null)
             LinkUnderlines(loginShown, img, rig.Viewport.GetVisibleRect().Size);
         Directory.CreateDirectory(_out);
@@ -1075,9 +1055,10 @@ public partial class TestRender
             {
                 floaters.Move(PreferencesFeature.FloaterId, floaters.Bounds.X, floaters.Bounds.Y);
                 floaters.Resize(PreferencesFeature.FloaterId, w, height);
-                foreach (var page in PreferencesPanel.Categories)
+                foreach (var (category, tab) in PreferencesPanel.Categories.SelectMany(c => PreferenceTabs.Of(c).Select(t => (c, t))))
                 {
-                    prefs.ShowCategory(page);
+                    string page = category + "/" + tab;
+                    prefs.ShowCategory(category, tab);
                     await Frames(3);
                     var box = frame.GetGlobalRect();
                     float left = nav.GetGlobalRect().Position.X - box.Position.X;

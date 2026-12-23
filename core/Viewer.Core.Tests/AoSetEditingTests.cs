@@ -100,6 +100,14 @@ public class AoSetEditingTests
             return Task.FromResult(true);
         }
 
+        Task<bool> IAoInventoryWriter.SetDescriptionAsync(Guid item, string description)
+        {
+            Writes.Add($"describe {description}");
+            var held = ItemById[item];
+            ItemById[item] = (held.Folder, held.Item with { Description = description });
+            return Task.FromResult(true);
+        }
+
         Task<bool> IAoInventoryWriter.MoveToTrashAsync(Guid id, bool isFolder)
         {
             Writes.Add($"trash {(isFolder ? "folder" : "item")}");
@@ -319,6 +327,118 @@ public class AoSetEditingTests
         Assert.Equal([link, copy], inv.Trashed);
         Assert.DoesNotContain(inv.Writes, w => w.StartsWith("purge"));
         Assert.Equal(["Beach"], Read(inv).Sets.Select(s => s.Name));
+    }
+
+    // ---------------- options and order, in Firestorm's layout ----------------
+
+    /// <summary>A set as Firestorm writes it, with an option and a folder nobody here knows.</summary>
+    private static (Guid Ao, Guid Set, Guid Standing, Guid[] Links, Guid Group, Guid Track) FirestormSet(Inv inv)
+    {
+        var src = inv.MakeFolder(inv.RootId, "Anims");
+        Guid[] a = [.. new[] { "s1", "g1", "s2", "t1" }.Select(n => inv.Animation(src, n))];
+        var ao = inv.MakeFolder(inv.MakeFolder(inv.RootId, "#Firestorm"), "#AO");
+        var set = inv.MakeFolder(ao, "Club:SO:SM:XY:**");
+        var standing = inv.MakeFolder(set, "Standing:CT12.50:CY:RN:ZZ");
+        var first = inv.LinkTo(standing, a[0], "0");
+        var group = inv.MakeFolder(standing, "Group 1:OR1:QQ");
+        inv.LinkTo(group, a[1], "0");
+        var third = inv.LinkTo(standing, a[2], "2");
+        var track = inv.MakeFolder(standing, "Arms:TR:CY");
+        inv.LinkTo(track, a[3], "0");
+        return (ao, set, standing, [first, third], group, track);
+    }
+
+    [Fact]
+    public void The_options_of_a_set_Firestorm_wrote_are_read()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var lib = new AoLibrary(inv, inv);
+        Assert.Equal(new AoSetOptions(true, true, false, true), lib.SetOptions(f.Set));
+        Assert.Equal(new AoStateOptions(true, true, 12.5f), lib.StateOptions(f.Set, AoStateId.Standing));
+        Assert.Equal(default, lib.StateOptions(f.Set, AoStateId.Walking));   // no folder yet: nothing is on
+    }
+
+    [Fact]
+    public async Task Changing_options_keeps_the_ones_this_viewer_does_not_know_and_Firestorm_reads_the_change()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var lib = new AoLibrary(inv, inv);
+        Assert.True(await lib.SetSetOptionsAsync(f.Set, sitOverride: false, smart: true, mouselookStandDisable: true));
+        Assert.Equal("Club:SM:DM:XY:**", inv.NameOf(f.Set));
+        Assert.True(await lib.SetStateOptionsAsync(f.Set, AoStateId.Standing, cycle: false, random: true, cycleTime: 7f));
+        Assert.Equal("Standing:CT7.00:RN:ZZ", inv.NameOf(f.Standing));
+        var read = Read(inv).Sets.Single();
+        Assert.True(read.Smart && read.MouselookStandDisable && !read.SitOverride);
+        var standing = read.GetState(AoStateId.Standing);
+        Assert.Equal((false, true, 7f), (standing.Cycle, standing.Random, standing.CycleTime));
+    }
+
+    [Fact]
+    public async Task One_set_is_the_default_and_taking_the_mark_off_keeps_the_other_options()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var beach = inv.MakeFolder(f.Ao, "Beach:DM:XY");
+        var lib = new AoLibrary(inv, inv);
+        Assert.True(await lib.SetDefaultSetAsync(beach, true));
+        Assert.Equal("Beach:DM:XY:**", inv.NameOf(beach));
+        Assert.Equal("Club:SO:SM:XY", inv.NameOf(f.Set));
+        Assert.Equal("Beach", Read(inv).DefaultSet?.Name);
+        Assert.True(await lib.SetDefaultSetAsync(beach, false));
+        Assert.Equal("Beach:DM:XY", inv.NameOf(beach));
+        Assert.Null(Read(inv).DefaultSet);
+    }
+
+    [Fact]
+    public void A_states_entries_are_listed_in_play_order_with_tracks_last()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var entries = new AoLibrary(inv, inv).Entries(f.Standing);
+        Assert.Equal([f.Links[0], f.Group, f.Links[1], f.Track], entries.Select(e => e.Id));
+        Assert.Equal([false, true, false, true], entries.Select(e => e.IsGroup || e.IsTrack));
+        Assert.True(entries[3].IsTrack);
+    }
+
+    [Fact]
+    public async Task Moving_an_entry_numbers_the_steps_as_Firestorm_does_and_it_plays_in_that_order()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var lib = new AoLibrary(inv, inv);
+        Assert.True(await lib.MoveAsync(f.Standing, f.Links[1], -1));
+        Assert.Equal("Group 1:OR2:QQ", inv.NameOf(f.Group));
+        Assert.Equal("1", inv.Items(f.Standing).Single(i => i.Id == f.Links[1]).Description);
+        Assert.Equal("0", inv.Items(f.Standing).Single(i => i.Id == f.Links[0]).Description);
+        Assert.Equal("Arms:TR:CY", inv.NameOf(f.Track));
+        Assert.Equal([f.Links[0], f.Links[1], f.Group, f.Track], lib.Entries(f.Standing).Select(e => e.Id));
+        var steps = Read(inv).Sets.Single().GetState(AoStateId.Standing).Steps;
+        Assert.Equal(["s1", "s2", "Group 1"], steps.Select(s => s.Name));
+    }
+
+    [Fact]
+    public async Task A_move_past_either_end_or_of_a_track_writes_nothing()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var lib = new AoLibrary(inv, inv);
+        Assert.Equal(4, lib.Entries(f.Standing).Count);
+        Assert.False(await lib.MoveAsync(f.Standing, f.Links[0], -1));
+        Assert.False(await lib.MoveAsync(f.Standing, f.Links[1], 1));
+        Assert.False(await lib.MoveAsync(f.Standing, f.Track, -1));
+        Assert.Empty(inv.Writes);
+    }
+
+    [Fact]
+    public void A_link_that_leads_to_no_known_animation_is_still_listed_so_it_can_be_removed()
+    {
+        var inv = new Inv();
+        var f = FirestormSet(inv);
+        var broken = Guid.NewGuid();
+        inv.ItemById[broken] = (f.Standing, new AoItem(broken, "gone", "3", true, false, Guid.NewGuid(), Guid.Empty));
+        Assert.Contains(broken, new AoLibrary(inv, inv).Entries(f.Standing).Select(e => e.Id));
     }
 
     // ---------------- Firestorm's layout, both ways ----------------

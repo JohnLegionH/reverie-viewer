@@ -1,0 +1,10 @@
+; Windows only: sets the msvcrt.dll locale to "C" before the engine compiles shaders (native/reverie-locale).
+
+[configuration]
+
+entry_symbol = "reverie_locale_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+
+windows.x86_64 = "res://native_locale/reverie_locale.dll"

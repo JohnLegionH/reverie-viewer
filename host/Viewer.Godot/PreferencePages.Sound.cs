@@ -18,7 +18,7 @@ namespace Viewer.Godot;
 public sealed partial class MaxWidthBox : Container
 {
     /// <summary>The widest the child is made, in interface units.</summary>
-    public float MaxWidth { get; set; } = 620;
+    public float MaxWidth { get; set; } = 500;
 
     private bool _compact;
 
@@ -61,24 +61,30 @@ public sealed partial class MaxWidthBox : Container
 }
 
 /// <summary>
-/// The Preferences > Sound page: a Volume section with one row a level (name, slider, value,
-/// mute), the Options switches, a collapsed More section for the two thresholds, and the interface sounds as a compact table in a section
-/// that is closed until opened. The settings, their keys and their saved values are the catalogue's; only the layout is here.
+/// The Preferences > Sound tabs: Volume (one row a level: name, slider, value, mute; then the option switches), Media (auto-play, own
+/// network, video pack), and the interface sounds as compact tables split by subject over three tabs, with the two thresholds beside the
+/// money and pain sounds. The settings, their keys and their saved values are the catalogue's; only the layout is here.
 /// </summary>
 public sealed partial class PrefPageView
 {
-    /// <summary>The settings key that keeps which of the page's collapsible sections are open (their ids, comma separated).</summary>
-    public const string SoundSectionsKey = "prefs_sound_sections_open";
-
     private static readonly UiSoundSource[] Sources = [UiSoundSource.Grid, UiSoundSource.Off];
     private const float NameColumn = 150;
 
     private void BuildSoundPage(VBoxContainer box)
     {
         var page = PageRoot(box, "sound");
+        switch (Tab)
+        {
+            case "volume": BuildVolumeTab(page); break;
+            case "media": BuildMediaTab(page); break;
+            default: BuildSoundListTab(page); break;
+        }
+    }
 
+    private void BuildVolumeTab(VBoxContainer page)
+    {
         // Volume: one row each (name, slider, value, mute), as the official viewer's Sound & Media tab
-        Section(page, "volume", false, null, null, out var volume);
+        Section(page, "volume", out var volume);
         var rows = new GridContainer { Name = "sound_volumes", Columns = 4, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         rows.AddThemeConstantOverride("h_separation", 10);
         rows.AddThemeConstantOverride("v_separation", 4);
@@ -89,47 +95,61 @@ public sealed partial class PrefPageView
         AddVolumeRow(rows, "music", AudioLevels.Music.Key, AudioLevels.MuteMusic.Key);
         AddVolumeRow(rows, "interface", UiSoundSettings.Volume.Key, UiSoundSettings.MuteAll.Key);
 
-        // Options: plain tick boxes, two to a line, under the volumes in the same section. A heading of their own cost the page the height
-        // of a row, which pushed the closed Interface sounds header out of view once the Music row was added.
-        var optionGrid = new GridContainer { Name = "sound_options", Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        optionGrid.AddThemeConstantOverride("h_separation", 24);
-        optionGrid.AddThemeConstantOverride("v_separation", 4);
-        volume.AddChild(optionGrid);
-        FitOptions = () => FitOptionColumns(optionGrid);
-        Resized += () => FitOptions();
+        // Options: plain tick boxes, one to a line (two to a line is wider than the window has room for)
+        Section(page, "options", out var options);
         foreach (var key in new[] { AudioLevels.CollisionSounds.Key, AudioLevels.GestureSounds.Key, AudioLevels.Mono.Key, UiSoundSettings.MuteWhenMinimized.Key })
-            AddSetting(optionGrid, PreferenceCatalog.Find(key)!);
+            AddSetting(options, PreferenceCatalog.Find(key)!);
         if (_controls.GetValueOrDefault(AudioLevels.Mono.Key) is { } mono)
             mono.TooltipText = _strings.Get("prefs.sound.mono.tip");
+    }
+
+    private void BuildMediaTab(VBoxContainer page)
+    {
+        Section(page, "media", out var media);
+        AddSetting(media, PreferenceCatalog.Find(AudioLevels.MediaAutoPlay.Key)!);
+        AddSetting(media, PreferenceCatalog.Find(AudioLevels.MediaLocalNetwork.Key)!);
         if (_controls.GetValueOrDefault(AudioLevels.MediaAutoPlay.Key) is { } autoPlay)
             autoPlay.TooltipText = _strings.Get("prefs.sound.autoplay.tip");
-
-        // More: what few users change, closed until opened
-        Section(page, "more", true, () => _strings.Get("prefs.sound.more.summary",
-            Convert.ToDouble(_model().Value(PreferenceCatalog.Find(UiSoundSettings.MoneyThreshold.Key)!), System.Globalization.CultureInfo.InvariantCulture).ToString("0.##", System.Globalization.CultureInfo.CurrentCulture),
-            Convert.ToDouble(_model().Value(PreferenceCatalog.Find(UiSoundSettings.HealthThreshold.Key)!), System.Globalization.CultureInfo.InvariantCulture).ToString("0.##", System.Globalization.CultureInfo.CurrentCulture)),
-            null, out var more);
-        AddLabeledSetting(more, PreferenceCatalog.Find(UiSoundSettings.MoneyThreshold.Key)!);
-        AddLabeledSetting(more, PreferenceCatalog.Find(UiSoundSettings.HealthThreshold.Key)!);
-        // a switch of this section: a fifth option beside the others would add a row and push the closed Interface sounds header out of the page
-        AddSetting(more, PreferenceCatalog.Find(AudioLevels.MediaAutoPlay.Key)!);
-        AddSetting(more, PreferenceCatalog.Find(AudioLevels.MediaLocalNetwork.Key)!);
         if (_controls.GetValueOrDefault(AudioLevels.MediaLocalNetwork.Key) is { } localNetwork)
             localNetwork.TooltipText = _strings.Get("prefs.sound.local_network.tip");
-        AddVideoPackRow(more);
+        AddVideoPackRow(media);
+    }
 
-        // Interface sounds: one line a sound, closed until opened, its header saying how many play
-        var all = new Button { Name = "sound_all_" + UiSoundSettings.IdOf(UiSoundSource.Grid), Text = _strings.Get("prefs.sound.all_grid") };
-        all.AccessibilityName = all.Text;
-        all.Pressed += () =>
+    private void BuildSoundListTab(VBoxContainer page)
+    {
+        Section(page, "interface", out var list);
+        if (Tab == "viewer")
         {
-            _model().EditAllSlotSources(UiSoundSource.Grid);
-            _sounds()?.Preload();
-            Sync();
-            RefreshSoundStatus();
-        };
-        Section(page, "interface", true, () => _strings.Get("prefs.sound.summary", _model().InterfaceSoundsOn, PreferencesModel.InterfaceSoundCount), all, out var list);
-        AddInterfaceTable(list);
+            // over all three lists: how many play, and the one button that sets every sound to the grid's
+            var head = new HBoxContainer { Name = "sound_head" };
+            head.AddThemeConstantOverride("separation", 10);
+            var summary = new Label { Name = "sound_summary", ThemeTypeVariation = UiTheme.CaptionLabel, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+            var all = new Button { Name = "sound_all_" + UiSoundSettings.IdOf(UiSoundSource.Grid), Text = _strings.Get("prefs.sound.all_grid") };
+            all.AccessibilityName = all.Text;
+            all.Pressed += () =>
+            {
+                _model().EditAllSlotSources(UiSoundSource.Grid);
+                _sounds()?.Preload();
+                Sync();
+                RefreshSoundStatus();
+            };
+            head.AddChild(summary);
+            head.AddChild(all);
+            list.AddChild(head);
+            _sync["sound_summary"] = () =>
+            {
+                summary.Text = _strings.Get("prefs.sound.summary", _model().InterfaceSoundsOn, PreferencesModel.InterfaceSoundCount);
+                summary.AccessibilityName = summary.Text;
+                summary.TooltipText = summary.Text;
+            };
+            list.AddChild(Caption(_strings.Get("prefs.sound.note.grid"), "sound_note"));
+        }
+        AddInterfaceTable(list, PreferenceTabs.SoundSlots(Tab));
+        if (Tab == "chat")
+        {
+            AddLabeledSetting(list, PreferenceCatalog.Find(UiSoundSettings.MoneyThreshold.Key)!);
+            AddLabeledSetting(list, PreferenceCatalog.Find(UiSoundSettings.HealthThreshold.Key)!);
+        }
         RefreshSoundStatus();
     }
 
@@ -149,9 +169,10 @@ public sealed partial class PrefPageView
         string label = _strings.Get("prefs.sound.videopack.label");
         var row = new HBoxContainer { Name = "row_videopack", Visible = false, TooltipText = _strings.Get("prefs.sound.videopack.tip") };
         row.AddThemeConstantOverride("separation", 10);
-        var caption = new Label { Name = "videopack_label", Text = label, CustomMinimumSize = new Vector2(LabelColumn, 0), AutowrapMode = TextServer.AutowrapMode.Off };
+        // the caption takes only its own width, not the settings' label column, so that the status has the rest of the row
+        var caption = new Label { Name = "videopack_label", Text = label, AutowrapMode = TextServer.AutowrapMode.Off };
         caption.AccessibilityName = label;
-        var status = new Label { Name = "videopack_status", AutowrapMode = TextServer.AutowrapMode.Off, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var status = new Label { Name = "videopack_status", AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };   // wraps in a narrow window
         var button = new Button { Name = "videopack_button", Visible = false };
         button.AccessibilityName = _strings.Get("prefs.sound.videopack.download") + " " + label;   // a name while the row is hidden too
         button.Pressed += VideoPackButtonPressed;
@@ -216,95 +237,24 @@ public sealed partial class PrefPageView
         ReadVideoPack();
     }
 
-    private HashSet<string> OpenSoundSections() =>
-        (_model().Service.GetText(_sectionsKey) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();
-
-    /// <summary>The narrowest a closed section's summary is made, in interface units.</summary>
-    private const float SummaryMinWidth = 48;
-
-    /// <summary>One section: a flat header with a rule under it. A collapsible one has a chevron, is closed until the user opens it (the choice is
-    /// kept), and says in one line what it holds while it is closed; <paramref name="extra"/> sits at the right end of its header.</summary>
-    private void Section(VBoxContainer parent, string id, bool collapsible, Func<string>? summary, Control? extra, out VBoxContainer body, string? titleKey = null)
+    /// <summary>One section: a flat header with a rule under it.</summary>
+    private void Section(VBoxContainer parent, string id, out VBoxContainer body, string? titleKey = null)
     {
         string title = _strings.Get(titleKey ?? (id == "interface" ? "prefs.sound.heading" : "prefs.sound.section." + id));
         var holder = new VBoxContainer { Name = "section_" + id };
         holder.AddThemeConstantOverride("separation", 6);
         var content = new VBoxContainer { Name = "section_" + id + "_body" };
         content.AddThemeConstantOverride("separation", 6);
-        bool open = !collapsible || OpenSoundSections().Contains(id);
-        if (!collapsible)
-        {
-            var heading = new Label { Name = "section_" + id + "_title", Text = title, ThemeTypeVariation = UiTheme.TitleLabel };
-            heading.AccessibilityName = title;
-            holder.AddChild(heading);
-        }
-        else
-        {
-            var head = new HBoxContainer { Name = "section_" + id + "_header" };
-            head.AddThemeConstantOverride("separation", 10);
-            var toggle = new Button
-            {
-                Name = "section_" + id + "_toggle", Text = title, ToggleMode = true, ButtonPressed = open, Alignment = HorizontalAlignment.Left,
-                ThemeTypeVariation = ReverieStyle.SectionHeader, Icon = ReverieIcons.Get(open ? LucideIcons.Down : LucideIcons.Submenu),
-            };
-            toggle.AccessibilityName = title;
-            var line = new Label { Name = "section_" + id + "_summary", ThemeTypeVariation = UiTheme.CaptionLabel, Visible = !open, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, MouseFilter = MouseFilterEnum.Pass };
-            line.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            // the summary takes the room the title leaves (a plain spacer beside it took it all and left the summary a pixel wide)
-            line.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            line.CustomMinimumSize = new Vector2(SummaryMinWidth, 0);   // small: the section title always keeps its whole width, the summary gives way (ending in an ellipsis)
-            var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore, Visible = open };   // keeps the right end clear while the section is open
-            head.AddChild(toggle);
-            head.AddChild(line);
-            head.AddChild(spacer);
-            if (extra is not null)
-                head.AddChild(extra);
-            _sync["section_summary_" + id] = () =>
-            {
-                line.Text = summary!();
-                line.AccessibilityName = line.Text;
-                line.TooltipText = line.Text;   // the whole summary where the line had to be shortened
-            };
-            toggle.Toggled += on =>
-            {
-                content.Visible = on;
-                line.Visible = !on;
-                spacer.Visible = on;
-                toggle.Icon = ReverieIcons.Get(on ? LucideIcons.Down : LucideIcons.Submenu);
-                var now = OpenSoundSections();
-                if (on) now.Add(id); else now.Remove(id);
-                _model().Service.SetText(_sectionsKey, string.Join(",", now.Order()));
-            };
-            holder.AddChild(head);
-        }
+        var heading = new Label { Name = "section_" + id + "_title", Text = title, ThemeTypeVariation = UiTheme.TitleLabel };
+        heading.AccessibilityName = title;
+        holder.AddChild(heading);
         holder.AddChild(new HSeparator { Name = "section_" + id + "_rule", ThemeTypeVariation = ReverieStyle.SectionDivider, MouseFilter = MouseFilterEnum.Ignore });
-        content.Visible = open;
         holder.AddChild(content);
         parent.AddChild(holder);
         body = content;
     }
 
     private static string Percent(double level) => Math.Round(level * 100).ToString("0", System.Globalization.CultureInfo.CurrentCulture) + "%";
-
-    private float _optionsTwoColumnWidth;
-
-    /// <summary>The Options tick boxes stand two to a line while the page has the width for that, and one to a line when it has not
-    /// (a small window at a large interface size), so the page never needs a sideways scroll bar.</summary>
-    private void FitOptionColumns(GridContainer grid)
-    {
-        if (!_compact)
-        {
-            grid.Columns = 2;
-            return;
-        }
-        if (grid.Columns == 2 && NeededWidth > Size.X + 0.5f)
-        {
-            _optionsTwoColumnWidth = NeededWidth;
-            grid.Columns = 1;
-        }
-        else if (grid.Columns == 1 && Size.X + 0.5f >= _optionsTwoColumnWidth)
-            grid.Columns = 2;
-    }
 
     /// <summary>One volume: the name, the slider, the value and the mute button, on one row.</summary>
     private void AddVolumeRow(GridContainer grid, string row, string levelKey, string muteKey)
@@ -363,9 +313,8 @@ public sealed partial class PrefPageView
 
     /// <summary>The interface sounds, one line each: name, source, On, volume and value, Play. A sound the grid has nothing for shows a dim
     /// note in the source column.</summary>
-    private void AddInterfaceTable(VBoxContainer box)
+    private void AddInterfaceTable(VBoxContainer box, IReadOnlyList<string> slots)
     {
-        box.AddChild(Caption(_strings.Get("prefs.sound.note.grid"), "sound_note"));
         var table = new GridContainer { Name = "sound_list", Columns = 6, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         table.AddThemeConstantOverride("h_separation", 8);
         table.AddThemeConstantOverride("v_separation", 4);
@@ -376,7 +325,7 @@ public sealed partial class PrefPageView
             table.AddChild(head);
         }
         string[] sourceTexts = Sources.Select(s => _strings.Get("prefs.sound.source." + UiSoundSettings.IdOf(s))).ToArray();
-        foreach (var info in UiSoundCatalog.All)
+        foreach (var info in slots.Select(name => UiSoundCatalog.All.Single(i => i.KeyName == name)))
         {
             var slot = info.Slot;
             string key = info.KeyName;
