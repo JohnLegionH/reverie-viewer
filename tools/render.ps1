@@ -14,6 +14,8 @@
 #   negative_<backend>      the same with a 40 m hill raised through the core: the diff MUST fail
 #   logincard_<what>_<backend>  the login card at 1152x648: SL's long refusal (card inside the window, above the release line) and the
 #                           two disclosures (panel inside the window), vs their goldens; logincard_long_negative: unbounded status MUST fail
+#   clicks_<backend>        every tick box, button and drop-down of every window in two small views, each clicked once with events given to
+#                           the engine (and one press held while a row arrives): each reacts once, and nothing moves while the button is down
 #   windowfit_<backend>     every window and Preferences page in ten setups: nothing hidden where the view has room; a window that cannot fit says it scrolls
 #   loginscreen_<backend>   the login screen inside the shell, with its theme and a reserved example address (fixtures/ui) vs its golden
 #                           (approved after viewing); loginscreen_negative_<backend>: the pseudo-localised strings, the diff MUST fail
@@ -1194,6 +1196,12 @@ function Invoke-WindowFitCases {
         $r = Invoke-Render $be "prefstabs-$be" "--tr-prefstabs" 600
         $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.prefs_tabs.count -eq 0
         Add-Case "prefstabs_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) "exit $($r.Exit): $(@($r.Json.failures) | Select-Object -First 3)" $r.Seconds
+        # every tick box, button and drop-down of every window, clicked once in a view too small for the windows (--tr-clicks)
+        $table = Join-Path $out "clicks-$be.tsv"
+        $r = Invoke-Render $be "clicks-$be" "`"--tr-clicks=$table`"" 600
+        $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.clicks.clicked -gt 500 -and $r.Json.clicks.faults -eq 0
+        $why = if ($ok) { "$($r.Json.clicks.clicked) clicks, each worked (table: $table)" } else { "exit $($r.Exit): $(@($r.Json.failures) | Select-Object -First 3)" }
+        Add-Case "clicks_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) $why $r.Seconds
     }
 }
 

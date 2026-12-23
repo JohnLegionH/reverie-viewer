@@ -434,6 +434,8 @@ public partial class TestRender : Node
             return await PrefsTabsRun();   // Preferences: every setting once, every tab whole at 700x560, the place remembered (TestRender.PrefsTabs.cs)
         if (Arg(args, "--tr-windowfit=") is { } fitOut)
             return await WindowFitRun(fitOut);   // every window and Preferences page in ten setups: nothing hidden where the view has room (TestRender.WindowFit.cs)
+        if (Arg(args, "--tr-clicks=") is { } clicksOut)
+            return await ClicksRun(clicksOut);   // every tick box, button and drop-down of every window, each clicked once in a small view (TestRender.Clicks.cs)
         if (Arg(args, "--tr-ui=") is { } uiScene)
             return await UiSceneRun(uiScene, Arg(args, "--tr-theme=") ?? ThemePresets.Classic, Arg(args, "--tr-alter=") == "wrongtoken", Arg(args, "--tr-golden="));   // one interface scene against its golden (TestRender.Ui.cs)
         if (Arg(args, "--tr-handles=") is { } handles)

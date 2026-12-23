@@ -362,6 +362,14 @@ public partial class FloaterFrame : PanelContainer
     /// arrived, a line that wrapped onto another.</summary>
     public event Action? ContentGrew;
 
+    private static ScrollContainer? AreaOf(Node node)
+    {
+        for (var up = node.GetParent(); up is not null; up = up.GetParent())
+            if (up is ScrollContainer area)
+                return area;
+        return null;
+    }
+
     private Dictionary<ulong, Vector2> ContentSizes()
     {
         var sizes = new Dictionary<ulong, Vector2>();
@@ -369,7 +377,10 @@ public partial class FloaterFrame : PanelContainer
         {
             if (area.HasMeta(ScrollingList) || ContentOf(area) is not { } content)
                 continue;
-            float given = content.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(a => a.HasMeta(ListFull))
+            // only the lists whose height this content's own size holds: one inside a further scroll area (a tab's page) is that
+            // area's, and adding it here too would read as growth every time, and the window would be measured again without end
+            float given = content.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()
+                .Where(a => a.HasMeta(ListFull) && AreaOf(a) == area)
                 .Sum(a => Math.Max(0, a.GetMeta(ListFull).AsSingle() - a.CustomMinimumSize.Y));
             sizes[area.GetInstanceId()] = content.GetCombinedMinimumSize() + new Vector2(0, given);
         }
@@ -421,6 +432,24 @@ public partial class FloaterFrame : PanelContainer
         area.SortChildren += LookLater;
     }
 
+    // a mouse button is down: nothing in the window moves, grows or is measured until it comes up, so what was pressed is still
+    // where it was (measuring shows each page of a tabbed window in turn, which would take the press from a control on one)
+    private bool _held, _lookWaiting;
+
+    public override void _Input(InputEvent e)
+    {
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } button)
+            _held = button.Pressed;
+        else if (e is InputEventMouseMotion { ButtonMask: 0 })
+            _held = false;   // a release that went elsewhere (to a list that opened under the pointer)
+        else
+            return;
+        if (_held || !_lookWaiting)
+            return;
+        _lookWaiting = false;
+        LookLater();
+    }
+
     // once per frame however many areas laid out
     private void LookLater()
     {
@@ -435,6 +464,11 @@ public partial class FloaterFrame : PanelContainer
         _lookDue = false;
         if (!IsInstanceValid(this) || !IsInsideTree() || !IsVisibleInTree() || Minimized)
             return;
+        if (_held)
+        {
+            _lookWaiting = true;   // looked at again as the button comes up
+            return;
+        }
         ShortenLists();
         if (_measured.Count > 0 && ContentSizes().Any(s => !_measured.TryGetValue(s.Key, out var was) || s.Value.X > was.X + 0.5f || s.Value.Y > was.Y + 0.5f))
             ContentGrew?.Invoke();

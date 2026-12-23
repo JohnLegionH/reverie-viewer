@@ -139,6 +139,74 @@ public partial class TestRender
         await Frames(2);
     }
 
+    private sealed record FitSetup(SubViewport Viewport, ShellRoot Shell, FitPlaces Places, PreferencesPanel Preferences, FloaterManager Floaters, List<string> Failed);
+
+    /// <summary>The viewer's shell with every window installed and none open, in a view of this size at this interface size.</summary>
+    private async Task<FitSetup> FitShell(StringTable strings, int w, int h, int pct, bool remembered)
+    {
+        UiTheme.Apply(ThemePresets.Get(ThemePresets.Classic), pct);
+        var rig = MakeRig(new Vector2I(w, h));   // interface units: the content scale only magnifies them
+        var places = new FitPlaces();
+        var controller = new ShellController(strings, () => { }, places);
+        var shell = new ShellRoot(controller) { FixedClockText = TestClockText, ScaleSink = _ => { } };
+        rig.Viewport.AddChild(shell);
+        var settings = new SettingsService(null);
+        var failed = new List<string>();
+        void Try(string what, Action a) { try { a(); } catch (Exception e) { failed.Add(what + ": " + e.GetType().Name + " " + e.Message); } }
+        var chat = ChatFeature.Install(shell, settings);
+        PeopleFeature.Install(shell, settings, chat.Conversations);
+        InventoryPanel inventory = InventoryFeature.Install(shell);
+        Try("inventory", () => ExampleInventoryDrag(inventory, false));
+        OutfitFeature.Install(shell);
+        Try("itemprops", () => ExampleItemProperties(shell));
+        var appearance = AppearanceFeature.Install(shell, redrawGapMs: 0);
+        try { await ExampleAppearance(appearance, "appearance"); } catch (Exception e) { failed.Add("appearance: " + e.Message); }
+        TravelFeature.Install(shell, settings);
+        var notices = NotificationFeature.Install(shell);
+        var interact = InteractFeature.Install(shell);
+        PersonalLightingFeature.Install(shell, new Viewer.Core.World.PersonalLighting(), () => null);
+        EditPanel? edit = null;
+        Viewer.Shell.Build.EditController? controllerEdit = null;
+        Try("build", () => controllerEdit = ExampleBuild(shell, strings, "build", p => edit = p));
+        Try("pickers", () => edit!.TextureTab.AttachPickers(shell));
+        Try("colour", () => ColourPickerWindow.Install(shell).Open(new ColourRequest("edit.picker.colour.title", new UiColour(0.8f, 0.3f, 0.2f), false, _ => { })));
+        Try("grid", () => ExampleGridOptions(shell, strings, controllerEdit!));
+        Try("addons", () => ExampleAddons(shell, strings, "addons"));
+        Try("addon-ao", () => ExampleAddons(shell, strings, "addon-ao-full"));
+        Try("addon-rlv", () => ExampleAddons(shell, strings, "addon-rlv"));
+        Try("uploads", () => ExampleUploads(shell, "upload-model-refused"));
+        Try("takefolder", () => ExampleTakeFolder(shell, strings));
+        Try("trade-contents", () => ExampleTrade(interact, shell, "objectcontents"));
+        Try("trade-buy", () => ExampleTrade(interact, shell, "buy"));
+        Try("objectinfo", () => ExampleObjectInfo(notices, shell));
+        Try("script", () => ExampleScript(shell, "script"));
+        Try("notecard", () => ExampleNotecard(shell, false));
+        Try("gesture", () => ExampleGesture(shell, strings));
+        Try("gestures", () => ExampleGestureList(shell));
+        Try("snapshot", () => { var sw = SnapshotFeature.Install(shell, settings); shell.Shell.Floaters.Open(SnapshotFeature.FloaterId); sw.ShowPreview(Backdrop()); });
+        Try("queue", () => ExampleScriptQueue(shell, strings));
+        var prefs = PreferencesFeature.Install(shell, settings, () => 0, () => false);
+        HoverHeightFeature.Install(shell);
+        Try("camera", () => ExampleCameraControls(shell, settings));
+        shell.ShowWorldRows(true);
+        shell.SetConnected(true);
+        shell.SetBrand(ExampleBranding().Name);
+        shell.SetLocation(new LocationParts(null, "Example Region", "128, 128, 30"));
+        await Frames(8);
+        var floaters = shell.Shell.Floaters;
+        foreach (var spec in floaters.Specs.ToArray())
+            floaters.Close(spec.Id, force: true);
+        // the setup's own opens saved places: forget them, then (in a "remembered" setup) remember every window at a small size
+        foreach (var spec in floaters.Specs)
+        {
+            if (remembered) { places.Remove(spec.Id); places.Set(spec.Id, new UiRect(20, 20, RememberedW, RememberedH)); }
+            else places.Remove(spec.Id);
+        }
+        interact.Land.Set(new[] { "name", "description", "owner", "area", "access_list", "ban_list", "group_only", "payment_required", "age_required", "pass_list", "pass_price", "pass_hours" }.Select(k => ("land." + k, k == "description" ? "An example parcel with a two line description of what is here." : "Example value")).ToArray());
+        interact.Inspect.Set(new[] { ("inspect.name", "Example"), ("inspect.description", "An example object"), ("inspect.owner", "Test User"), ("inspect.creator", "Test User") });
+        return new FitSetup(rig.Viewport, shell, places, prefs, floaters, failed);
+    }
+
     /// <summary>
     /// Every window and every Preferences page in ten setups (three common screens at 100, 125 and 150 percent interface size, a
     /// large 150 percent view, and a small window, the large and small ones also with every window remembered at a small size), opened
@@ -162,66 +230,7 @@ public partial class TestRender
             string name = parts[0];
             int w = int.Parse(parts[1]), h = int.Parse(parts[2]), pct = int.Parse(parts[3]);
             bool remembered = parts[4] == "1";
-            UiTheme.Apply(ThemePresets.Get(ThemePresets.Classic), pct);
-            var rig = MakeRig(new Vector2I(w, h));   // interface units: the content scale only magnifies them
-            var places = new FitPlaces();
-            var controller = new ShellController(strings, () => { }, places);
-            var shell = new ShellRoot(controller) { FixedClockText = TestClockText, ScaleSink = _ => { } };
-            rig.Viewport.AddChild(shell);
-            var settings = new SettingsService(null);
-            var failed = new List<string>();
-            void Try(string what, Action a) { try { a(); } catch (Exception e) { failed.Add(what + ": " + e.GetType().Name + " " + e.Message); } }
-            var chat = ChatFeature.Install(shell, settings);
-            PeopleFeature.Install(shell, settings, chat.Conversations);
-            InventoryPanel inventory = InventoryFeature.Install(shell);
-            Try("inventory", () => ExampleInventoryDrag(inventory, false));
-            OutfitFeature.Install(shell);
-            Try("itemprops", () => ExampleItemProperties(shell));
-            var appearance = AppearanceFeature.Install(shell, redrawGapMs: 0);
-            try { await ExampleAppearance(appearance, "appearance"); } catch (Exception e) { failed.Add("appearance: " + e.Message); }
-            TravelFeature.Install(shell, settings);
-            var notices = NotificationFeature.Install(shell);
-            var interact = InteractFeature.Install(shell);
-            PersonalLightingFeature.Install(shell, new Viewer.Core.World.PersonalLighting(), () => null);
-            EditPanel? edit = null;
-            Viewer.Shell.Build.EditController? controllerEdit = null;
-            Try("build", () => controllerEdit = ExampleBuild(shell, strings, "build", p => edit = p));
-            Try("pickers", () => edit!.TextureTab.AttachPickers(shell));
-            Try("colour", () => ColourPickerWindow.Install(shell).Open(new ColourRequest("edit.picker.colour.title", new UiColour(0.8f, 0.3f, 0.2f), false, _ => { })));
-            Try("grid", () => ExampleGridOptions(shell, strings, controllerEdit!));
-            Try("addons", () => ExampleAddons(shell, strings, "addons"));
-            Try("addon-ao", () => ExampleAddons(shell, strings, "addon-ao-full"));
-            Try("addon-rlv", () => ExampleAddons(shell, strings, "addon-rlv"));
-            Try("uploads", () => ExampleUploads(shell, "upload-model-refused"));
-            Try("takefolder", () => ExampleTakeFolder(shell, strings));
-            Try("trade-contents", () => ExampleTrade(interact, shell, "objectcontents"));
-            Try("trade-buy", () => ExampleTrade(interact, shell, "buy"));
-            Try("objectinfo", () => ExampleObjectInfo(notices, shell));
-            Try("script", () => ExampleScript(shell, "script"));
-            Try("notecard", () => ExampleNotecard(shell, false));
-            Try("gesture", () => ExampleGesture(shell, strings));
-            Try("gestures", () => ExampleGestureList(shell));
-            Try("snapshot", () => { var sw = SnapshotFeature.Install(shell, settings); shell.Shell.Floaters.Open(SnapshotFeature.FloaterId); sw.ShowPreview(Backdrop()); });
-            Try("queue", () => ExampleScriptQueue(shell, strings));
-            var prefs = PreferencesFeature.Install(shell, settings, () => 0, () => false);
-            HoverHeightFeature.Install(shell);
-            Try("camera", () => ExampleCameraControls(shell, settings));
-            shell.ShowWorldRows(true);
-            shell.SetConnected(true);
-            shell.SetBrand(ExampleBranding().Name);
-            shell.SetLocation(new LocationParts(null, "Example Region", "128, 128, 30"));
-            await Frames(8);
-            var floaters = shell.Shell.Floaters;
-            foreach (var spec in floaters.Specs.ToArray())
-                floaters.Close(spec.Id, force: true);
-            // the setup's own opens saved places: forget them, then (in a "remembered" setup) remember every window at a small size
-            foreach (var spec in floaters.Specs)
-            {
-                if (remembered) { places.Remove(spec.Id); places.Set(spec.Id, new UiRect(20, 20, RememberedW, RememberedH)); }
-                else places.Remove(spec.Id);
-            }
-            interact.Land.Set(new[] { "name", "description", "owner", "area", "access_list", "ban_list", "group_only", "payment_required", "age_required", "pass_list", "pass_price", "pass_hours" }.Select(k => ("land." + k, k == "description" ? "An example parcel with a two line description of what is here." : "Example value")).ToArray());
-            interact.Inspect.Set(new[] { ("inspect.name", "Example"), ("inspect.description", "An example object"), ("inspect.owner", "Test User"), ("inspect.creator", "Test User") });
+            var (viewport, shell, places, prefs, floaters, failed) = await FitShell(strings, w, h, pct, remembered);
             var screen = new Vector2(w, h);
 
             async Task Measure(string label, string id)
@@ -347,7 +356,7 @@ public partial class TestRender
                 GD.Print("WINDOWFIT setup failed " + name + " " + f);
             if (failed.Count > 0)
                 problems.Add($"{name}: setup failed for {string.Join("; ", failed)}");
-            rig.Viewport.QueueFree();
+            viewport.QueueFree();
             await Frames(3);
         }
         File.WriteAllText(outFile, rows.ToString());

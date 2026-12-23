@@ -246,7 +246,8 @@ public sealed partial class AddonWindowView : BoxContainer
                 Show();   // a press on the tab shown leaves it pressed
             };
             row.AddChild(button);
-            var scroll = new ScrollContainer { Name = "page_" + page.Id, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+            // never squeezed to nothing: where the window is that short, the window itself scrolls and the page keeps two rows
+            var scroll = new ScrollContainer { Name = "page_" + page.Id, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 64) };
             scroll.SetMeta(FloaterFrame.PageAlternative, true);
             var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
             body.AddThemeConstantOverride("separation", 8);

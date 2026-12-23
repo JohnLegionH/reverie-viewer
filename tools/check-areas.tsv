@@ -14,7 +14,7 @@ none	-	-	no
 smoke	-	-	yes
 full	.	vulkan,d3d12	yes
 mainsample	^(loginscreen|select|clouds_midday|avatars_attach|golden|mesh_near|ui_inworld_classic)_vulkan	vulkan	yes
-ui	^(ui|loginscreen|logincard|proportions|dialog12|text_|test_window|windowfit)	vulkan,d3d12	no
+ui	^(ui|loginscreen|logincard|proportions|dialog12|text_|test_window|windowfit|clicks)	vulkan,d3d12	no
 login	^(ui_login|ui_reconnect|loginscreen|logincard|test_window)	vulkan,d3d12	yes
 build	^(handles_|ui_build|select)	vulkan,d3d12	no
 environment	^(haze|sundisc|shared_env|water|underwater|personal_sky|sky|clouds?_|skycycle|worldlight|lifecycle_water|neighbours_water|glow_light)	vulkan	no
