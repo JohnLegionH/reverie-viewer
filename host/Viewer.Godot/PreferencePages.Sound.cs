@@ -169,9 +169,10 @@ public sealed partial class PrefPageView
         string label = _strings.Get("prefs.sound.videopack.label");
         var row = new HBoxContainer { Name = "row_videopack", Visible = false, TooltipText = _strings.Get("prefs.sound.videopack.tip") };
         row.AddThemeConstantOverride("separation", 10);
-        var caption = new Label { Name = "videopack_label", Text = label, CustomMinimumSize = new Vector2(LabelColumn, 0), AutowrapMode = TextServer.AutowrapMode.Off };
+        // the caption takes only its own width, not the settings' label column, so that the status has the rest of the row
+        var caption = new Label { Name = "videopack_label", Text = label, AutowrapMode = TextServer.AutowrapMode.Off };
         caption.AccessibilityName = label;
-        var status = new Label { Name = "videopack_status", AutowrapMode = TextServer.AutowrapMode.Off, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var status = new Label { Name = "videopack_status", AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };   // wraps in a narrow window
         var button = new Button { Name = "videopack_button", Visible = false };
         button.AccessibilityName = _strings.Get("prefs.sound.videopack.download") + " " + label;   // a name while the row is hidden too
         button.Pressed += VideoPackButtonPressed;

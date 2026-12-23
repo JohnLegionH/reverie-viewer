@@ -192,7 +192,7 @@ public partial class TestRender
             Try("addons", () => ExampleAddons(shell, strings, "addons"));
             Try("addon-ao", () => ExampleAddons(shell, strings, "addon-ao-full"));
             Try("addon-rlv", () => ExampleAddons(shell, strings, "addon-rlv"));
-            Try("uploads", () => ExampleUploads(shell));
+            Try("uploads", () => ExampleUploads(shell, "upload-model-refused"));
             Try("takefolder", () => ExampleTakeFolder(shell, strings));
             Try("trade-contents", () => ExampleTrade(interact, shell, "objectcontents"));
             Try("trade-buy", () => ExampleTrade(interact, shell, "buy"));

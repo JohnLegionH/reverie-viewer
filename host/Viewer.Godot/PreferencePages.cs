@@ -213,7 +213,9 @@ public sealed partial class PrefPageView : ScrollContainer
             var row = new HBoxContainer { Name = "row_" + def.Key };
             row.AddThemeConstantOverride("separation", 10);
             // a fixed label column on one line, the control right next to it; a hint that does not fit the label is the tooltip of both
-            var caption = new Label { Text = label, CustomMinimumSize = new Vector2(LabelColumn, 0), AutowrapMode = TextServer.AutowrapMode.Off };
+            // a field holding an id gives up the label column: beside its own label it has room for all 36 characters
+            float column = def.Key == NewPrimSettings.TextureKey ? 0 : LabelColumn;
+            var caption = new Label { Text = label, CustomMinimumSize = new Vector2(column, 0), AutowrapMode = TextServer.AutowrapMode.Off };
             caption.AccessibilityName = label;
             row.AddChild(caption);
             control = MakeValueControl(def, label);
@@ -320,7 +322,12 @@ public sealed partial class PrefPageView : ScrollContainer
                     line.PlaceholderText = _strings.Get("prefs.cache.placeholder");   // empty means the default folder
                 line.TextSubmitted += text => Edit(def, text.Trim());
                 line.FocusExited += () => Edit(def, line.Text.Trim());
-                _sync[def.Key] = () => line.Text = _model().Value(def) as string ?? "";
+                _sync[def.Key] = () =>
+                {
+                    line.Text = _model().Value(def) as string ?? "";
+                    if (def.Key == NewPrimSettings.TextureKey)
+                        line.TooltipText = line.Text;   // the whole id, also where a narrow window shows only its start
+                };
                 return line;
             }
         }

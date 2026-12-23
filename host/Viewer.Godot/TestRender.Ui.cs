@@ -910,6 +910,8 @@ public partial class TestRender
             _failures.Add($"{scene}@{pct}: Enter must not start a download: the refusing button does not have the focus");
         if (scene is "upload-model-textures" or "upload-model-refused")
             UploadWindowShowsAll(shell, $"{scene}@{pct}");
+        if (scene == "preferences-building-surface")
+            TextureIdShowsInFull(shell, $"{scene}@{pct}");
         var img = rig.Texture.GetImage();
         img.Convert(Image.Format.Rgba8);
         if (scene.StartsWith("preferences-sound", StringComparison.Ordinal) && !wrongToken)

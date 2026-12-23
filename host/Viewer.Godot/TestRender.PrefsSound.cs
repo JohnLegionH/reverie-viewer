@@ -73,6 +73,10 @@ public partial class TestRender
             else if (!Regex.IsMatch(spin.GetLineEdit().Text, @"^\d+$"))
                 problems.Add($"threshold: {key} shows '{spin.GetLineEdit().Text}' instead of a whole number");
 
+        // at the window's usual size there is room for the video pack's status on one line
+        if (Find<Label>("videopack_status") is { } packStatus && packStatus.IsVisibleInTree() && packStatus.GetLineCount() > 1)
+            problems.Add($"the video pack status '{packStatus.Text}' takes {packStatus.GetLineCount()} lines where there is room for one");
+
         // no row label wraps or is cut off, the content is capped, each control is beside its label
         problems.AddRange(PrefsPageProblems(page, "sound"));
 

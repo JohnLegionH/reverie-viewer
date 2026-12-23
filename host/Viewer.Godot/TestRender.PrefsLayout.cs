@@ -39,6 +39,7 @@ public partial class TestRender
             var settings = new SettingsService(null);
             ThemeStore.Save(settings, "render", ThemeChoice.Default with { Preset = ThemePresets.Classic });
             var prefs = PreferencesFeature.Install(shell, settings, () => 0, () => false);
+            prefs.VideoPack = new VideoPackPrefs(() => ExampleVideoPack("installed"), () => { }, () => true);   // the Media tab's row, shown
             var floaters = shell.Shell.Floaters;
             floaters.Open(PreferencesFeature.FloaterId);
             await Frames(8);
@@ -99,6 +100,33 @@ public partial class TestRender
             || name.EndsWith("_summary", StringComparison.Ordinal) || name.EndsWith("_status", StringComparison.Ordinal) || name.StartsWith("sound_note", StringComparison.Ordinal);
     }
 
+    private static IEnumerable<LineEdit> IdFields(Control page) =>
+        page.FindChildren("*", "LineEdit", true, false).OfType<LineEdit>().Where(f => f.IsVisibleInTree() && Guid.TryParse(f.Text, out _));
+
+    private static bool ShowsWhole(LineEdit field, out float room, out float needed)
+    {
+        var box = field.GetThemeStylebox("normal");
+        room = field.Size.X - box.GetMargin(Side.Left) - box.GetMargin(Side.Right);
+        needed = field.GetThemeFont("font").GetStringSize(field.Text, HorizontalAlignment.Left, -1, field.GetThemeFontSize("font_size")).X;
+        return needed <= room + 0.5f;
+    }
+
+    /// <summary>At the window's usual size there is room for the id: the field shows all of it.</summary>
+    private void TextureIdShowsInFull(ShellRoot shell, string what)
+    {
+        if (shell.FindChild("page_building_surface", true, false) is not Control page || IdFields(page).FirstOrDefault() is not { } field)
+        {
+            _failures.Add($"{what}: the texture id field is not shown");
+            return;
+        }
+        bool whole = ShowsWhole(field, out float room, out float needed);
+        _result["texture_id_field"] = new { room, needed };
+        if (!whole)
+            _failures.Add($"{what}: the texture id is cut off ({room:F0} wide, text {needed:F0})");
+        if (!field.TooltipText.Contains(field.Text, StringComparison.Ordinal))
+            _failures.Add($"{what}: the texture id field's tooltip does not give the whole id");
+    }
+
     private static List<string> PrefsPageProblems(Control page, string category)
     {
         var found = new List<string>();
@@ -120,6 +148,21 @@ public partial class TestRender
             }
             rightmost = Math.Max(rightmost, node.GetGlobalRect().End.X);
         }
+        // the video pack's status is a sentence, not a row label: it shows in full, and wraps where the row is too narrow for it
+        foreach (var status in page.FindChildren("videopack_status", "Label", true, false).OfType<Label>().Where(l => l.IsVisibleInTree()))
+        {
+            float textWidth = status.GetThemeFont("font").GetStringSize(status.Text, HorizontalAlignment.Left, -1, status.GetThemeFontSize("font_size")).X;
+            if (status.AutowrapMode == TextServer.AutowrapMode.Off && status.Size.X + 0.5f < textWidth)
+                found.Add($"the video pack status '{status.Text}' is cut off ({status.Size.X:F0} wide, text {textWidth:F0})");
+            else if (status.AutowrapMode == TextServer.AutowrapMode.Off || status.ClipText)
+                found.Add("the video pack status cannot wrap");
+            else if (status.GetVisibleLineCount() < status.GetLineCount())
+                found.Add($"the video pack status shows {status.GetVisibleLineCount()} of {status.GetLineCount()} lines");
+        }
+        // an id in a field shows in full; a field too narrow for it shows its start, with the whole id in the tooltip
+        foreach (var field in IdFields(page))
+            if (!ShowsWhole(field, out float room, out float needed) && !field.TooltipText.Contains(field.Text, StringComparison.Ordinal))
+                found.Add($"the id '{field.Text}' is cut off ({room:F0} wide, text {needed:F0}) and its tooltip does not give it");
         // one setting a row: the control right next to its label
         foreach (var row in page.FindChildren("row_*", "HBoxContainer", true, false).OfType<HBoxContainer>())
         {
