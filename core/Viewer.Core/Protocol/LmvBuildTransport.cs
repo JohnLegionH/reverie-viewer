@@ -128,6 +128,9 @@ internal sealed partial class LmvTransport
             ? new UploadBenefits(b.TextureUploadCost, b.LargeTextureUploadCost is { Count: > 0 } large ? large.ToArray() : null)
             : UploadBenefits.None;
 
+    /// <summary>The region's own statement (SimulatorFeatures, MeshUploadEnabled), or null before it arrives or when it has none.</summary>
+    public bool? MeshUploadAllowed => _client.Network.CurrentSim?.Features?.Get("MeshUploadEnabled") is { } v && v.Type != OSDType.Unknown ? v.AsBoolean() : null;
+
     public async Task<ModelTicket> RequestModelAsync(ModelUploadPlan plan, CancellationToken ct)
     {
         var cap = _client.Network.CurrentSim?.Caps?.CapabilityURI(UploadCapability);

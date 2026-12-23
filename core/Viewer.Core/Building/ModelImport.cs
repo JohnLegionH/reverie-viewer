@@ -63,6 +63,8 @@ public sealed record ImportedModel(IReadOnlyList<ModelMesh> Meshes, IReadOnlyLis
     string? Refusal = null, string? Detail = null)
 {
     public bool Ok => Refusal is null;
+    /// <summary>For a file refused for joints the avatar skeleton lacks: their names, over every mesh, as the file has them.</summary>
+    public IReadOnlyList<string> UnknownJoints { get; init; } = [];
     /// <summary>What the user should know about a model that is read all the same: a string-table key (<see cref="ModelWarnings"/>) and a detail.</summary>
     public IReadOnlyList<(string Key, string? Detail)> Warnings { get; init; } = [];
     /// <summary>How many skins the reader started to read, whether or not the file was then refused (for measuring the damaged-file tests).</summary>
@@ -79,7 +81,8 @@ public static class ModelRefusals
         SkinUnknownJoints = "model.refused.skin_unknown_joints", SkinTooManyJoints = "model.refused.skin_too_many_joints",
         SkinUnweighted = "model.refused.skin_unweighted", SkinInvalid = "model.refused.skin_invalid",
         NoGeometry = "model.refused.no_geometry", TooManyFaces = "model.refused.too_many_faces", TooManyVertices = "model.refused.too_many_vertices",
-        MissingFile = "model.refused.missing_file", TooLarge = "model.refused.too_large";
+        MissingFile = "model.refused.missing_file", TooLarge = "model.refused.too_large",
+        NoPermission = "model.refused.no_permission";
 }
 
 /// <summary>What a model that is read all the same is warned about (keys of the string table).</summary>
@@ -172,7 +175,12 @@ public static class ModelImport
                 if (!f.Positions.All(float.IsFinite) || !f.Uvs.All(float.IsFinite) || f.Indices.Any(i => i < 0 || i >= f.Vertices) || f.Indices.Length % 3 != 0)
                     return ImportedModel.Refused(ModelRefusals.Unreadable, mesh.Name);
             if (ModelSkins.Check(mesh, rig) is { } skin)
-                return ImportedModel.Refused(skin.Key, skin.Detail);
+            {
+                var refused = ImportedModel.Refused(skin.Key, skin.Detail);
+                if (skin.Key != ModelRefusals.SkinUnknownJoints) return refused;
+                var unknown = meshes.Where(x => x.Skin is not null).SelectMany(x => ModelSkins.Match(x.Skin!, rig!).Unknown);
+                return refused with { UnknownJoints = unknown.Distinct(StringComparer.Ordinal).ToArray() };
+            }
             if (mesh.Skin is not null && rig is null)
                 return ImportedModel.Refused(ModelRefusals.SkinInvalid, mesh.Name);   // its joint names cannot be checked: never passed on
         }

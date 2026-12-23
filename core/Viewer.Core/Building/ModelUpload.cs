@@ -9,7 +9,7 @@ namespace Viewer.Core.Building;
 public enum PhysicsSource { None, LowestLod }
 
 /// <summary>The settings of one model upload (shared by every file of a bulk upload, the scale per file).</summary>
-public sealed record ModelSettings(bool AutoLods = true, PhysicsSource Physics = PhysicsSource.None, bool IncludeTextures = true, float Scale = 1f)
+public sealed record ModelSettings(bool AutoLods = true, PhysicsSource Physics = PhysicsSource.None, bool IncludeTextures = true, float Scale = 1f, bool IncludeSkin = true)
 {
     public const float MinScale = 0.01f, MaxScale = 100f;
 }
@@ -159,6 +159,8 @@ public sealed record ModelTicket(Uri? Uploader, int Price, double LandImpact, do
 /// <summary>The grid's two-step model upload: the first step with the whole request (fee and weights), the second with its asset resources.</summary>
 public interface IModelUploadService
 {
+    /// <summary>Whether the region the agent is in allows mesh upload, as its features state; null when it does not say.</summary>
+    bool? MeshUploadAllowed => null;
     Task<ModelTicket> RequestModelAsync(ModelUploadPlan plan, CancellationToken ct);
     Task<UploadDone> SendModelAsync(Uri uploader, ModelUploadPlan plan, CancellationToken ct);
 }
@@ -243,6 +245,7 @@ public sealed class ModelUploadBatch
         for (int i = 0; i < Jobs.Count; i++)
         {
             if (Jobs[i].Refusal is not null) continue;
+            if (_service.MeshUploadAllowed == false) { Set(i, new ModelItemStatus(UploadItemState.Failed, ModelRefusals.NoPermission)); continue; }
             var plan = PlanOf(i);
             if (plan is null) { Set(i, new ModelItemStatus(UploadItemState.Failed, ModelRefusals.Unreadable)); continue; }
             ModelTicket t;
@@ -261,6 +264,7 @@ public sealed class ModelUploadBatch
             var st = States[i];
             if (st.State != UploadItemState.Waiting || st.Fee is not { } fee)
                 continue;   // refused, failed its fee, or its fee was never shown
+            if (_service.MeshUploadAllowed == false) { Set(i, st with { State = UploadItemState.Failed, Error = ModelRefusals.NoPermission }); continue; }
             var plan = PlanOf(i)!;
             try
             {

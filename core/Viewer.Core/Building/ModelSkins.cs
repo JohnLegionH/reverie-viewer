@@ -163,6 +163,40 @@ public static class ModelSkins
     public static ModelSkin Normalised(ModelSkin skin, Vector3 size, Vector3 centre, float scale) =>
         skin with { BindShape = Matrix4x4.CreateScale(size / scale) * Matrix4x4.CreateTranslation(centre / scale) * skin.BindShape };
 
+    /// <summary>A rigged mesh as a plain one, for an upload without skin weights: positions and normals where the bind shape puts them, and no
+    /// skin. A bind shape that mirrors turns the triangles round, so they are wound the other way. An unrigged mesh is returned as it is.</summary>
+    public static ModelMesh Unrigged(ModelMesh mesh)
+    {
+        if (mesh.Skin is not { } skin)
+            return mesh;
+        var bind = skin.BindShape;
+        var forNormals = Matrix4x4.Invert(bind, out var inverse) ? Matrix4x4.Transpose(inverse) : Matrix4x4.Identity;
+        bool mirrored = bind.GetDeterminant() < 0;
+        var faces = mesh.Faces.Select(f =>
+        {
+            var positions = new float[f.Positions.Length];
+            var normals = new float[f.Normals.Length];
+            for (int i = 0; i + 2 < positions.Length; i += 3)
+            {
+                var p = Vector3.Transform(new Vector3(f.Positions[i], f.Positions[i + 1], f.Positions[i + 2]), bind);
+                positions[i] = p.X; positions[i + 1] = p.Y; positions[i + 2] = p.Z;
+            }
+            for (int i = 0; i + 2 < normals.Length; i += 3)
+            {
+                var n = Vector3.TransformNormal(new Vector3(f.Normals[i], f.Normals[i + 1], f.Normals[i + 2]), forNormals);
+                float length = n.Length();
+                n = length > 0 && float.IsFinite(length) ? n / length : Vector3.Zero;
+                normals[i] = n.X; normals[i + 1] = n.Y; normals[i + 2] = n.Z;
+            }
+            var indices = (int[])f.Indices.Clone();
+            if (mirrored)
+                for (int t = 0; t + 2 < indices.Length; t += 3)
+                    (indices[t + 1], indices[t + 2]) = (indices[t + 2], indices[t + 1]);
+            return f with { Positions = positions, Normals = normals, Indices = indices, Weights = null };
+        }).ToArray();
+        return new ModelMesh(mesh.Name, faces);
+    }
+
     private static bool Finite(Matrix4x4 m)
     {
         for (int r = 0; r < 4; r++)

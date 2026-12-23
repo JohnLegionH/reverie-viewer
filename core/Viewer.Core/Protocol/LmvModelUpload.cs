@@ -229,8 +229,9 @@ public static class LmvModelUpload
         var textures = new List<byte[]>();
         var textureOf = new Dictionary<int, int>();
         int triangles = 0;
-        foreach (var mesh in model.Meshes)
+        foreach (var read in model.Meshes)
         {
+            var mesh = settings.IncludeSkin ? read : ModelSkins.Unrigged(read);
             var (bmin, bmax) = mesh.Bounds();
             bmin *= scale; bmax *= scale;
             var centre = (bmin + bmax) / 2;
