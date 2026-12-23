@@ -6,7 +6,11 @@ using System.Numerics;
 namespace Viewer.Core.Building;
 
 /// <summary>An image a model file carries: its encoded bytes (PNG or JPEG) as the file holds them.</summary>
-public sealed record ModelImage(string Name, byte[] Encoded);
+public sealed record ModelImage(string Name, byte[] Encoded)
+{
+    /// <summary>Why the file's bytes could not be had (a <see cref="TextureReasons"/> key), or null.</summary>
+    public string? Problem { get; init; }
+}
 
 /// <summary>A model's material: the base colour and its texture (an index into the model's images, -1 for none), and the PBR values a
 /// glTF file gives (the other maps are -1 when absent or for a DAE file).</summary>
@@ -15,6 +19,10 @@ public sealed record ModelMaterial(string Name, Vector4 BaseColor, int BaseColor
     Vector3 Emissive = default, string AlphaMode = "OPAQUE", float AlphaCutoff = 0.5f)
 {
     public static ModelMaterial Default { get; } = new("default", Vector4.One, -1);
+
+    /// <summary>The material names a colour texture that leads to no image: why (a <see cref="TextureReasons"/> key), and the name to show.</summary>
+    public string? BaseColorProblem { get; init; }
+    public string? BaseColorName { get; init; }
 }
 
 /// <summary>One face of a mesh (one material): positions and normals in the viewer's axes (x forward, y left, z up, metres), UVs with v
@@ -84,6 +92,22 @@ public static class ModelImport
         return dot > 0 && Extensions.Contains(name[dot..].ToLowerInvariant());
     }
 
+    /// <summary>Reads a file a model names at a relative path in its folder, else the file of that name beside the model (where exported
+    /// models often keep it); why not, when neither is there.</summary>
+    internal static (byte[]? Bytes, string? Problem) ReadNamed(string path, Func<string, byte[]?> sibling)
+    {
+        try
+        {
+            string name = path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
+            byte[]? bytes = ModelFiles.LeavesFolder(path) ? null : sibling(path);
+            if (bytes is null && name != path && !ModelFiles.LeavesFolder(name))
+                bytes = sibling(name);
+            return bytes is null ? (null, TextureReasons.Missing) : (bytes, null);
+        }
+        catch (ModelFileTooLargeException) { return (null, TextureReasons.FileTooLarge); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (null, TextureReasons.Unreadable); }
+    }
+
     /// <summary>Reads <paramref name="bytes"/> as the file at <paramref name="path"/>; <paramref name="sibling"/> reads a file the model names
     /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none.</summary>
     public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling)
@@ -97,6 +121,10 @@ public static class ModelImport
         try
         {
             model = ext == ".dae" ? DaeReader.Read(bytes, sibling) : GltfReader.Read(bytes, sibling);
+        }
+        catch (ModelFileTooLargeException)
+        {
+            return ImportedModel.Refused(ModelRefusals.TooLarge);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -123,4 +151,33 @@ public static class ModelImport
         }
         return m with { Meshes = meshes };
     }
+}
+
+/// <summary>A file the model names is over the size limit.</summary>
+public sealed class ModelFileTooLargeException : Exception;
+
+/// <summary>The files a model names, read from its own folder.</summary>
+public static class ModelFiles
+{
+    /// <summary>A reader of files in <paramref name="folder"/> and its subfolders; null for a file that is not there.</summary>
+    public static Func<string, byte[]?> Beside(string folder, long maxBytes = ModelImport.MaxFileBytes)
+    {
+        string root = Path.GetFullPath(folder);
+        if (!Path.EndsInDirectorySeparator(root)) root += Path.DirectorySeparatorChar;
+        return name =>
+        {
+            if (LeavesFolder(name))
+                return null;
+            string file = Path.GetFullPath(Path.Combine(root, name));
+            if (!file.StartsWith(root, StringComparison.Ordinal) || !File.Exists(file))
+                return null;
+            if (new FileInfo(file).Length > maxBytes)
+                throw new ModelFileTooLargeException();
+            return File.ReadAllBytes(file);
+        };
+    }
+
+    /// <summary>Whether a path a model names could lead out of the model's folder: rooted, with a drive or a scheme, or with a ".." step.</summary>
+    public static bool LeavesFolder(string name) =>
+        name.Length == 0 || name[0] is '/' or '\\' || name.Contains(':') || name.Split('/', '\\').Contains("..");
 }

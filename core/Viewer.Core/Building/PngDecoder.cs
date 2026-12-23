@@ -7,8 +7,8 @@ namespace Viewer.Core.Building;
 
 /// <summary>
 /// A small PNG reader for the images a model file carries, so a model's textures can be checked and prepared without the engine:
-/// non-interlaced images of 8 bits per sample in grey, grey with alpha, RGB, RGBA or a palette (the PNG specification, chapters 6-11).
-/// Anything else returns null and the caller's own decoder is tried.
+/// grey, grey with alpha, RGB, RGBA and palette images at every bit depth the PNG specification allows them (16-bit samples are cut to
+/// their high byte), interlaced or not (chapters 6-11). Anything else returns null and the caller's own decoder is tried.
 /// </summary>
 public static class PngDecoder
 {
@@ -53,44 +53,65 @@ public static class PngDecoder
             }
             at += 12 + length;
         }
-        if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide || depth != 8 || interlace != 0)
+        if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide || interlace > 1)
             return null;
         int channels = colour switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 0 };
-        if (channels == 0 || (colour == 3 && palette is null))
+        bool depthOk = colour switch { 0 => depth is 1 or 2 or 4 or 8 or 16, 3 => depth is 1 or 2 or 4 or 8, _ => depth is 8 or 16 };
+        if (channels == 0 || !depthOk || (colour == 3 && palette is null))
             return null;
-        int stride = width * channels;
-        var raw = new byte[(stride + 1) * height];
+        // the passes over the image: one, or the seven of Adam7 (first column and row, then the step between columns and between rows)
+        (int X, int Y, int Dx, int Dy)[] passes = interlace == 0 ? [(0, 0, 1, 1)]
+            : [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+        int bpp = Math.Max(1, channels * depth / 8);   // the bytes back a filter looks
+        // one byte a sample: a palette index or an 8-bit value
+        var pixels = new byte[width * height * channels];
         idat.Position = 0;
-        using (var z = new ZLibStream(idat, CompressionMode.Decompress))
+        using var z = new ZLibStream(idat, CompressionMode.Decompress);
+        foreach (var (x0, y0, dx, dy) in passes)
         {
-            int read = 0;
-            while (read < raw.Length)
+            int w = (width - x0 + dx - 1) / dx, h = (height - y0 + dy - 1) / dy;
+            if (w <= 0 || h <= 0)
+                continue;
+            int stride = (w * channels * depth + 7) / 8;
+            var line = new byte[stride];
+            var above = new byte[stride];
+            for (int y = 0; y < h; y++)
             {
-                int n = z.Read(raw, read, raw.Length - read);
-                if (n == 0) return null;
-                read += n;
-            }
-        }
-        var pixels = new byte[stride * height];
-        for (int y = 0; y < height; y++)
-        {
-            int filter = raw[y * (stride + 1)];
-            int src = y * (stride + 1) + 1, dst = y * stride, prev = dst - stride;
-            for (int x = 0; x < stride; x++)
-            {
-                int a = x >= channels ? pixels[dst + x - channels] : 0;
-                int b = y > 0 ? pixels[prev + x] : 0;
-                int c = x >= channels && y > 0 ? pixels[prev + x - channels] : 0;
-                int v = raw[src + x];
-                pixels[dst + x] = (byte)(filter switch
+                int filter = z.ReadByte();
+                if (filter < 0 || z.ReadAtLeast(line, stride, throwOnEndOfStream: false) < stride)
+                    return null;
+                for (int x = 0; x < stride; x++)
                 {
-                    0 => v,
-                    1 => v + a,
-                    2 => v + b,
-                    3 => v + ((a + b) >> 1),
-                    4 => v + Paeth(a, b, c),
-                    _ => throw new InvalidDataException("filter"),
-                });
+                    int a = x >= bpp ? line[x - bpp] : 0;
+                    int b = above[x];
+                    int c = x >= bpp ? above[x - bpp] : 0;
+                    int v = line[x];
+                    line[x] = (byte)(filter switch
+                    {
+                        0 => v,
+                        1 => v + a,
+                        2 => v + b,
+                        3 => v + ((a + b) >> 1),
+                        4 => v + Paeth(a, b, c),
+                        _ => throw new InvalidDataException("filter"),
+                    });
+                }
+                int row = (y0 + y * dy) * width;
+                for (int x = 0; x < w; x++)
+                    for (int k = 0; k < channels; k++)
+                    {
+                        int s = x * channels + k;
+                        int v;
+                        if (depth == 8) v = line[s];
+                        else if (depth == 16) v = line[s * 2];
+                        else
+                        {
+                            v = (line[s * depth / 8] >> (8 - depth - s * depth % 8)) & ((1 << depth) - 1);
+                            if (colour == 0) v = v * 255 / ((1 << depth) - 1);
+                        }
+                        pixels[(row + x0 + x * dx) * channels + k] = (byte)v;
+                    }
+                (above, line) = (line, above);
             }
         }
         var rgba = new byte[width * height * 4];

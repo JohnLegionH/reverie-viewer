@@ -189,7 +189,7 @@ public static class LmvModelUpload
             {
                 var mat = f.Material >= 0 && f.Material < model.Materials.Count ? model.Materials[f.Material] : ModelMaterial.Default;
                 int image = -1;
-                if (settings.IncludeTextures && mat.BaseColorImage >= 0 && mat.BaseColorImage < model.Images.Count)
+                if (settings.IncludeTextures && mat.BaseColorProblem is null && mat.BaseColorImage >= 0 && mat.BaseColorImage < model.Images.Count)
                 {
                     if (!textureOf.TryGetValue(mat.BaseColorImage, out image))
                     {

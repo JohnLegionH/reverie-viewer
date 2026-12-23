@@ -61,7 +61,7 @@ public static class GltfReader
                 return ImportedModel.Refused(ModelRefusals.Rigged);
             var images = ReadImages();
             if (_refusal is not null) return ImportedModel.Refused(_refusal, _detail);
-            var materials = ReadMaterials();
+            var materials = ReadMaterials(images);
             IEnumerable<int> top;
             if (Arr("scenes") is { } scenes && scenes.GetArrayLength() > 0)
             {
@@ -216,23 +216,49 @@ public static class GltfReader
             var buffers = Arr("buffers");
             if (buffers is null || index < 0 || index >= buffers.Value.GetArrayLength()) { _refusal = ModelRefusals.Unreadable; _detail = "buffer"; return null; }
             var buf = buffers.Value[index];
-            byte[]? data = buf.TryGetProperty("uri", out var u) ? Uri(u.GetString() ?? "") : glbBin;
+            byte[]? data = glbBin;
+            if (buf.TryGetProperty("uri", out var u))
+            {
+                var (bytes, problem) = Uri(u.GetString() ?? "");
+                if (problem == TextureReasons.FileTooLarge) { _refusal = ModelRefusals.TooLarge; return null; }
+                data = bytes;
+            }
             if (data is null) { _refusal ??= ModelRefusals.MissingFile; _detail ??= u.ValueKind == JsonValueKind.String ? u.GetString() : "buffer"; return null; }
             _buffers[index] = data;
             return data;
         }
 
-        private byte[]? Uri(string uri)
+        /// <summary>The bytes a URI stands for: a data URI (base64 or percent-encoded), or a file in the model's folder.</summary>
+        private (byte[]? Bytes, string? Problem) Uri(string uri)
         {
             if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
                 int comma = uri.IndexOf(',');
-                return comma > 0 && uri[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase) ? Convert.FromBase64String(uri[(comma + 1)..]) : null;
+                if (comma < 0)
+                    return (null, TextureReasons.Unreadable);
+                return uri[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
+                    ? (Convert.FromBase64String(uri[(comma + 1)..]), null) : (PercentDecode(uri[(comma + 1)..]), null);
             }
             string name = System.Uri.UnescapeDataString(uri);
-            if (name.Contains("..") || Path.IsPathRooted(name))
-                return null;   // only files beside the model are read
-            return sibling(name);
+            return ModelFiles.LeavesFolder(name) ? (null, TextureReasons.Outside) : ModelImport.ReadNamed(name, sibling);
+        }
+
+        private static byte[] PercentDecode(string text)
+        {
+            var source = Encoding.UTF8.GetBytes(text);
+            var output = new byte[source.Length];
+            int n = 0;
+            for (int i = 0; i < source.Length; i++)
+            {
+                if (source[i] == '%' && i + 2 < source.Length && char.IsAsciiHexDigit((char)source[i + 1]) && char.IsAsciiHexDigit((char)source[i + 2]))
+                {
+                    output[n++] = (byte)(System.Uri.FromHex((char)source[i + 1]) * 16 + System.Uri.FromHex((char)source[i + 2]));
+                    i += 2;
+                }
+                else
+                    output[n++] = source[i];
+            }
+            return output[..n];
         }
 
         private (byte[] Data, int Offset, int Length, int Stride)? View(int index)
@@ -321,23 +347,27 @@ public static class GltfReader
             {
                 string name = img.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } s ? s : $"image{i}";
                 byte[]? bytes = null;
-                if (img.TryGetProperty("bufferView", out var bv) && View(bv.GetInt32()) is { } v)
-                    bytes = v.Data[v.Offset..(v.Offset + v.Length)];
+                string? problem = TextureReasons.Damaged;
+                if (img.TryGetProperty("bufferView", out var bv))
+                {
+                    if (View(bv.GetInt32()) is { } v)
+                        (bytes, problem) = (v.Data[v.Offset..(v.Offset + v.Length)], null);
+                }
                 else if (img.TryGetProperty("uri", out var u))
                 {
                     string uri = u.GetString() ?? "";
-                    bytes = Uri(uri);
+                    (bytes, problem) = Uri(uri);
                     if (!uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && name == $"image{i}")
-                        name = Path.GetFileNameWithoutExtension(uri);
+                        name = Path.GetFileNameWithoutExtension(System.Uri.UnescapeDataString(uri));
                 }
                 _refusal = null; _detail = null;   // a missing image leaves its faces untextured; it does not stop the model
-                list.Add(new ModelImage(name, bytes ?? []));
+                list.Add(new ModelImage(name, bytes ?? []) { Problem = problem });
                 i++;
             }
             return list;
         }
 
-        private List<ModelMaterial> ReadMaterials()
+        private List<ModelMaterial> ReadMaterials(List<ModelImage> images)
         {
             var list = new List<ModelMaterial>();
             if (Arr("materials") is not { } mats) return list;
@@ -347,11 +377,14 @@ public static class GltfReader
                 string name = m.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } s ? s : $"material{i}";
                 var color = Vector4.One; int baseImage = -1, mrImage = -1, normalImage = -1, emissiveImage = -1;
                 float metallic = 1, roughness = 1;
+                string? baseProblem = null, baseName = null;
                 if (m.TryGetProperty("pbrMetallicRoughness", out var pbr))
                 {
                     if (pbr.TryGetProperty("baseColorFactor", out var f) && f.GetArrayLength() == 4)
                         color = new Vector4(f[0].GetSingle(), f[1].GetSingle(), f[2].GetSingle(), f[3].GetSingle());
                     baseImage = TextureImage(pbr, "baseColorTexture");
+                    if (baseImage < 0 || baseImage >= images.Count)
+                        (baseImage, baseProblem, baseName) = WhyNoImage(pbr, "baseColorTexture", images, name);
                     mrImage = TextureImage(pbr, "metallicRoughnessTexture");
                     if (pbr.TryGetProperty("metallicFactor", out var mf)) metallic = mf.GetSingle();
                     if (pbr.TryGetProperty("roughnessFactor", out var rf)) roughness = rf.GetSingle();
@@ -362,10 +395,29 @@ public static class GltfReader
                 string alphaMode = m.TryGetProperty("alphaMode", out var am) ? am.GetString() ?? "OPAQUE" : "OPAQUE";
                 float cutoff = m.TryGetProperty("alphaCutoff", out var ac) ? ac.GetSingle() : 0.5f;
                 bool doubleSided = m.TryGetProperty("doubleSided", out var ds) && ds.GetBoolean();
-                list.Add(new ModelMaterial(name, color, baseImage, doubleSided, metallic, roughness, mrImage, normalImage, emissiveImage, emissive, alphaMode, cutoff));
+                list.Add(new ModelMaterial(name, color, baseImage, doubleSided, metallic, roughness, mrImage, normalImage, emissiveImage, emissive, alphaMode, cutoff)
+                    { BaseColorProblem = baseProblem, BaseColorName = baseName });
                 i++;
             }
             return list;
+        }
+
+        /// <summary>Why a texture a material names gives no image, and what to call it: the image an extension names (its format is then
+        /// one the viewer does not read), else the material.</summary>
+        private (int Image, string? Problem, string? Name) WhyNoImage(JsonElement owner, string property, List<ModelImage> images, string material)
+        {
+            if (!owner.TryGetProperty(property, out var t))
+                return (-1, null, null);
+            var textures = Arr("textures");
+            int index = t.TryGetProperty("index", out var ti) ? ti.GetInt32() : -1;
+            if (textures is null || index < 0 || index >= textures.Value.GetArrayLength())
+                return (-1, TextureReasons.BadReference, material);
+            var texture = textures.Value[index];
+            if (!texture.TryGetProperty("source", out _) && texture.TryGetProperty("extensions", out var ext) && ext.ValueKind == JsonValueKind.Object)
+                foreach (var e in ext.EnumerateObject())
+                    if (e.Value.ValueKind == JsonValueKind.Object && e.Value.TryGetProperty("source", out var s) && s.GetInt32() is var at && at >= 0 && at < images.Count)
+                        return (at, TextureReasons.Extension, images[at].Name);
+            return (-1, TextureReasons.BadReference, material);
         }
 
         private int TextureImage(JsonElement owner, string property)
