@@ -36,7 +36,7 @@ public partial class TestRender
         var strings = StringTable.English();
         ReverieRestyle.Enabled = true;
         // some thousands of frames with nothing to look at: not held to the screen's refresh
-        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        FreeRunning();
         var tally = new ClickTally([], new StringBuilder("setup\twindow\tcontrol\tresult\n"));
         foreach (var config in configs)
         {
