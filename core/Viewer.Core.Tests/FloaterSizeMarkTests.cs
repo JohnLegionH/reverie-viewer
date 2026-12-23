@@ -65,15 +65,67 @@ public class FloaterSizeMarkTests
     }
 
     [Fact]
-    public void A_marked_place_saved_before_sizes_were_told_apart_keeps_its_size()
+    public void A_marked_place_saved_without_the_note_counts_as_everything_showed_and_is_grown()
     {
         var settings = new SettingsService(_store);
-        settings.SetText("floater_w_rect", "40,80,370,590");
-        settings.SetText("floater_w_rect_own", "40,80,370,590");
+        settings.SetText("floater_w_rect", "40,80,366,598");
+        settings.SetText("floater_w_rect_own", "40,80,366,598");
         var m = Run();
-        Assert.False(m.FitToContent("w", 400, 800));
-        Assert.Equal(new UiRect(40, 80, 370, 590), m.RectOf("w"));
+        Assert.True(m.FitToContent("w", 366, 708));
+        Assert.Equal(new UiSize(366, 708), Size(m));
     }
+
+    [Fact]
+    public void A_dragged_size_that_showed_everything_grows_when_the_contents_grow()
+    {
+        var m = Run();
+        m.FitToContent("w", 360, 600);
+        m.ResizeBy("w", ResizeEdges.Right | ResizeEdges.Bottom, m.RectOf("w")!.Value, 140, 100);
+        m.Close("w");
+        var later = Run();
+        Assert.True(later.FitToContent("w", 400, 900));
+        Assert.Equal(new UiSize(500, 900), Size(later));
+    }
+
+    [Fact]
+    public void A_dragged_size_that_cut_something_off_reopens_as_left_in_every_later_run()
+    {
+        var m = Run();
+        m.FitToContent("w", 360, 600);
+        DragSmaller(m);
+        var left = m.RectOf("w")!.Value;
+        m.Close("w");
+        Run().Close("w");
+        var later = Run();
+        Assert.False(later.FitToContent("w", 360, 600));
+        Assert.Equal(left, later.RectOf("w"));
+    }
+
+    [Fact]
+    public void A_window_resized_since_it_opened_is_not_grown_by_late_contents()
+    {
+        var m = Run();
+        m.FitToContent("w", 360, 600);
+        m.ResizeBy("w", ResizeEdges.Right | ResizeEdges.Bottom, m.RectOf("w")!.Value, 140, 100);
+        Assert.False(m.FitToContent("w", 400, 900));
+        Assert.Equal(new UiSize(500, 700), Size(m));
+    }
+
+    [Fact]
+    public void In_a_view_too_short_a_window_dragged_to_the_views_height_with_nothing_cut_off_showed_everything()
+    {
+        var m = Run();
+        m.SetBounds(new UiRect(0, 0, 1920, 500));
+        m.FitToContent("w", 360, 900, least: 450);
+        m.ResizeBy("w", ResizeEdges.Bottom, m.RectOf("w")!.Value, 0, -200);
+        m.ResizeBy("w", ResizeEdges.Bottom, m.RectOf("w")!.Value, 0, 400);   // back to the view's height
+        m.Close("w");
+        var later = Run();
+        Assert.True(later.FitToContent("w", 360, 900, least: 450));
+        Assert.Equal(900, later.RectOf("w")!.Value.H);
+    }
+
+    private static UiSize Size(FloaterManager m) => new(m.RectOf("w")!.Value.W, m.RectOf("w")!.Value.H);
 
     [Fact]
     public void A_saved_size_without_the_mark_is_grown()
