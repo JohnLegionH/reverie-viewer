@@ -375,6 +375,10 @@ public sealed class FloaterManager
             var (id, now) = _open[i];
             var wanted = _wanted.GetValueOrDefault(id, now);
             var rect = IsMinimized(id) ? Clamp(_specs[id], wanted) : Shown(id, wanted);
+            // a window the viewer placed is grown again to its contents, where the view has come to have more room; one the
+            // person placed goes back to their place
+            if (!_dragged.Contains(id))
+                rect = Grown(id, rect);
             changed |= rect != now;
             _open[i] = (id, rect);
         }
@@ -659,13 +663,7 @@ public sealed class FloaterManager
         if (IsMinimized(id) || _partial.Contains(id) || _resizedNow.Contains(id))
             return false;
         var r = _open[at].Rect;
-        float w = Math.Max(r.W, Math.Min(width, _bounds.W));
-        float h = Math.Max(r.H, Math.Min(height, FitHeight));
-        // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
-        var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
-        var fitted = Clamp(_specs[id], grown);
-        // a window that grew down past the dock, or is taller than the space above it, moves up so it ends where the dock begins
-        fitted = Limit(id, fitted, grown: fitted.H > r.H);
+        var fitted = Grown(id, r);
         if (fitted == r)
             return false;
         var chosen = _wanted.GetValueOrDefault(id, r);
@@ -677,6 +675,21 @@ public sealed class FloaterManager
                 : fitted;
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>A window at least as large as its content last measured, where it is one the viewer grows (see
+    /// <see cref="FitToContent"/>); otherwise, or before it was measured, as it is.</summary>
+    private UiRect Grown(string id, UiRect r)
+    {
+        if (!_needs.TryGetValue(id, out var need) || IsMinimized(id) || _partial.Contains(id) || _resizedNow.Contains(id))
+            return r;
+        float w = Math.Max(r.W, Math.Min(need.W, _bounds.W));
+        float h = Math.Max(r.H, Math.Min(need.H, FitHeight));
+        // a window placed from the bottom-right corner grows up and to the left, so those two edges stay
+        var grown = _specs[id].FromBottomRight is null ? r with { W = w, H = h } : new UiRect(r.Right - w, r.Bottom - h, w, h);
+        var fitted = Clamp(_specs[id], grown);
+        // a window that grew down past the dock, or is taller than the space above it, moves up so it ends where the dock begins
+        return Limit(id, fitted, grown: fitted.H > r.H);
     }
 
     /// <summary>Keeps where every open window is now (the viewer calls this as it closes).</summary>

@@ -125,6 +125,16 @@ public class FloaterSizeMarkTests
         Assert.Equal(900, later.RectOf("w")!.Value.H);
     }
 
+    [Fact]
+    public void A_window_fitted_in_a_view_too_short_grows_when_the_view_does()
+    {
+        var m = Run();
+        m.SetBounds(new UiRect(0, 0, 1920, 500));
+        m.FitToContent("w", 360, 900);
+        m.SetBounds(new UiRect(0, 0, 1920, 1080));
+        Assert.Equal(new UiSize(360, 900), Size(m));
+    }
+
     private static UiSize Size(FloaterManager m) => new(m.RectOf("w")!.Value.W, m.RectOf("w")!.Value.H);
 
     [Fact]
