@@ -101,11 +101,34 @@ public partial class TestRender
         if (button is null)
             return;
         string name = button.Name, kind = button.GetClass();
-        var fault = await ClickOne(set, frame, id, button, () => FitLateRow(frame));
+        bool arrived = false;
+        var fault = await ClickOne(set, frame, id, button, () =>
+        {
+            var row = ArrivingRow(frame);
+            arrived = row is not null;
+            return row;
+        });
+        if (fault == DrawnAnew)
+            return;
+        // the window with a tick box on a tab's page is the one a row's arrival used to take the press from: a row must arrive there
+        if (fault is null && !arrived && AreasAround(button, frame).Any(a => a.HasMeta(FloaterFrame.PageAlternative)))
+            fault = $"no row could be made to arrive (lists {frame.FindChildren("*", "ScrollContainer", true, false).Count(n => n.HasMeta(FloaterFrame.ScrollingList))}, content {frame.FindChild("content_pad", true, false)?.GetChildOrNull<Node>(0)?.GetType().Name})";
         tally.Clicked++;
         tally.Rows.AppendLine(string.Join('\t', label, name, fault ?? "ok"));
         if (fault is not null)
             tally.Faults.Add($"{label}: {kind} '{name}': {fault}");
+    }
+
+    // a row in the window's first long list, as rows from the grid come; else one under its contents
+    private static Control? ArrivingRow(FloaterFrame frame)
+    {
+        var list = frame.FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>()
+            .FirstOrDefault(a => a.HasMeta(FloaterFrame.ScrollingList) && a.IsVisibleInTree());
+        if (list?.GetChildren().OfType<Container>().FirstOrDefault() is not { } body)
+            return FitLateRow(frame);
+        var row = new Button { Name = "late_row", CustomMinimumSize = new Vector2(0, 80) };
+        body.AddChild(row);
+        return row;
     }
 
     private static IEnumerable<ScrollContainer> AreasAround(Control c, Node upTo)
@@ -138,6 +161,11 @@ public partial class TestRender
                 done.Add(button.GetInstanceId());
                 string name = button.Name, kind = button.GetClass();
                 var fault = await ClickOne(set, frame, id, button);
+                if (fault == DrawnAnew)
+                {
+                    tally.Rows.AppendLine(string.Join('\t', label, name, "not clicked: the window drew itself anew"));
+                    continue;
+                }
                 tally.Clicked++;
                 tally.Rows.AppendLine(string.Join('\t', label, name, fault ?? "ok"));
                 if (fault is not null)
@@ -145,6 +173,8 @@ public partial class TestRender
             }
         }
     }
+
+    private const string DrawnAnew = "drawn anew";
 
     // null when the one click worked and nothing moved while the button was down
     // "arrives" adds to the window while the button is down, as rows from the grid can at any moment
@@ -157,23 +187,38 @@ public partial class TestRender
             await Frames(6);
         }
         viewport.GuiReleaseFocus();
+        // a pointer moves before it presses: a drop-down's popup takes the release of the press that opened it, and the window waits for
+        // the next motion to know no button is down, then lays out. Scroll and aim only once that has happened.
+        viewport.PushInput(new InputEventMouseMotion { Position = Vector2.One, GlobalPosition = Vector2.One }, false);
+        await Frames(6);
         // scrolled into view first, as a person would, the innermost area before those around it
-        foreach (var area in AreasAround(button, frame).ToArray())
-            area.EnsureControlVisible(button);
-        await Frames(3);
+        // Twice: an inner area's new position moves the control under the outer one only once it has been drawn.
+        for (int round = 0; round < 2; round++)
+            foreach (var area in AreasAround(button, frame).ToArray())
+            {
+                area.EnsureControlVisible(button);
+                await Frames(2);
+                if (!IsInstanceValid(button))
+                    return DrawnAnew;
+            }
+        await Frames(1);
         if (!IsInstanceValid(button) || !button.IsVisibleInTree())
-            return null;   // the window drew itself anew: the control that took its place is clicked in the next pass
+            return DrawnAnew;   // the control that took its place is clicked in the next pass
         var seen = Seen(button, frame);
         if (seen.Size.X < 2 || seen.Size.Y < 2)
             return $"cannot be scrolled into view (rect {button.GetGlobalRect()}, window {frame.GetGlobalRect()})";
         var at = seen.GetCenter();
         viewport.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at }, false);
         await Frames(1);
+        // a pointer is never quite still: a second move finds what is under it, should a layout in that frame have dropped it
+        viewport.PushInput(new InputEventMouseMotion { Position = at + Vector2.Right, GlobalPosition = at + Vector2.Right }, false);
+        viewport.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at }, false);
+        await Frames(1);
         if (!IsInstanceValid(button))
-            return null;
+            return DrawnAnew;
         var under = viewport.GuiGetHoveredControl();
         if (under != button && (under is null || !button.IsAncestorOf(under)))
-            return $"another control is over it at {at}: {under?.GetClass()} '{under?.Name}'";
+            return $"another control is over it at {at}: {under?.GetClass()} '{under?.Name}' (its rect {button.GetGlobalRect()}, shown {button.IsVisibleInTree()}, window {frame.GetGlobalRect()})";
 
         // a drop-down's reaction is its list opening; a tick box's or a toggle's is its change; any other button's is its press
         var popup = button switch { OptionButton o => o.GetPopup(), MenuButton m => m.GetPopup(), _ => null };
@@ -181,7 +226,7 @@ public partial class TestRender
         var grouped = button.ButtonGroup?.GetPressedButton();
         var signal = toggles ? BaseButton.SignalName.Toggled : BaseButton.SignalName.Pressed;
         // a list row takes the press in its own input handler, which stays: its reaction is that handler hearing one press
-        bool ownInput = button.GetSignalConnectionList(Control.SignalName.GuiInput).Count > 0 && popup is null;
+        bool ownInput = button.ThemeTypeVariation == ReverieStyle.ListRow && button.GetSignalConnectionList(Control.SignalName.GuiInput).Count > 0 && popup is null;
         var aside = new List<(StringName Signal, Callable Handler, uint Flags)>();
         foreach (var name in new[] { BaseButton.SignalName.Pressed, BaseButton.SignalName.Toggled })
             foreach (var c in button.GetSignalConnectionList(name))
@@ -207,7 +252,7 @@ public partial class TestRender
         button.FocusExited += Left;
         button.VisibilityChanged += Hidden;
 
-        string Where() => $"rect {(arrives is null ? button.GetGlobalRect().ToString() : "(its own list may reflow)")} scrolled [{string.Join(",", AreasAround(button, frame).Select(a => a.ScrollVertical))}] window {frame.GetGlobalRect()}";
+        string Where() => $"rect {(arrives is null ? button.GetGlobalRect().ToString() : "(its own column may reflow)")} scrolled [{string.Join(",", AreasAround(button, frame).Select(a => a.ScrollVertical))}] window {frame.GetGlobalRect()}";
         string before = Where();
         viewport.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, ButtonMask = MouseButtonMask.Left, Pressed = true }, false);
         Control? late = null;
@@ -220,9 +265,9 @@ public partial class TestRender
                 events.Add($"moved in held frame {frameNo}: {before} -> {now}");
         }
         string release = IsInstanceValid(button) ? $"at release, the pointer at {at}: its rect {button.GetGlobalRect()}, over '{viewport.GuiGetHoveredControl()?.Name}'" : "gone at release";
-        // the row that arrived may push the control itself from under the pointer within its own column: that press lands nowhere,
+        // a row that arrived may push the control itself from under the pointer within its own column: that press lands nowhere,
         // as anywhere. A control hidden, or a window or scroll position that moved, is still a fault
-        bool pushedAway = arrives is not null && IsInstanceValid(button) && !button.GetGlobalRect().HasPoint(at);
+        bool pushedAway = late is not null && IsInstanceValid(button) && !button.GetGlobalRect().HasPoint(at);
         viewport.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = false }, false);
         await Frames(2);
 

@@ -338,11 +338,33 @@ public sealed class FloaterManager
         if (resting is { } now && _restingTop is { } was ? Math.Abs(now - was) < 0.5f : resting == _restingTop)
             return;
         _restingTop = resting;
+        if (_isHeld)
+        {
+            _placeDue = true;
+            return;
+        }
         if (PlaceOpenWindows())
             Changed?.Invoke();
     }
 
     private float? _restingTop;
+
+    /// <summary>True while the person holds a mouse button down: the dock coming, going or moving places no window until it is up.</summary>
+    public bool Held
+    {
+        get => _isHeld;
+        set
+        {
+            _isHeld = value;
+            if (value || !_placeDue)
+                return;
+            _placeDue = false;
+            if (PlaceOpenWindows())
+                Changed?.Invoke();
+        }
+    }
+
+    private bool _isHeld, _placeDue;
 
     // windows whose place is the person's: moved or resized since they opened, or opened at a place kept with that mark
     private readonly HashSet<string> _dragged = new();
@@ -652,8 +674,13 @@ public sealed class FloaterManager
                 right = left + spec.MaxWidth;
         }
         var shown = Clamp(spec, new UiRect(left, top, right - left, bottom - top));
-        bool across = (edges & (ResizeEdges.Left | ResizeEdges.Right)) != 0, down = (edges & (ResizeEdges.Top | ResizeEdges.Bottom)) != 0;
-        Replace(at, shown, Wanted(id, shown, keepWidth: !across, keepHeight: !down), sized: true);
+        // an axis the drag did not change (a corner dragged sideways only) keeps the size, and the place, the person had for it
+        bool across = (edges & (ResizeEdges.Left | ResizeEdges.Right)) != 0 && shown.W != start.W;
+        bool down = (edges & (ResizeEdges.Top | ResizeEdges.Bottom)) != 0 && shown.H != start.H;
+        var wanted = Wanted(id, shown, keepWidth: !across, keepHeight: !down);
+        if (_dragged.Contains(id) && !IsMinimized(id) && _wanted.TryGetValue(id, out var was))
+            wanted = wanted with { X = across ? wanted.X : was.X, Y = down ? wanted.Y : was.Y };
+        Replace(at, shown, wanted, sized: true);
         return true;
     }
 
@@ -693,6 +720,20 @@ public sealed class FloaterManager
                 : fitted;
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>The content of a window the person has just finished resizing, measured at the width it has now (wrapped text needs
+    /// another height at another width): whether everything showed at that size is judged by this.</summary>
+    public void MeasuredAfterResize(string id, float width, float height, float least = 0)
+    {
+        int at = IndexOf(id);
+        if (at < 0 || IsMinimized(id) || !_resizedNow.Contains(id))
+            return;
+        _needs[id] = (width, height, least);
+        if (ShowsAll(id, _open[at].Rect))
+            _partial.Remove(id);
+        else
+            _partial.Add(id);
     }
 
     /// <summary>A window at least as large as its content last measured, where it is one the viewer grows (see

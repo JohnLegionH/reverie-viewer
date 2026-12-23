@@ -370,6 +370,9 @@ public partial class FloaterFrame : PanelContainer
         return null;
     }
 
+    /// <summary>Raised when the person lets go of an edge or corner they were dragging.</summary>
+    public event Action? EdgeDragEnded;
+
     private Dictionary<ulong, Vector2> ContentSizes()
     {
         var sizes = new Dictionary<ulong, Vector2>();
@@ -436,14 +439,18 @@ public partial class FloaterFrame : PanelContainer
     // where it was (measuring shows each page of a tabbed window in turn, which would take the press from a control on one)
     private bool _held, _lookWaiting;
 
+    /// <summary>True while a mouse button is down.</summary>
+    public bool Held => _held;
+
     public override void _Input(InputEvent e)
     {
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right or MouseButton.Middle } button)
-            _held = button.Pressed;
+            _held = button.Pressed || button.ButtonMask != 0;   // one button up while another is still down
         else if (e is InputEventMouseMotion { ButtonMask: 0 })
             _held = false;   // a release that went elsewhere (to a list that opened under the pointer)
         else
             return;
+        _floaters.Held = _held;
         if (_held || !_lookWaiting)
             return;
         _lookWaiting = false;
@@ -466,6 +473,8 @@ public partial class FloaterFrame : PanelContainer
             return;
         if (_held)
         {
+            if (_drag.Active)
+                ShortenLists();   // this window's own edge is being dragged: its lists follow it
             _lookWaiting = true;   // looked at again as the button comes up
             return;
         }
@@ -578,8 +587,13 @@ public partial class FloaterFrame : PanelContainer
                     _floaters.Focus(_id);
                     _drag.Begin(_floaters, _id, edges, b.GlobalPosition.X, b.GlobalPosition.Y);
                 }
-                else if (_drag.End() && Minimized)
-                    SetMinimized(false);   // one click on a minimized window's bar restores it
+                else
+                {
+                    if (_drag.End() && Minimized)
+                        SetMinimized(false);   // one click on a minimized window's bar restores it
+                    else if (edges != ResizeEdges.None)
+                        EdgeDragEnded?.Invoke();   // measured again at the width it has now
+                }
                 break;
             case InputEventMouseMotion m when _drag.Active:
                 _drag.Track(_floaters, _id, m.GlobalPosition.X, m.GlobalPosition.Y, (m.ButtonMask & MouseButtonMask.Left) != 0);

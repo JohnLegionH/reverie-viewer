@@ -261,4 +261,54 @@ public class FloaterFitTests
         Assert.False(m.FitToContent("panel", 500, 700));
         Assert.Equal(new UiSize(320, 260), Size(m));
     }
+
+    [Fact]
+    public void A_corner_dragged_sideways_while_the_view_is_short_leaves_the_height()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.Resize("panel", 500, 700);
+        m.SetBounds(new UiRect(0, 0, 1920, 400));
+        m.ResizeBy("panel", ResizeEdges.Right | ResizeEdges.Bottom, m.RectOf("panel")!.Value, 100, 0);
+        m.SetBounds(Large);
+        Assert.Equal(new UiSize(600, 700), Size(m));
+    }
+
+    [Fact]
+    public void A_placed_window_widened_while_the_view_holds_it_higher_gets_its_place_back()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.Move("panel", 100, 600);
+        m.SetBounds(new UiRect(0, 0, 1920, 400));
+        m.ResizeBy("panel", ResizeEdges.Right, m.RectOf("panel")!.Value, 100, 0);
+        m.SetBounds(Large);
+        Assert.Equal(new UiRect(100, 600, 500, 300), m.RectOf("panel"));
+    }
+
+    [Fact]
+    public void While_a_button_is_held_the_dock_moves_no_window_and_on_release_it_does()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        var before = m.RectOf("panel");
+        m.Held = true;
+        m.SetDockTop(300);
+        Assert.Equal(before, m.RectOf("panel"));
+        m.Held = false;
+        Assert.Equal(300, m.RectOf("panel")!.Value.Bottom);
+    }
+
+    [Fact]
+    public void Whether_everything_showed_is_judged_by_what_the_window_needs_at_its_new_width()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.FitToContent("panel", 500, 700);
+        m.Resize("panel", 800, 500);        // wider: the text unwraps and everything now fits in 480
+        m.MeasuredAfterResize("panel", 500, 480);
+        m.Close("panel");
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 800, 900));
+    }
 }

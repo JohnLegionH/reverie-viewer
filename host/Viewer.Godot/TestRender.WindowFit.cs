@@ -101,7 +101,7 @@ public partial class TestRender
         Node? at = frame.FindChild("content_pad", true, false)?.GetChildOrNull<Node>(0);
         while (at is ScrollContainer area)
             at = area.GetChildren().OfType<Control>().FirstOrDefault(c => c is not ScrollBar);
-        if (at is not VBoxContainer box)
+        if (at is not BoxContainer { Vertical: true } box)
             return null;
         var late = new Button { Name = "late_row", CustomMinimumSize = new Vector2(0, 80) };
         box.AddChild(late);

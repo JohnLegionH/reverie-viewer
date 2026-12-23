@@ -104,7 +104,11 @@ public class FloaterSequenceTests
         {
             for (_step = 1; _step <= Steps; _step++)
             {
+                var (view, dock) = (_view, _dock);
                 Step();
+                // a view or a dock that changed has placed every window again: none still shows where a move left it
+                if (view != _view || dock != _dock)
+                    _left.Clear();
                 Check();
             }
         }
@@ -163,7 +167,12 @@ public class FloaterSequenceTests
                     if (!_m.IsMinimized(id) && _m.RectOf(id) is { } after && after != before)
                     {
                         // a move keeps the size the window had, or was to have where the view squeezes it; a resize sets both
-                        _dragged[id] = resize ? after : after with { W = Math.Max(after.W, wanted.W), H = Math.Max(after.H, wanted.H) };
+                        // and an axis a resize did not change keeps the person's size and place on it
+                        bool across = !resize || after.W == before.W, down = !resize || after.H == before.H;
+                        bool was = _dragged.ContainsKey(id);
+                        _dragged[id] = new UiRect(
+                            resize && across && was ? wanted.X : after.X, resize && down && was ? wanted.Y : after.Y,
+                            across ? Math.Max(after.W, wanted.W) : after.W, down ? Math.Max(after.H, wanted.H) : after.H);
                         _left[id] = after;
                         _grown.Remove(id);
                         if (resize)
