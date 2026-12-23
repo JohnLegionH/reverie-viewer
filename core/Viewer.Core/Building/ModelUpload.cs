@@ -73,12 +73,12 @@ public static class ModelLods
         if (f.Triangles <= target)
             return f;
         if (target <= 0)
-            return f with { Positions = [], Normals = [], Uvs = [], Indices = [] };
+            return Empty(f);
         // the finest grid whose result fits: a search over the cells per side
         int lo = 1, hi = 1024;
         ModelFace best = Cluster(f, 1);
         if (best.Triangles > target)
-            best = f with { Positions = [], Normals = [], Uvs = [], Indices = [] };
+            best = Empty(f);
         while (lo <= hi)
         {
             int mid = (lo + hi) / 2;
@@ -88,6 +88,9 @@ public static class ModelLods
         }
         return best;
     }
+
+    private static ModelFace Empty(ModelFace f) =>
+        f with { Positions = [], Normals = [], Uvs = [], Indices = [], Weights = f.Weights is null ? null : new ModelWeights([], []) };
 
     private static ModelFace Cluster(ModelFace f, int cells)
     {
@@ -131,7 +134,19 @@ public static class ModelLods
             Array.Copy(f.Normals, keep[i] * 3, nrm, i * 3, 3);
             Array.Copy(f.Uvs, keep[i] * 2, uv, i * 2, 2);
         }
-        return new ModelFace(pos, nrm, uv, idx.ToArray(), f.Material);
+        // a kept vertex is one of the face's own, so it keeps its own weights
+        ModelWeights? weights = null;
+        if (f.Weights is { } w)
+        {
+            var joints = new byte[keep.Count * 4]; var values = new float[keep.Count * 4];
+            for (int i = 0; i < keep.Count; i++)
+            {
+                Array.Copy(w.Joints, keep[i] * 4, joints, i * 4, 4);
+                Array.Copy(w.Weights, keep[i] * 4, values, i * 4, 4);
+            }
+            weights = new ModelWeights(joints, values);
+        }
+        return new ModelFace(pos, nrm, uv, idx.ToArray(), f.Material) { Weights = weights };
     }
 }
 
