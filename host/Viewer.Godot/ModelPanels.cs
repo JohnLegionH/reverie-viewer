@@ -32,7 +32,7 @@ public static class ModelFeature
     public sealed record Panels(ModelUploadPanel Model, ModelUploadPanel Bulk, FileDialog ModelDialog, FileDialog BulkDialog);
 
     /// <summary>The size a window takes for a rigged model, so that its two views, side by side with its lines, show at once.</summary>
-    private static readonly UiSize RiggedSize = new(820, 660), RiggedBulkSize = new(560, 700);
+    private static readonly UiSize RiggedSize = new(820, 720), RiggedBulkSize = new(560, 700);
 
     /// <summary>Opens a model window, made taller when it holds a rigged model (never smaller than it was).</summary>
     public static void OpenWindow(ShellRoot shell, ModelUploadPanel panel)
@@ -467,7 +467,7 @@ public partial class ModelUploadPanel : VBoxContainer
             var warnings = include ? r.Model.Warnings.Select(w => _strings.Get(w.Key, w.Detail ?? "")).ToArray() : [];
             r.Warnings!.Text = string.Join("\n", warnings);
             r.WarningScroll!.Visible = warnings.Length > 0;
-            r.WarningScroll.CustomMinimumSize = new Vector2(0, warnings.Length > 1 ? 96 : 48);
+            r.WarningScroll.CustomMinimumSize = new Vector2(0, warnings.Length > 1 ? 60 : 48);
             if (r.Avatar is { } a) a.GetParent<Control>().Visible = include;
         }
     }
