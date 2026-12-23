@@ -57,7 +57,7 @@ public static class ModelFeature
         return new Panels(model, bulk, modelDialog, bulkDialog);
     }
 
-    /// <summary>Reads a model file and the files it names beside it (by name only, in the same folder).</summary>
+    /// <summary>Reads a model file and the files it names in its folder and the folders under it.</summary>
     public static ImportedModel Load(string path)
     {
         if (!ModelImport.IsSupportedFile(path))
@@ -68,12 +68,7 @@ public static class ModelFeature
             if (!info.Exists) return ImportedModel.Refused(ModelRefusals.Unreadable);
             if (info.Length > ModelImport.MaxFileBytes) return ImportedModel.Refused(ModelRefusals.TooLarge);
             string folder = info.DirectoryName ?? "";
-            byte[]? Sibling(string name)
-            {
-                string file = Path.Combine(folder, Path.GetFileName(name));
-                return File.Exists(file) && new FileInfo(file).Length <= ModelImport.MaxFileBytes ? File.ReadAllBytes(file) : null;
-            }
-            return ModelImport.Read(path, File.ReadAllBytes(path), Sibling);
+            return ModelImport.Read(path, File.ReadAllBytes(path), ModelFiles.Beside(folder));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -100,9 +95,12 @@ public partial class ModelPreview : SubViewportContainer
 {
     private readonly SubViewport _viewport;
     private readonly World3D _world = new();   // the preview's own world, made and kept here (never read back from the viewport)
-    private readonly List<StandardMaterial3D> _materials = new();
+    private readonly List<(StandardMaterial3D Material, int Image)> _materials = new();
     private Rid _mesh, _instance;
     private float _angle;
+
+    /// <summary>An angle to hold the model at instead of turning it (the render cases, whose pictures must not depend on time).</summary>
+    public float? Held { get; set; }
 
     public ModelPreview(ImportedModel model, int side, Func<int, ImageTexture?> texture)
     {
@@ -130,14 +128,22 @@ public partial class ModelPreview : SubViewportContainer
             var mat = f.Material >= 0 && f.Material < model.Materials.Count ? model.Materials[f.Material] : ModelMaterial.Default;
             // the model's own colour is data from the file, not interface styling
             var material = new StandardMaterial3D { AlbedoColor = ShellTheme.DataColour(mat.BaseColor.X, mat.BaseColor.Y, mat.BaseColor.Z) };
-            if (mat.BaseColorImage >= 0 && texture(mat.BaseColorImage) is { } tex) material.AlbedoTexture = tex;
-            _materials.Add(material);
+            int image = mat.BaseColorProblem is null ? mat.BaseColorImage : -1;
+            if (image >= 0 && texture(image) is { } tex) material.AlbedoTexture = tex;
+            _materials.Add((material, image));
             RenderingServer.MeshSurfaceSetMaterial(_mesh, surface++, material.GetRid());
         }
         var camera = new Camera3D { Name = "camera", Fov = 40 };
         _viewport.AddChild(camera);
         camera.Position = new Vector3(0, radius * 0.6f, radius * 3.2f);
         camera.LookAtFromPosition(camera.Position, Vector3.Zero, Vector3.Up);
+    }
+
+    /// <summary>Draws the faces with the textures <paramref name="texture"/> gives now, and the rest plain.</summary>
+    public void Textures(Func<int, ImageTexture?> texture)
+    {
+        foreach (var (material, image) in _materials)
+            material.AlbedoTexture = image >= 0 ? texture(image) : null;
     }
 
     public override void _Ready()
@@ -149,7 +155,7 @@ public partial class ModelPreview : SubViewportContainer
     public override void _Process(double delta)
     {
         if (!_instance.IsValid) return;
-        _angle += (float)delta * 0.6f;
+        _angle = Held ?? _angle + (float)delta * 0.6f;
         RenderingServer.InstanceSetTransform(_instance, new Transform3D(new Basis(Vector3.Up, _angle), Vector3.Zero));
     }
 
@@ -169,7 +175,11 @@ public partial class ModelUploadPanel : VBoxContainer
         public required ImportedModel Model;
         public LineEdit? Name;
         public SpinBox? Scale;
-        public required Label Info, Fee, State;
+        public required Label Info, Fee, State, TextureList;
+        public ModelPreview? Preview;
+        public readonly Dictionary<int, ImageTexture?> Images = new();
+        /// <summary>What happens to the textures with Include textures ticked, and with it not.</summary>
+        public TextureReport Included = TextureReport.Empty, Excluded = TextureReport.Empty;
     }
 
     private readonly StringTable _strings;
@@ -212,7 +222,7 @@ public partial class ModelUploadPanel : VBoxContainer
         AddChild(scroll);
         var settings = new GridContainer { Name = "model_settings", Columns = 2 };
         _autoLods = new CheckBox { Name = "auto_lods", Text = strings.Get("model.auto_lods"), ButtonPressed = true };
-        _includeTextures = new CheckBox { Name = "include_textures", Text = strings.Get("model.include_textures"), ButtonPressed = false };
+        _includeTextures = new CheckBox { Name = "include_textures", Text = strings.Get("model.include_textures"), ButtonPressed = new ModelSettings().IncludeTextures };
         _physics = new OptionButton { Name = "physics" };
         _physics.AddItem(strings.Get("model.physics.none"), (int)PhysicsSource.None);
         _physics.AddItem(strings.Get("model.physics.lowest"), (int)PhysicsSource.LowestLod);
@@ -237,7 +247,7 @@ public partial class ModelUploadPanel : VBoxContainer
         AddChild(buttons);
         Upload.Pressed += OnUpload;
         _autoLods.Toggled += _ => AskFees();
-        _includeTextures.Toggled += _ => AskFees();
+        _includeTextures.Toggled += _ => { ShowTextures(); AskFees(); };
         _physics.ItemSelected += _ => AskFees();
         _scale.ValueChanged += v =>
         {
@@ -257,15 +267,19 @@ public partial class ModelUploadPanel : VBoxContainer
         _autoLods.SetPressedNoSignal(autoLods);
         _scale.SetValueNoSignal(scale);
         foreach (var r in _list) r.Scale?.SetValueNoSignal(scale);
+        ShowTextures();
         AskFees();
     }
 
     public IReadOnlyList<string> Texts() =>
-        _list.Select(r => $"{r.Name?.Text ?? System.IO.Path.GetFileName(r.Path)} | {r.Info.Text} | {r.Fee.Text} | {r.State.Text}").Append(_total.Text).Append(Upload.Text).ToArray();
+        _list.Select(r => $"{r.Name?.Text ?? System.IO.Path.GetFileName(r.Path)} | {r.Info.Text} | {r.Fee.Text} | {r.State.Text} | {r.TextureList.Text}").Append(_total.Text).Append(Upload.Text).ToArray();
 
     public IReadOnlyList<ModelItemStatus> States => _batch?.States ?? [];
 
-    public void Open(IReadOnlyList<string> paths)
+    public void Open(IReadOnlyList<string> paths) => Show(paths.Select(p => (p, ModelFeature.Load(p))).ToArray());
+
+    /// <summary>Shows models already read, each under its file's path (<see cref="Open"/>, and the render cases, which have no files).</summary>
+    public void Show(IReadOnlyList<(string Path, ImportedModel Model)> models)
     {
         _cts.Cancel();
         _cts = new CancellationTokenSource();
@@ -275,37 +289,22 @@ public partial class ModelUploadPanel : VBoxContainer
         _ran = false;
         foreach (var c in _rows.GetChildren()) { _rows.RemoveChild(c); c.QueueFree(); }
         _list.Clear();
-        foreach (var path in paths)
-        {
-            var model = ModelFeature.Load(path);
-            // images the core's PNG reader does not take are read by the engine here, on the main thread, for the planning to use
-            var textures = new Dictionary<int, ImageTexture?>();
-            if (model.Ok)
-                for (int i = 0; i < model.Images.Count; i++)
-                {
-                    var bytes = model.Images[i].Encoded;
-                    if (bytes.Length == 0) continue;
-                    var px = PngDecoder.Decode(bytes) ?? ModelFeature.DecodeWithEngine(bytes);
-                    if (px is { } p)
-                    {
-                        if (!PngDecoder.IsPng(bytes)) _decoded.AddOrUpdate(bytes, p);
-                        textures[i] = ImageTexture.CreateFromImage(Image.CreateFromData(p.Width, p.Height, false, Image.Format.Rgba8, p.Rgba));
-                    }
-                }
-            _list.Add(AddRow(path, model, textures));
-        }
+        foreach (var (path, model) in models)
+            _list.Add(AddRow(path, model));
+        ShowTextures();
         AskFees();
     }
 
-    private Row AddRow(string path, ImportedModel model, Dictionary<int, ImageTexture?> textures)
+    private Row AddRow(string path, ImportedModel model)
     {
-        var box = new HBoxContainer { Name = "model_row_" + _list.Count };
-        if (model.Ok)
-            box.AddChild(new ModelPreview(model, _single ? 220 : 96, i => textures.GetValueOrDefault(i)));
+        var whole = new VBoxContainer { Name = "model_row_" + _list.Count };
+        var box = new HBoxContainer { Name = "model_top" };
+        whole.AddChild(box);
         var fields = new VBoxContainer { Name = "fields", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddChild(fields);
         var row = new Row
         {
+            TextureList = new Label { Name = "textures", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = model.Ok },
             Path = path, Model = model,
             Info = new Label { Name = "info", AutowrapMode = TextServer.AutowrapMode.WordSmart },
             Fee = new Label { Name = "fee", AutowrapMode = TextServer.AutowrapMode.WordSmart },
@@ -330,8 +329,55 @@ public partial class ModelUploadPanel : VBoxContainer
             row.State.Text = _strings.Get(model.Refusal!);
         }
         fields.AddChild(row.Info); fields.AddChild(row.Fee); fields.AddChild(row.State);
-        _rows.AddChild(box);
+        if (model.Ok)
+        {
+            ReadTextures(row);
+            row.Preview = new ModelPreview(model, _single ? 220 : 96, _ => null);
+            box.AddChild(row.Preview);
+            box.MoveChild(row.Preview, 0);
+        }
+        whole.AddChild(row.TextureList);
+        _rows.AddChild(whole);
         return row;
+    }
+
+    /// <summary>Decodes the model's images and works out what happens to each. Images the core's PNG reader does not take are read by the
+    /// engine here, on the main thread, for the report and the planning to use.</summary>
+    private void ReadTextures(Row row)
+    {
+        for (int i = 0; i < row.Model.Images.Count; i++)
+        {
+            var bytes = row.Model.Images[i].Encoded;
+            if (bytes.Length == 0) continue;
+            var own = PngDecoder.Decode(bytes);
+            if ((own ?? ModelFeature.DecodeWithEngine(bytes)) is not { } p) continue;
+            if (own is null) _decoded.AddOrUpdate(bytes, p);
+            row.Images[i] = ImageTexture.CreateFromImage(Image.CreateFromData(p.Width, p.Height, false, Image.Format.Rgba8, p.Rgba));
+        }
+        row.Included = ModelTextures.Check(row.Model, true, Decode);
+        row.Excluded = ModelTextures.Check(row.Model, false, Decode);
+    }
+
+    /// <summary>Each model's list of what happens to its textures, and its preview drawn with only the ones that upload.</summary>
+    private void ShowTextures()
+    {
+        bool include = _includeTextures.ButtonPressed;
+        foreach (var r in _list.Where(r => r.Model.Ok))
+        {
+            var report = include ? r.Included : r.Excluded;
+            var lines = new List<string>
+            {
+                r.Model.Images.Count == 0 && report.NotUploading.Count == 0 ? _strings.Get("model.textures.none")
+                    : !include ? _strings.Get("model.textures.off")
+                    : report.NotUploading.Count == 0 ? _strings.Get("model.textures.upload", report.Uploading.Count)
+                    : _strings.Get("model.textures.some", report.Uploading.Count, report.NotUploading.Count),
+            };
+            lines.AddRange(report.NotUploading.Select(t => _strings.Get("model.textures.line", t.Name, _strings.Get(t.Reason))));
+            lines.AddRange(report.PlainMaterials.Select(m => _strings.Get("model.textures.plain", m)));
+            if (report.FacesWithoutMaterial) lines.Add(_strings.Get("model.textures.no_material"));
+            r.TextureList.Text = string.Join("\n", lines);
+            r.Preview?.Textures(i => report.Uploading.Contains(i) ? r.Images.GetValueOrDefault(i) : null);
+        }
     }
 
     private (int, int, byte[])? Decode(byte[] bytes) => _decoded.TryGetValue(bytes, out var o) ? ((int, int, byte[]))o : null;

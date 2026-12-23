@@ -4,7 +4,8 @@
 # =====================================================================================
 # model-live.ps1 - the live check of model uploads. Starts the development export, logs a test avatar in, and through the automation
 # interface:
-#   1 model     uploads one generated .glb (a 1 m box: four sides with a red texture, top and bottom with a blue one) with Include textures
+#   1 model     uploads one generated .glb (a 1 m box: four sides with a red texture embedded in it, top and bottom with a blue one in a
+#               subfolder beside it) with Include textures
 #               (Upload > Model...): the fee and land impact are shown before anything is sent, the upload completes and the object item is
 #               in the Objects folder without a relog
 #   2 rez       (with -Rez) that item dropped on the world: a new object of the avatar's own appears; each face's texture is read: the sides
@@ -125,7 +126,7 @@ $sides = @(
     @(@(0, 1, 0), @(@(-0.5, 0.5, 0.5), @(0.5, 0.5, 0.5), @(0.5, 0.5, -0.5), @(-0.5, 0.5, -0.5))),
     @(@(0, -1, 0), @(@(-0.5, -0.5, -0.5), @(0.5, -0.5, -0.5), @(0.5, -0.5, 0.5), @(-0.5, -0.5, 0.5))))
 $corner = @(@(0, 1), @(1, 1), @(1, 0), @(0, 0))
-function New-Gltf([bool]$imagesInBuffer, [string]$bufferUri) {
+function New-Gltf([bool]$imagesInBuffer, [string]$bufferUri, [string]$blueUri = "") {
     $bin = New-Object System.IO.MemoryStream
     $views = New-Object System.Collections.Generic.List[string]; $accessors = New-Object System.Collections.Generic.List[string]
     function View([byte[]]$data) { while ($bin.Length % 4 -ne 0) { $bin.WriteByte(0) }; $views.Add("{""buffer"":0,""byteOffset"":$($bin.Length),""byteLength"":$($data.Length)}"); $bin.Write($data, 0, $data.Length); return $views.Count - 1 }
@@ -147,7 +148,8 @@ function New-Gltf([bool]$imagesInBuffer, [string]$bufferUri) {
         $a = $m * 4
         $prims += "{""attributes"":{""POSITION"":$a,""NORMAL"":$($a + 1),""TEXCOORD_0"":$($a + 2)},""indices"":$($a + 3),""material"":$m}"
     }
-    if ($imagesInBuffer) { $i0 = View $red; $i1 = View $blue; $images = "[{""bufferView"":$i0,""mimeType"":""image/png""},{""bufferView"":$i1,""mimeType"":""image/png""}]" }
+    if ($blueUri) { $i0 = View $red; $images = "[{""bufferView"":$i0,""mimeType"":""image/png""},{""uri"":""$blueUri""}]" }
+    elseif ($imagesInBuffer) { $i0 = View $red; $i1 = View $blue; $images = "[{""bufferView"":$i0,""mimeType"":""image/png""},{""bufferView"":$i1,""mimeType"":""image/png""}]" }
     else { $images = "[{""uri"":""red.png""},{""uri"":""blue.png""}]" }
     $buffer = if ($bufferUri) { "{""byteLength"":$($bin.Length),""uri"":""$bufferUri""}" } else { "{""byteLength"":$($bin.Length)}" }
     $json = "{""asset"":{""version"":""2.0""},""scene"":0,""scenes"":[{""nodes"":[0]}],""nodes"":[{""mesh"":0,""name"":""box""}],""meshes"":[{""primitives"":[$($prims -join ',')]}]," +
@@ -155,8 +157,8 @@ function New-Gltf([bool]$imagesInBuffer, [string]$bufferUri) {
         """textures"":[{""source"":0},{""source"":1}],""images"":$images,""accessors"":[$($accessors -join ',')],""bufferViews"":[$($views -join ',')],""buffers"":[$buffer]}"
     return @{ Bin = $bin.ToArray(); Json = $json }
 }
-function Save-Glb([string]$path) {
-    $g = New-Gltf $true $null
+function Save-Glb([string]$path, [string]$blueUri = "") {
+    $g = New-Gltf $true $null $blueUri
     $j = [System.Text.Encoding]::UTF8.GetBytes($g.Json); $jl = ($j.Length + 3) -band -4; $bl = ($g.Bin.Length + 3) -band -4
     $o = New-Object System.IO.MemoryStream
     function U32([uint32]$v) { $b = [BitConverter]::GetBytes($v); $o.Write($b, 0, 4) }
@@ -165,7 +167,9 @@ function Save-Glb([string]$path) {
     U32 $bl; U32 0x004E4942; $o.Write($g.Bin, 0, $g.Bin.Length); for ($i = $g.Bin.Length; $i -lt $bl; $i++) { $o.WriteByte(0) }
     [System.IO.File]::WriteAllBytes($path, $o.ToArray())
 }
-$single = Join-Path $models "nv-model-$stamp-box.glb"; Save-Glb $single
+New-Item -ItemType Directory -Force -Path (Join-Path $models "textures") | Out-Null
+[System.IO.File]::WriteAllBytes((Join-Path $models "textures\blue.png"), $blue)
+$single = Join-Path $models "nv-model-$stamp-box.glb"; Save-Glb $single "textures/blue.png"
 $bulkGlb = Join-Path $models "nv-model-$stamp-b1.glb"; Save-Glb $bulkGlb
 $g = New-Gltf $false "nv-model-$stamp-b2.bin"
 [System.IO.File]::WriteAllBytes((Join-Path $models "nv-model-$stamp-b2.bin"), $g.Bin)
@@ -251,7 +255,7 @@ if ($o) {
     $done1 = Wait-Until { $b = Build @{ action = "state" }; $s = @($b.model_states); if ($s.Count -ge 1 -and @($s | Where-Object { $_ -match "^(Done|Failed)" }).Count -eq $s.Count) { $b } } 120
     $inv1 = Wait-Until { $b = Build @{ action = "state"; expect = $name1 }; if ($b.object_named -ge 1) { $b } } 30
     $item = if ($inv1) { $before = @($st.object_items); @($inv1.object_items | Where-Object { $before -notcontains $_ }) | Select-Object -First 1 } else { $null }
-    $report.steps.model = @{ row = $row; fee = $feeLine; button = $button; pressed = $pressed.pressed; states = @($done1.model_states); named = $inv1.object_named }
+    $report.steps.model = @{ texture_list = @($opened.texts)[0]; row = $row; fee = $feeLine; button = $button; pressed = $pressed.pressed; states = @($done1.model_states); named = $inv1.object_named }
     Check "1 model: fee and land impact shown, completes, in Objects" ([bool]$pressed.pressed -and $row -match "Land impact" -and @($done1.model_states) -contains "Done" -and $inv1.object_named -ge 1) ("row '{0}', fee '{1}', states {2}, in Objects {3}" -f $row, $feeLine, (@($done1.model_states) -join ","), $inv1.object_named)
 
     if ($Rez) {

@@ -48,19 +48,18 @@ public static class DaeReader
 
         // images and materials
         var images = new List<ModelImage>();
-        var imageIndex = new Dictionary<string, int>();
+        var imageIndex = new Dictionary<XElement, int>();
         int ImageOf(XElement image)
         {
-            string id = (string?)image.Attribute("id") ?? "";
-            if (imageIndex.TryGetValue(id, out var i)) return i;
+            if (imageIndex.TryGetValue(image, out var i)) return i;
             string path = ((string?)image.Descendants(N("init_from")).FirstOrDefault() ?? "").Trim();
             if (path.StartsWith("file://", StringComparison.OrdinalIgnoreCase)) path = path[7..];
             path = Uri.UnescapeDataString(path).Replace('\\', '/');
             string name = path[(path.LastIndexOf('/') + 1)..];
-            byte[]? bytes = name.Length == 0 || name.Contains("..") ? null : sibling(name);
+            var (bytes, problem) = ModelImport.ReadNamed(path, sibling);
             i = images.Count;
-            images.Add(new ModelImage(Path.GetFileNameWithoutExtension(name), bytes ?? []));
-            imageIndex[id] = i;
+            images.Add(new ModelImage(Path.GetFileNameWithoutExtension(name), bytes ?? []) { Problem = problem });
+            imageIndex[image] = i;
             return i;
         }
         var materials = new List<ModelMaterial>();
@@ -71,7 +70,7 @@ public static class DaeReader
             if (materialIndex.TryGetValue(url, out var i)) return i;
             var mat = Ref(url);
             var effect = Ref((string?)mat?.Element(N("instance_effect"))?.Attribute("url"));
-            var color = Vector4.One; int image = -1;
+            var color = Vector4.One; int image = -1; string? missing = null;
             var diffuse = effect?.Descendants(N("diffuse")).FirstOrDefault();
             if (diffuse?.Element(N("color")) is { } c && Floats(c.Value) is { Length: >= 3 } cv)
                 color = new Vector4(cv[0], cv[1], cv[2], cv.Length > 3 ? cv[3] : 1f);
@@ -87,9 +86,12 @@ public static class DaeReader
                     image = ImageOf(img);
                     color = Vector4.One;   // a textured diffuse is drawn with the texture alone
                 }
+                else
+                    missing = TextureReasons.BadReference;
             }
             i = materials.Count;
-            materials.Add(new ModelMaterial((string?)mat?.Attribute("name") ?? (string?)mat?.Attribute("id") ?? $"material{i}", color, image));
+            string materialName = (string?)mat?.Attribute("name") ?? (string?)mat?.Attribute("id") ?? $"material{i}";
+            materials.Add(new ModelMaterial(materialName, color, image) { BaseColorProblem = missing, BaseColorName = missing is null ? null : materialName });
             materialIndex[url] = i;
             return i;
         }
@@ -118,6 +120,9 @@ public static class DaeReader
                 if (Ref((string?)inst.Attribute("url")) is { } target) Visit(target, world, depth + 1);
         }
         foreach (var node in scene.Elements(N("node"))) Visit(node, rootTransform, 0);
+        // the file's other images are read too, so that the upload window can name every one it does not send
+        foreach (var image in root.Elements(N("library_images")).Elements(N("image")))
+            ImageOf(image);
         return new ImportedModel(meshes, materials, images);
     }
 

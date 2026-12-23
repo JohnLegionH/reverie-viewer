@@ -9,7 +9,7 @@ namespace Viewer.Core.Building;
 public enum PhysicsSource { None, LowestLod }
 
 /// <summary>The settings of one model upload (shared by every file of a bulk upload, the scale per file).</summary>
-public sealed record ModelSettings(bool AutoLods = true, PhysicsSource Physics = PhysicsSource.None, bool IncludeTextures = false, float Scale = 1f)
+public sealed record ModelSettings(bool AutoLods = true, PhysicsSource Physics = PhysicsSource.None, bool IncludeTextures = true, float Scale = 1f)
 {
     public const float MinScale = 0.01f, MaxScale = 100f;
 }

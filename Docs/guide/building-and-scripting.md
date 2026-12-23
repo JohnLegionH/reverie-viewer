@@ -376,7 +376,7 @@ The image goes into your Textures folder. A notice with **Show in inventory** ap
 1. Choose **Build > Upload > Model...** (Ctrl+Alt+U).
 2. Choose a `.glb`, `.gltf` or `.dae` file.
 3. In the **Upload Model** window, check the **Triangles**, the levels of detail and the **Land impact**.
-4. Tick **Generate levels of detail** if the file has only one. Choose **Physics** (**None (a convex hull)** or **Lowest level of detail**). Tick **Include textures** to upload the textures with it, and set the **Scale**.
+4. Tick **Generate levels of detail** if the file has only one. Choose **Physics** (**None (a convex hull)** or **Lowest level of detail**). **Include textures** is ticked to begin with; set the **Scale**. The window lists how many textures will upload and names each one that will not, with the reason. Only color textures upload, and the preview shows the ones that will. Images the model names can be in its folder or in a folder under it.
 5. Read the fee line. Press **Upload**.
 
 The model goes into your Objects folder. **Bulk models...** loads several at once.

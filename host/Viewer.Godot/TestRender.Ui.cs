@@ -76,7 +76,7 @@ public partial class TestRender
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv",
-        "upload-image", "upload-bulk", "upload-model", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
+        "upload-image", "upload-bulk", "upload-model", "upload-model-textures", "upload-model-textures-150", "upload-model-textures-200", "upload-model-refused", "upload-model-refused-150", "upload-model-refused-200", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", 
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
@@ -456,6 +456,8 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("update-", StringComparison.Ordinal) || (scene.StartsWith("preferences", StringComparison.Ordinal) && videoPackState is null)))
             scene = scene[..^4];
+        else if (pct != 100 && scene.StartsWith("upload-model-", StringComparison.Ordinal))
+            scene = scene[..^4];
         else if (pct != 100)
             scene = "preferences-sound-media";   // the video pack cases
         if (scene == "media-settings-sites")
@@ -728,7 +730,7 @@ public partial class TestRender
                 if (scene is "addons" or "addon-rlv" || scene.StartsWith("addon-ao", StringComparison.Ordinal))
                     ExampleAddons(shell, strings, scene);
                 if (scene.StartsWith("upload-", StringComparison.Ordinal))
-                    ExampleUploads(shell);
+                    ExampleUploads(shell, scene);
                 if (scene == "takefolder")
                     takeFolder = ExampleTakeFolder(shell, strings);
                 if (scene is "objectcontents" or "buy")
@@ -775,7 +777,7 @@ public partial class TestRender
                     _ when scene.StartsWith("addon-ao", StringComparison.Ordinal) => "",
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
-                    "upload-model" => ModelFeature.ModelFloaterId,
+                    "upload-model" or "upload-model-textures" or "upload-model-refused" => ModelFeature.ModelFloaterId,
                     "upload-bulk-models" => ModelFeature.BulkModelsFloaterId,
                     "about" => ShellController.AboutFloaterId,
                     "licences" => ShellController.LicencesFloaterId,
@@ -906,6 +908,8 @@ public partial class TestRender
             CheckQuestionFits(askShown, $"{scene}@{pct}");
         if (scene == "pack-ask" && askShown is ConfirmationDialog download && !download.GetCancelButton().HasFocus())
             _failures.Add($"{scene}@{pct}: Enter must not start a download: the refusing button does not have the focus");
+        if (scene is "upload-model-textures" or "upload-model-refused")
+            UploadWindowShowsAll(shell, $"{scene}@{pct}");
         var img = rig.Texture.GetImage();
         img.Convert(Image.Format.Rgba8);
         if (scene.StartsWith("preferences-sound", StringComparison.Ordinal) && !wrongToken)
@@ -943,6 +947,8 @@ public partial class TestRender
         if (scene == "media-settings" && !wrongToken && !sitesView)
             await MediaSettingsFit(shell, pct);   // after the picture: the buttons at the smallest, default and a larger window size
         shell.QueueFree();
+        if (scene.StartsWith("upload-model-", StringComparison.Ordinal))
+            await Frames(3);   // the model preview's mesh is freed with its window, before the run counts what is left
         Dock.PulseEnabled = true;   // off for the in-world scene only; the scenes after this one have it as the viewer does
         if (scene == "preferences" && !wrongToken)
         {

@@ -3,6 +3,10 @@
 
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Viewer.Core.Building;
 using Godot;
 using Viewer.Core.Inventory;
 using Viewer.Core.Session;
@@ -192,10 +196,84 @@ public partial class TestRender
     }
 
     /// <summary>The four upload windows (image, bulk images, model, bulk models) with no session: each opens empty, as it does before a file is chosen.</summary>
-    private static void ExampleUploads(ShellRoot shell)
+    private static void ExampleUploads(ShellRoot shell, string scene = "")
     {
         BuildFeature.Install(shell, () => null, () => Guid.Empty);
-        ModelFeature.Install(shell, () => null, () => Guid.Empty, () => Guid.Empty);
+        bool textured = scene is "upload-model-textures" or "upload-model-refused";
+        var models = ModelFeature.Install(shell, () => textured ? new ExampleModelGrid() : null, () => Guid.Empty, () => Guid.Empty);
+        if (textured)
+        {
+            models.Model.Show([("house.glb", ExampleTexturedModel(scene == "upload-model-refused"))]);
+            foreach (var preview in models.Model.FindChildren("*", "", true, false).OfType<ModelPreview>())
+                preview.Held = 0.7f;   // two of the box's sides in view, both with textures that upload
+        }
+    }
+
+    /// <summary>A box whose sides have their own textures: two that upload and, with <paramref name="refused"/>, two that cannot.</summary>
+    private static ImportedModel ExampleTexturedModel(bool refused)
+    {
+        static byte[] Png(float r, float g, float b)
+        {
+            var image = Image.CreateEmpty(16, 16, false, Image.Format.Rgba8);
+            image.Fill(ShellTheme.DataColour(r, g, b));
+            return image.SavePngToBuffer();
+        }
+        var images = new List<ModelImage> { new("brick", Png(0.7f, 0.3f, 0.2f)), new("planks", Png(0.6f, 0.45f, 0.2f)) };
+        if (refused)
+        {
+            images.Add(new ModelImage("roof tiles", []) { Problem = TextureReasons.Missing });
+            images.Add(new ModelImage("window", [1, 2, 3, 4]));
+        }
+        var materials = images.Select((image, i) => new ModelMaterial(image.Name, System.Numerics.Vector4.One, i)).ToArray();
+        // four walls of a box, one material each in turn
+        var faces = new List<ModelFace>();
+        float[][] corners = [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]];
+        for (int m = 0; m < materials.Length; m++)
+        {
+            var positions = new List<float>();
+            var normals = new List<float>();
+            var uvs = new List<float>();
+            var indices = new List<int>();
+            for (int side = m; side < 4; side += materials.Length)
+            {
+                var c = corners[side];
+                int first = positions.Count / 3;
+                positions.AddRange([c[0], c[1], -1, c[2], c[3], -1, c[2], c[3], 1, c[0], c[1], 1]);
+                for (int k = 0; k < 4; k++) normals.AddRange([(c[0] + c[2]) / 2, (c[1] + c[3]) / 2, 0]);
+                uvs.AddRange([0, 0, 1, 0, 1, 1, 0, 1]);
+                indices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);
+            }
+            faces.Add(new ModelFace(positions.ToArray(), normals.ToArray(), uvs.ToArray(), indices.ToArray(), m));
+        }
+        return new ImportedModel([new ModelMesh("house", faces)], materials, images);
+    }
+
+    /// <summary>A grid that states one fee and takes nothing.</summary>
+    private sealed class ExampleModelGrid : IModelUploadService
+    {
+        public Task<ModelTicket> RequestModelAsync(ModelUploadPlan plan, CancellationToken ct) =>
+            Task.FromResult(new ModelTicket(new Uri("https://grid.example.org/upload"), 30, 2.5, 0.5, 0.4, 0.5, null));
+        public Task<UploadDone> SendModelAsync(Uri uploader, ModelUploadPlan plan, CancellationToken ct) =>
+            Task.FromResult(new UploadDone(Guid.Empty, Guid.Empty, "not sent"));
+    }
+
+    /// <summary>Nothing in the upload window is hidden in a scroll area or cut off by the view when it opens.</summary>
+    private void UploadWindowShowsAll(ShellRoot shell, string what)
+    {
+        var frame = shell.FindChildren("*", nameof(FloaterFrame), true, false).OfType<FloaterFrame>().FirstOrDefault(f => f.IsVisibleInTree())
+            ?? shell.FindChildren("*", "", true, false).OfType<FloaterFrame>().FirstOrDefault(f => f.IsVisibleInTree());
+        if (frame is null)
+        {
+            _failures.Add($"{what}: the upload window is not open");
+            return;
+        }
+        var (x, y) = FitHidden(frame);
+        _result["upload_window"] = new { hiddenWidth = x, hiddenHeight = y, width = frame.Size.X, height = frame.Size.Y };
+        if (x > 0.5f || y > 0.5f)
+            _failures.Add($"{what}: the upload window hides {x:F0} x {y:F0} of its content when it opens");
+        var button = frame.FindChild("model_upload_button", true, false) as Button;
+        if (button is null || !shell.GetViewportRect().Encloses(button.GetGlobalRect()))
+            _failures.Add($"{what}: the Upload button is not wholly in view");
     }
 
     /// <summary>An unknown-authority certificate for a reserved example host.</summary>
