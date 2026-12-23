@@ -74,7 +74,9 @@ public static class GltfReader
         private readonly Dictionary<int, int[]> _ints = [];
         private readonly Dictionary<int, GltfSkin> _skins = [];
         private readonly Dictionary<int, byte[]> _imageViews = [];
-        private readonly Dictionary<string, (byte[]? Bytes, string? Problem)> _files = [];
+        private readonly Dictionary<int, NodeInfo> _nodes = [];
+        private readonly Dictionary<int, MeshInfo> _meshInfos = [];
+        private readonly Dictionary<int, AccessorInfo> _accessorInfos = [];
         private readonly List<(string, string?)> _warnings = [];
         private int[]? _parents;
         private bool? _turned;
@@ -130,28 +132,66 @@ public static class GltfReader
             if (nodes is null || index < 0 || index >= nodes.Length || depth > 64)
                 return;
             if (++_visited > MaxVisitedNodes) { _refusal = ModelRefusals.TooLarge; return; }
-            var node = nodes[index];
-            var world = LocalMatrix(node) * parent;
+            var node = Node(index);
+            var world = node.Local * parent;
             int skin = -1;
-            if (node.TryGetProperty("skin", out var sk))
+            if (node.Skin is { } sk)
             {
                 if (rig is null) { _refusal = ModelRefusals.Rigged; return; }
-                skin = sk.GetInt32();
+                skin = sk;
                 if (skin < 0) { _refusal = ModelRefusals.SkinInvalid; _detail = "skin"; return; }
             }
-            if (node.TryGetProperty("mesh", out var mi))
+            if (node.Mesh is { } mi)
             {
-                string name = node.TryGetProperty("name", out var nn) ? nn.GetString() ?? "" : "";
-                var mesh = ReadMesh(mi.GetInt32(), world, name, skin);
+                var mesh = ReadMesh(mi, world, node.Name, skin);
                 if (_refusal is not null) return;
                 if (mesh is not null) _meshes.Add(mesh);
             }
-            if (node.TryGetProperty("children", out var ch))
-                foreach (var c in ch.EnumerateArray())
-                {
-                    Visit(c.GetInt32(), world, depth + 1);
-                    if (_refusal is not null) return;
-                }
+            foreach (int c in node.Children)
+            {
+                _work.Spend(1);   // an entry that leads nowhere costs a step too
+                Visit(c, world, depth + 1);
+                if (_refusal is not null) return;
+            }
+        }
+
+        // what a node, a mesh and an accessor say is read once: finding a property walks the object, and each may be used many times
+        private sealed record NodeInfo(Matrix4x4 Local, string Name, int? Mesh, int? Skin, int[] Children);
+
+        private sealed record Primitive(int Mode, int? Position, int? Normal, int? Uv, int? Joints, int? Weights, int? Indices, int Material);
+
+        private sealed record MeshInfo(string Name, Primitive[] Primitives);
+
+        private sealed record AccessorInfo(int Count, int ComponentType, int Width, bool Normalized, byte[] Data, int Offset, int Length, int Stride);
+
+        private static int? Int(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.GetInt32() : null;
+
+        private static string Name(JsonElement e) => e.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+
+        private NodeInfo Node(int index)
+        {
+            if (_nodes.TryGetValue(index, out var done)) return done;
+            var node = Arr("nodes")![index];
+            int[] children = node.TryGetProperty("children", out var ch) ? ch.EnumerateArray().Select(c => c.GetInt32()).ToArray() : [];
+            _work.Spend(children.Length + 1);
+            return _nodes[index] = new NodeInfo(LocalMatrix(node), Name(node), Int(node, "mesh"), Int(node, "skin"), children);
+        }
+
+        private MeshInfo Mesh(int index)
+        {
+            if (_meshInfos.TryGetValue(index, out var done)) return done;
+            var mesh = Arr("meshes")![index];
+            var primitives = new List<Primitive>();
+            foreach (var p in mesh.GetProperty("primitives").EnumerateArray())
+            {
+                _work.Spend(1);
+                int mode = Int(p, "mode") ?? 4;
+                if (mode != 4) { primitives.Add(new(mode, null, null, null, null, null, null, -1)); continue; }
+                var a = p.GetProperty("attributes");
+                primitives.Add(new(mode, Int(a, "POSITION"), Int(a, "NORMAL"), Int(a, "TEXCOORD_0"), Int(a, "JOINTS_0"), Int(a, "WEIGHTS_0"),
+                    Int(p, "indices"), Int(p, "material") ?? -1));
+            }
+            return _meshInfos[index] = new MeshInfo(Name(mesh), [.. primitives]);
         }
 
         private static Matrix4x4 LocalMatrix(JsonElement node)
@@ -174,9 +214,9 @@ public static class GltfReader
             var meshes = Arr("meshes");
             if (meshes is null || index < 0 || index >= meshes.Length)
                 return null;
-            var mesh = meshes[index];
+            var mesh = Mesh(index);
             // the node's name first: several nodes may show one mesh, and each becomes its own prim
-            string name = nodeName.Length > 0 ? nodeName : mesh.TryGetProperty("name", out var mn) && mn.GetString() is { Length: > 0 } s ? s : $"mesh{index}";
+            string name = nodeName.Length > 0 ? nodeName : mesh.Name.Length > 0 ? mesh.Name : $"mesh{index}";
             var byMaterial = new Dictionary<int, (List<float> P, List<float> N, List<float> U, List<int> I, List<(int, float)[]> W)>();
             var order = new List<int>();
             GltfSkin? skin = null;
@@ -189,26 +229,24 @@ public static class GltfReader
             Matrix4x4.Invert(world, out var inv);
             var normalMatrix = Matrix4x4.Transpose(inv);
             bool flip = world.GetDeterminant() < 0;
-            foreach (var prim in mesh.GetProperty("primitives").EnumerateArray())
+            foreach (var prim in mesh.Primitives)
             {
                 _work.Spend(1);
-                int mode = prim.TryGetProperty("mode", out var mo) ? mo.GetInt32() : 4;
-                if (mode != 4)
+                if (prim.Mode != 4)
                     continue;   // points, lines and strips carry no triangles a prim can use
-                var attrs = prim.GetProperty("attributes");
-                bool hasJoints = attrs.TryGetProperty("JOINTS_0", out var ja), hasWeights = attrs.TryGetProperty("WEIGHTS_0", out var wa);
+                bool hasJoints = prim.Joints is not null, hasWeights = prim.Weights is not null;
                 if (rig is null && (hasJoints || hasWeights)) { _refusal = ModelRefusals.Rigged; return null; }
-                if (!attrs.TryGetProperty("POSITION", out var pa))
+                if (prim.Position is not { } pa)
                     continue;
-                var pos = Floats(pa.GetInt32(), 3);
+                var pos = Floats(pa, 3);
                 if (pos is null) return null;
                 int nv = pos.Length / 3;
-                var nrm = attrs.TryGetProperty("NORMAL", out var na) ? Floats(na.GetInt32(), 3) : null;
-                var uv = attrs.TryGetProperty("TEXCOORD_0", out var ua) ? Floats(ua.GetInt32(), 2) : null;
+                var nrm = prim.Normal is { } na ? Floats(na, 3) : null;
+                var uv = prim.Uv is { } ua ? Floats(ua, 2) : null;
                 if (_refusal is not null) return null;
-                int[] idx = prim.TryGetProperty("indices", out var ia) ? Ints(ia.GetInt32()) ?? [] : Enumerable.Range(0, nv).ToArray();
+                int[] idx = prim.Indices is { } ia ? Ints(ia) ?? [] : Enumerable.Range(0, nv).ToArray();
                 if (_refusal is not null) return null;
-                int material = prim.TryGetProperty("material", out var me) ? me.GetInt32() : -1;
+                int material = prim.Material;
                 if (!byMaterial.TryGetValue(material, out var acc))
                 {
                     acc = ([], [], [], [], []);
@@ -220,8 +258,8 @@ public static class GltfReader
                 float[]? joints = null, weights = null;
                 if (skin is not null && hasJoints && hasWeights)
                 {
-                    joints = Joints(ja.GetInt32());
-                    weights = Floats(wa.GetInt32(), 4);
+                    joints = Joints(prim.Joints!.Value);
+                    weights = Floats(prim.Weights!.Value, 4);
                     if (_refusal is not null) return null;
                     if (joints!.Length < nv * 4L || weights!.Length < nv * 4L) { _refusal = ModelRefusals.SkinInvalid; _detail = name; return null; }
                 }
@@ -348,13 +386,8 @@ public static class GltfReader
             var nodes = Arr("nodes") ?? [];
             _parents = Enumerable.Repeat(-1, nodes.Length).ToArray();
             for (int i = 0; i < nodes.Length; i++)
-                if (nodes[i].TryGetProperty("children", out var children))
-                    foreach (var c in children.EnumerateArray())
-                    {
-                        _work.Spend(1);
-                        int child = c.GetInt32();
-                        if (child >= 0 && child < nodes.Length && _parents[child] < 0) _parents[child] = i;
-                    }
+                foreach (int child in Node(i).Children)
+                    if (child >= 0 && child < nodes.Length && _parents[child] < 0) _parents[child] = i;
             return _parents;
         }
 
@@ -396,18 +429,18 @@ public static class GltfReader
             var rest = new Matrix4x4[count];
             for (int i = 0; i < count; i++)
             {
-                var node = nodes[joints[i]];
-                string name = node.TryGetProperty("name", out var nn) ? nn.GetString() ?? "" : "";
+                var node = Node(joints[i]);
+                string name = node.Name;
                 targets[i] = rig!.Find(name);
                 names[i] = targets[i] >= 0 ? rig.NodeName(targets[i]) : name;
                 // the joint's rest transform: its own and its parents', up to and with the first parent that is no joint
-                var m = LocalMatrix(node);
+                var m = node.Local;
                 int at = joints[i], steps = 0;
                 while (members.Contains(at) && parents[at] >= 0)
                 {
                     if (++steps > MaxChain) return Invalid("joint chain");
                     at = parents[at];
-                    m *= LocalMatrix(nodes[at]);
+                    m *= Node(at).Local;
                 }
                 _work.Spend(steps + 1);
                 rest[i] = m;
@@ -481,9 +514,7 @@ public static class GltfReader
             }
             string name = System.Uri.UnescapeDataString(uri);
             if (ModelFiles.LeavesFolder(name)) return (null, TextureReasons.Outside);
-            // a file named many times is read once
-            if (!_files.TryGetValue(name, out var read)) _files[name] = read = ModelImport.ReadNamed(name, sibling);
-            return read;
+            return ModelImport.ReadNamed(name, sibling);
         }
 
         private static byte[] PercentDecode(string text)
@@ -573,20 +604,24 @@ public static class GltfReader
         private (byte[] Data, int Offset, int Length, int Stride)? Accessor(int index, out int count, out int ctype, out int width, out bool normalized)
         {
             count = 0; ctype = 0; width = 0; normalized = false;
-            var accs = Arr("accessors");
-            if (accs is null || index < 0 || index >= accs.Length) { _refusal = ModelRefusals.Unreadable; _detail = "accessor"; return null; }
-            var a = accs[index];
-            count = a.GetProperty("count").GetInt32();
-            ctype = a.GetProperty("componentType").GetInt32();
-            width = Width(a.GetProperty("type").GetString() ?? "");
-            normalized = a.TryGetProperty("normalized", out var nz) && nz.GetBoolean();
-            if (count < 0 || width == 0 || ComponentSize(ctype) == 0 || a.TryGetProperty("sparse", out _)) { _refusal = ModelRefusals.Unreadable; _detail = "accessor kind"; return null; }
-            if (!a.TryGetProperty("bufferView", out var bv)) { _refusal = ModelRefusals.Unreadable; _detail = "accessor without data"; return null; }
-            var view = View(bv.GetInt32());
-            if (view is not { } v) return null;
-            int off = a.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0;
-            if (off < 0 || off > v.Length || v.Stride < 0) { _refusal = ModelRefusals.Unreadable; _detail = "accessor offset"; return null; }
-            return (v.Data, v.Offset + off, v.Length - off, v.Stride);
+            if (!_accessorInfos.TryGetValue(index, out var info))
+            {
+                var accs = Arr("accessors");
+                if (accs is null || index < 0 || index >= accs.Length) { _refusal = ModelRefusals.Unreadable; _detail = "accessor"; return null; }
+                var a = accs[index];
+                int n = a.GetProperty("count").GetInt32(), type = a.GetProperty("componentType").GetInt32();
+                int w = Width(a.GetProperty("type").GetString() ?? "");
+                bool norm = a.TryGetProperty("normalized", out var nz) && nz.GetBoolean();
+                if (n < 0 || w == 0 || ComponentSize(type) == 0 || a.TryGetProperty("sparse", out _)) { _refusal = ModelRefusals.Unreadable; _detail = "accessor kind"; return null; }
+                if (Int(a, "bufferView") is not { } bv) { _refusal = ModelRefusals.Unreadable; _detail = "accessor without data"; return null; }
+                var view = View(bv);
+                if (view is not { } v) return null;
+                int off = Int(a, "byteOffset") ?? 0;
+                if (off < 0 || off > v.Length || v.Stride < 0) { _refusal = ModelRefusals.Unreadable; _detail = "accessor offset"; return null; }
+                _accessorInfos[index] = info = new AccessorInfo(n, type, w, norm, v.Data, v.Offset + off, v.Length - off, v.Stride);
+            }
+            (count, ctype, width, normalized) = (info.Count, info.ComponentType, info.Width, info.Normalized);
+            return (info.Data, info.Offset, info.Length, info.Stride);
         }
 
         private List<ModelImage> ReadImages()

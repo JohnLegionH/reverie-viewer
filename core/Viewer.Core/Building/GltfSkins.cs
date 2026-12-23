@@ -7,7 +7,7 @@ using Viewer.Core.Avatars;
 namespace Viewer.Core.Building;
 
 /// <summary>A glTF skin turned into the viewer's terms: each joint's node on the avatar skeleton (or what the file calls it) and its inverse bind
-/// matrix, and the turn that the file's positions, normals and skin share.</summary>
+/// matrix.</summary>
 internal sealed record GltfSkin(string[] Names, bool[] Known, Matrix4x4[] InverseBind);
 
 /// <summary>

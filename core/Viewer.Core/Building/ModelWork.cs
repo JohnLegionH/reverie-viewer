@@ -11,7 +11,7 @@ namespace Viewer.Core.Building;
 internal sealed class ModelWork
 {
     /// <summary>Far above any model that can be uploaded (eight faces of 65,535 vertices a mesh), and reached in seconds.</summary>
-    public const long Limit = 64_000_000;
+    public const long Limit = 32_000_000;
 
     private long _left = Limit;
 

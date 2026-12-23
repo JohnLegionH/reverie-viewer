@@ -122,7 +122,9 @@ public static class DaeReader
 
         void Instance(XElement node, XElement instance, XElement? geometry, XElement? skin, Matrix4x4 world)
         {
-            if (geometry?.Element(N("mesh")) is not { } mesh) return;
+            if (geometry is null) return;
+            shared.Scan(geometry);
+            if (geometry.Element(N("mesh")) is not { } mesh) return;
             if (skin is not null && !rigged.Add(skin)) return;   // a skin is one mesh however often it is instanced
             shared.Work.Spend(1);
             string name = (string?)node.Attribute("name") ?? (string?)geometry.Attribute("name") ?? $"mesh{meshes.Count}";
@@ -157,7 +159,7 @@ public static class DaeReader
             if (++visited > MaxVisitedNodes) throw new InvalidDataException("too many nodes");
             if (!shared.Locals.TryGetValue(node, out var local))
                 shared.Locals[node] = local = Local(node, ns);
-            shared.Work.Spend(1);
+            shared.Scan(node);
             var world = local * parent;
             foreach (var ig in node.Elements(N("instance_geometry")))
             {
@@ -168,6 +170,7 @@ public static class DaeReader
             foreach (var ic in node.Elements(N("instance_controller")))
             {
                 var controller = Ref((string?)ic.Attribute("url"));
+                if (controller is not null) shared.Scan(controller);
                 var skin = controller?.Element(N("skin"));
                 var geometry = Ref((string?)skin?.Attribute("source"));
                 if (skin is null || geometry?.Element(N("mesh")) is null)   // no controller, a morph, or a skin of no mesh
@@ -204,7 +207,16 @@ public static class DaeReader
         public readonly Dictionary<XElement, string[]> Words = [];
         public readonly Dictionary<XElement, Matrix4x4> Locals = [];
         public readonly Dictionary<XElement, Dictionary<string, string?>> Bindings = [];
+        public readonly Dictionary<XElement, int> Children = [];
+        public readonly Dictionary<string, Source?> Sources = [];
         public int SkinsReached;
+
+        /// <summary>Spends a walk through an element's children: looking for one by name passes them all, each time the element is used.</summary>
+        public void Scan(XElement e)
+        {
+            if (!Children.TryGetValue(e, out int n)) Children[e] = n = e.Elements().Count();
+            Work.Spend(1 + n);
+        }
 
         public float[] FloatsOf(XElement e)
         {
@@ -368,6 +380,12 @@ public static class DaeReader
         XName N(string local) => ns + local;
         Source? SourceOf(string? url)
         {
+            if (url is null) return null;
+            if (!shared.Sources.TryGetValue(url, out var source)) shared.Sources[url] = source = Parse(url);
+            return source;
+        }
+        Source? Parse(string url)
+        {
             var s = reference(url);
             if (s is null) return null;
             if (s.Name == N("vertices"))
@@ -382,9 +400,10 @@ public static class DaeReader
         bool flip = world.GetDeterminant() < 0;
         var groups = new Dictionary<int, (List<float> P, List<float> Nm, List<float> U, List<int> I, Dictionary<(int, int, int), int> Seen, List<int> From)>();
         var order = new List<int>();
+        shared.Scan(mesh);
         foreach (var prim in mesh.Elements().Where(e => e.Name.LocalName is "triangles" or "polylist" or "polygons"))
         {
-            shared.Work.Spend(1);
+            shared.Scan(prim);
             var inputs = prim.Elements(N("input")).Select(i => (Semantic: (string?)i.Attribute("semantic") ?? "", Source: (string?)i.Attribute("source"),
                 Offset: (int?)i.Attribute("offset") ?? 0, Set: (int?)i.Attribute("set") ?? 0)).ToArray();
             if (inputs.Length == 0) continue;
@@ -442,6 +461,7 @@ public static class DaeReader
             }
             foreach (var poly in polygons)
             {
+                shared.Work.Spend(1 + poly.Length);
                 int corners = poly.Length / width;
                 if (poly.Any(i => i < 0)) continue;
                 // a polygon is fanned from its first corner

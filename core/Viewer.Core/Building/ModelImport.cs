@@ -130,7 +130,7 @@ public static class ModelImport
 
     /// <summary>Reads <paramref name="bytes"/> as the file at <paramref name="path"/>; <paramref name="sibling"/> reads a file the model names
     /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none. A rigged model is read only when the avatar skeleton
-    /// <paramref name="rig"/> is given ; without it, it is refused as rigged.</summary>
+    /// <paramref name="rig"/> is given; without it, it is refused as rigged.</summary>
     public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         if (!IsSupportedFile(path))
@@ -138,6 +138,7 @@ public static class ModelImport
         if (bytes.Length > MaxFileBytes)
             return ImportedModel.Refused(ModelRefusals.TooLarge);
         string ext = path[path.LastIndexOf('.')..].ToLowerInvariant();
+        sibling = ModelFiles.Once(sibling);
         ImportedModel model;
         try
         {
@@ -204,6 +205,26 @@ public static class ModelFiles
             if (new FileInfo(file).Length > maxBytes)
                 throw new ModelFileTooLargeException();
             return File.ReadAllBytes(file);
+        };
+    }
+
+    /// <summary>The most bytes of files beside it one model is given, all told.</summary>
+    private const long MaxBesideBytes = 4L * ModelImport.MaxFileBytes;
+
+    /// <summary><paramref name="sibling"/> with each file read once however the model spells its name, and no more once it has been given
+    /// <see cref="MaxBesideBytes"/>: a model may name one large file thousands of times.</summary>
+    public static Func<string, byte[]?> Once(Func<string, byte[]?> sibling)
+    {
+        var read = new Dictionary<string, byte[]?>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        long given = 0;
+        return name =>
+        {
+            string key = string.Join('/', name.Split('/', '\\').Where(part => part is not ("" or ".")));
+            if (read.TryGetValue(key, out var bytes)) return bytes;
+            if (given >= MaxBesideBytes) throw new ModelFileTooLargeException();
+            bytes = sibling(name);
+            given += bytes?.Length ?? 0;
+            return read[key] = bytes;
         };
     }
 

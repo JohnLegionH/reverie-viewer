@@ -400,6 +400,90 @@ public class ModelSkinGltfTests
         Assert.False(model.Ok);
     }
 
+    [Fact]
+    public void A_dae_polygon_list_shown_by_thousands_of_nodes_ends_in_a_refusal()
+    {
+        string corners = string.Join(" ", Enumerable.Range(0, 30_000).Select(i => i % 3));
+        string text = Collada($"<polygons><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>{corners}</p></polygons>",
+            string.Concat(Enumerable.Repeat("<node><instance_geometry url=\"#g\"/></node>", 3000)));
+        Assert.Equal(ModelRefusals.TooLarge, DaeInTime(text).Refusal);
+    }
+
+    [Fact]
+    public void Dae_nodes_with_thousands_of_children_instanced_thousands_of_times_end_in_a_refusal()
+    {
+        string text = Collada("<triangles><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 1 2</p></triangles>",
+            "<node><instance_geometry url=\"#g\"/></node>" + string.Concat(Enumerable.Repeat("<node><instance_node url=\"#wide\"/></node>", 5000)),
+            "<library_nodes><node id=\"wide\">" + string.Concat(Enumerable.Repeat("<extra/>", 20_000)) + "</node></library_nodes>");
+        Assert.Equal(ModelRefusals.TooLarge, DaeInTime(text).Refusal);
+    }
+
+    private static string Collada(string primitive, string nodes, string library = "") =>
+        "<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\"><library_geometries><geometry id=\"g\"><mesh>" +
+        "<source id=\"p\"><float_array>0 0 0 1 0 0 0 1 0</float_array></source><vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices>" +
+        primitive + "</mesh></geometry></library_geometries>" + library + "<library_visual_scenes><visual_scene id=\"s\">" + nodes +
+        "</visual_scene></library_visual_scenes></COLLADA>";
+
+    private static ImportedModel DaeInTime(string text)
+    {
+        var task = Task.Run(() => ModelImport.Read("m.dae", Encoding.UTF8.GetBytes(text), _ => null, Rig.Value));
+        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
+        return task.Result;
+    }
+
+    [Fact]
+    public void Millions_of_child_entries_that_lead_nowhere_end_in_a_refusal()
+    {
+        var glb = Glb();
+        glb.Change = doc =>
+        {
+            var nodes = (JsonArray)doc["nodes"]!;
+            nodes.Add(new JsonObject { ["children"] = new JsonArray(Enumerable.Range(0, 20_000).Select(_ => (JsonNode)(-1)).ToArray()) });
+            int empty = nodes.Count - 1;
+            var children = (JsonArray)nodes[0]!["children"]!;
+            for (int i = 0; i < 2000; i++) children.Add(empty);
+        };
+        Assert.Equal(ModelRefusals.TooLarge, InTime(glb.Bytes()).Refusal);
+    }
+
+    [Fact]
+    public void A_nodes_long_name_is_read_once_however_often_the_node_is_shown()
+    {
+        var glb = Glb();
+        glb.Change = doc =>
+        {
+            var nodes = (JsonArray)doc["nodes"]!;
+            nodes[^1]!["name"] = new string('n', 1000);
+            ((JsonArray)nodes[0]!["children"]!).Add(nodes.Count - 1);
+        };
+        var model = InTime(glb.Bytes());
+        Assert.True(model.Ok, $"{model.Refusal} {model.Detail}");
+        Assert.Same(model.Meshes[0].Name, model.Meshes[1].Name);
+    }
+
+    [Theory]
+    [InlineData("m.gltf")]
+    [InlineData("m.dae")]
+    public void A_file_beside_the_model_is_read_once_however_it_is_spelled(string path)
+    {
+        // names differing only in case are one file on Windows alone
+        string[] spellings = ["a.png", "./a.png", "././a.png", OperatingSystem.IsWindows() ? "A.png" : "a.png", "d1/a.png", "d2/a.png"];
+        byte[] file = path.EndsWith(".gltf")
+            ? Encoding.UTF8.GetBytes("{\"asset\":{\"version\":\"2.0\"},\"images\":[" + string.Join(",", spellings.Select(n => $"{{\"uri\":\"{n}\"}}")) + "]}")
+            : Encoding.UTF8.GetBytes("<COLLADA><library_images>" + string.Concat(spellings.Select(n => $"<image><init_from>{n}</init_from></image>")) +
+                "</library_images><library_geometries><geometry id=\"g\"><mesh><source id=\"p\"><float_array>0 0 0 1 0 0 0 1 0</float_array></source>" +
+                "<vertices id=\"v\"><input semantic=\"POSITION\" source=\"#p\"/></vertices><triangles><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 1 2</p>" +
+                "</triangles></mesh></geometry></library_geometries><library_visual_scenes><visual_scene><node><instance_geometry url=\"#g\"/></node></visual_scene></library_visual_scenes></COLLADA>");
+        int reads = 0;
+        ModelImport.Read(path, file, name =>
+        {
+            if (!name.EndsWith("a.png", StringComparison.OrdinalIgnoreCase) || name.StartsWith('d')) return null;
+            reads++;
+            return [1, 2, 3];
+        });
+        Assert.Equal(1, reads);
+    }
+
     // ---------------- files that cannot work ----------------
 
     public static TheoryData<string> Damage => new()
