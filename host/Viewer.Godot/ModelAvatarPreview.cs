@@ -34,6 +34,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
 
     private readonly object _sim = new();
     private readonly SubViewport _viewport;
+    private readonly World3D _world3D = new();   // the preview's own world, made and kept here (never read back from the viewport)
     private readonly ImportedModel _model;
     private readonly Task<AvatarPresenter.LoadedBody?> _body;
     private Task<List<(Guid Id, MeshGeometry Geometry, Rgba Colour)>>? _pieces;
@@ -70,7 +71,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
         CustomMinimumSize = new Vector2(side, side);
         _model = model;
         _body = body;
-        _viewport = new SubViewport { Name = "view", Size = new Vector2I(side, side), OwnWorld3D = true, TransparentBg = false, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
+        _viewport = new SubViewport { Name = "view", Size = new Vector2I(side, side), World3D = _world3D, TransparentBg = false, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
         AddChild(_viewport);
     }
 
@@ -114,7 +115,7 @@ public partial class ModelAvatarPreview : SubViewportContainer
         root.AddChild(_camera);
         // in front of the avatar, which faces east, and to its left
         _camera.LookAtFromPosition(new GVector3(131.4f, 21.6f, -130.6f), new GVector3(128f, 20.95f, -128f), GVector3.Up);
-        var scenario = _viewport.FindWorld3D().Scenario;
+        var scenario = _world3D.Scenario;
         _world = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new NoLog(), "model-preview"));
         _world.BeginRegion(_sim, new Viewer.Core.Session.RegionInfo("model preview", 1000, 1000, 256, 256, true));
         _animations = new AnimationSource((_, _) => Task.FromResult(AssetFetchResult.Ok(BentAnimation())));
