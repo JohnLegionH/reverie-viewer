@@ -48,6 +48,46 @@ public class ModelUploadWindowTests
         return ModelImport.Read(path, File.ReadAllBytes(path), ModelFiles.Beside(Path.GetDirectoryName(path)!), Rig.Value);
     }
 
+    [Theory]
+    [InlineData(0, 0, false, false, false, false, false, 0, "model.off.empty")]
+    [InlineData(1, 1, true, false, false, false, true, 1, "model.off.sending")]
+    [InlineData(1, 1, false, true, false, false, true, 1, "model.off.done")]
+    [InlineData(1, 0, false, false, false, false, false, 0, "model.none")]
+    [InlineData(1, 1, false, false, false, true, true, 0, "model.refused.no_permission")]
+    [InlineData(1, 1, false, false, true, false, false, 0, "upload.cost.no_service")]
+    [InlineData(1, 1, false, false, false, false, false, 0, "model.fee.checking")]
+    [InlineData(2, 2, false, false, false, false, true, 0, "model.off.refused")]
+    [InlineData(2, 1, false, false, false, false, true, 1, null)]
+    public void Upload_says_why_it_is_off(int models, int readable, bool sending, bool done, bool noService, bool noPermission, bool feesKnown, int priced, string? reason) =>
+        Assert.Equal(reason, ModelUploadButton.OffReason(models, readable, sending, done, noService, noPermission, feesKnown, priced));
+
+    [Fact]
+    public void A_long_warning_list_is_cut_and_the_rest_counted()
+    {
+        var warnings = Enumerable.Range(0, 60).Select(i => (ModelWarnings.SkinWornSmall, (string?)$"mesh{i}: 4 mm")).ToArray();
+        var (shown, more) = ModelRigInfo.WarningLines(warnings);
+        Assert.Equal((50, 10), (shown.Count, more));
+        Assert.Equal((ModelWarnings.SkinWornSmall, "mesh0: 4 mm"), shown[0]);
+    }
+
+    [Fact]
+    public void A_warning_s_detail_is_cut_to_a_length_that_can_be_read()
+    {
+        var (shown, more) = ModelRigInfo.WarningLines([(ModelWarnings.SkinWornSmall, new string('a', 100_000)), (ModelWarnings.SkinWornLarge, null)]);
+        Assert.Equal((201, "", 0), (shown[0].Detail.Length, shown[1].Detail, more));
+        Assert.EndsWith("\u2026", shown[0].Detail);
+    }
+
+    // a mesh without skin weights is drawn and uploaded where its bind shape puts it, not at the size of its own coordinates
+    [Fact]
+    public void A_rigged_mesh_made_plain_takes_the_size_its_bind_shape_gives()
+    {
+        var mesh = Sleeve(bindShape: Matrix4x4.CreateScale(10)).Meshes[0];
+        var plain = ModelSkins.Unrigged(mesh);
+        Assert.Null(plain.Skin);
+        Assert.Equal(mesh.Bounds().Max * 10, plain.Bounds().Max);
+    }
+
     [Fact]
     public void A_rigged_model_states_its_joints_counted_once_over_all_meshes()
     {

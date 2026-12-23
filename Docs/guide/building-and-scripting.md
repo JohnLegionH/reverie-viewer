@@ -390,9 +390,11 @@ A rigged (skinned) `.dae`, `.glb` or `.gltf` file opens in the same window, whic
 - **Rigged mesh** and how many joints it uses.
 - **Include skin weights**, ticked to begin with. Untick it to upload the model as a plain mesh, in the shape and place the file binds it.
 - A view of the model on an avatar beside the plain view, standing or, with **Bent pose** ticked, with a bent arm and leg. It shows the meshes in their materials' colors, without textures. Bulk models has no avatar view.
-- Warnings before you upload: vertices with no weight, and a worn size far from the avatar's.
+- Warnings before you upload: vertices with no weight, and a worn size far from the avatar's. More than six warnings scroll in a list of their own; past fifty the rest are counted.
 
 A file is refused, and **Upload** is off, when it is weighted to a joint the avatar skeleton does not have (the window names the first few and counts the rest) or when one mesh uses more than 110 joints.
+
+Whenever **Upload** is off, pointing at it says why.
 
 The joint names must be the avatar skeleton's: bone names such as `mShoulderLeft` or their aliases, collision volume names such as `L_UPPER_LEG` (fitted mesh), or attachment point names. The names are case sensitive.
 

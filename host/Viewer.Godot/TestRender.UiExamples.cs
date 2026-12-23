@@ -238,7 +238,8 @@ public partial class TestRender
             model = model with
             {
                 Warnings = [(ModelWarnings.SkinUnweightedNearest, "sleeve: 12"), (ModelWarnings.SkinUnweightedNearest, "cuff: 3"),
-                    (ModelWarnings.SkinWornLarge, "sleeve: 62 m"), (ModelWarnings.SkinWornSmall, "button: 4 mm")],
+                    (ModelWarnings.SkinWornLarge, "sleeve: 62 m"), (ModelWarnings.SkinWornSmall, "button: 4 mm"),
+                    .. Enumerable.Range(1, 8).Select(i => (ModelWarnings.SkinUnweightedFirstJoint, (string?)$"strap {i}: {i}"))],
             };
         return model;
     }
@@ -252,6 +253,7 @@ public partial class TestRender
         if (scene.StartsWith("upload-model-rig-refused", StringComparison.Ordinal))
         {
             if (!panel.Upload.Disabled) _failures.Add($"{scene}: a refused file must turn Upload off");
+            if (!panel.Upload.TooltipText.Contains("Hips")) _failures.Add($"{scene}: the turned-off Upload button does not say why: '{panel.Upload.TooltipText}'");
             string said = string.Join(" / ", panel.Texts());
             if (!said.Contains("Hips") || !said.Contains("4 more")) _failures.Add($"{scene}: the unknown joints are not named: {said}");
             if (include.Visible) _failures.Add($"{scene}: a refused file offers skin weights");
@@ -263,17 +265,33 @@ public partial class TestRender
         if (!string.Join(" ", panel.Texts()).Contains("plain mesh")) _failures.Add($"{scene}: with skin weights off the window does not say the mesh is plain");
         if (panel.Avatars.Any(a => a.IsVisibleInTree())) _failures.Add($"{scene}: with skin weights off the avatar view stays");
         include.ButtonPressed = true;
-        if (scene.StartsWith("upload-model-rig-avatar", StringComparison.Ordinal))
-            ((CheckBox)panel.FindChild("bent_pose", true, false)).ButtonPressed = true;
         var wait = System.Diagnostics.Stopwatch.StartNew();
-        while ((!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled && !a.Failed) || panel.Upload.Disabled) && wait.Elapsed < TimeSpan.FromSeconds(30))
-            await Frames(1);
+        async Task Drawn()
+        {
+            while ((!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled && !a.Failed) || panel.Upload.Disabled) && wait.Elapsed < TimeSpan.FromSeconds(30))
+                await Frames(1);
+            await Frames(8);
+        }
+        await Drawn();
+        if (scene.StartsWith("upload-model-rig-avatar", StringComparison.Ordinal) && panel.Avatars.FirstOrDefault() is { } view)
+        {
+            var standing = view.Picture().GetData();
+            ((CheckBox)panel.FindChild("bent_pose", true, false)).ButtonPressed = true;
+            await Frames(8);
+            await Drawn();
+            var bent = view.Picture().GetData();
+            // the small motions that always play move a few pixels by themselves: an arm and a leg bent move far more
+            int moved = 0, step = bent.Length / (190 * 190);
+            for (int i = 0; i + step <= bent.Length && i + step <= standing.Length; i += step)
+                if (!bent.AsSpan(i, step).SequenceEqual(standing.AsSpan(i, step))) moved++;
+            GD.Print($"upload avatar view: {moved} pixels differ between standing and bent");
+            if (moved < 700) _failures.Add($"{scene}: the bent pose looks much the same as standing ({moved} pixels differ)");
+        }
         if (!panel.Avatars.Any() || panel.Avatars.Any(a => !a.Settled)) _failures.Add($"{scene}: the avatar view did not draw the model in 30 s: {string.Join("; ", panel.Avatars.Select(a => a.Describe()))}");
         if (panel.Upload.Disabled) _failures.Add($"{scene}: Upload is off for a file that can go");
         if (scene.StartsWith("upload-model-rig-warn", StringComparison.Ordinal))
         {
-            var list = (ScrollContainer)panel.FindChild("warning_scroll", true, false);
-            if (!(((Control)list.GetChild(0)).Size.Y > list.Size.Y)) _failures.Add($"{scene}: the long warning list does not scroll inside itself");
+            if (panel.FindChild("warning_scroll", true, false) is not ScrollContainer list || !(((Control)list.GetChild(0)).Size.Y > list.Size.Y)) _failures.Add($"{scene}: the long warning list does not scroll inside itself");
         }
         await Frames(8);
     }

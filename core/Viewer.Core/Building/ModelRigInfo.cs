@@ -39,7 +39,37 @@ public sealed record ModelRigInfo(bool Rigged, int Joints, bool HasJointPosition
         return new ModelRigInfo(model.Meshes.Any(m => m.Skin is not null), names.Count, moved);
     }
 
+    /// <summary>The most warnings a window lists before it counts the rest, and the most characters of one warning's detail: a file
+    /// decides how many meshes it has and what they are called.</summary>
+    public const int WarningsShown = 50, WarningDetailShown = 200;
+
+    /// <summary>The warnings a window lists, each with its detail cut to a length that can be read, and how many more there are.</summary>
+    public static (IReadOnlyList<(string Key, string Detail)> Shown, int More) WarningLines(IReadOnlyList<(string Key, string? Detail)> warnings) =>
+        (warnings.Take(WarningsShown).Select(w => (w.Key, Cut(w.Detail ?? ""))).ToArray(), Math.Max(0, warnings.Count - WarningsShown));
+
+    private static string Cut(string text) => text.Length <= WarningDetailShown ? text
+        : text[..(char.IsHighSurrogate(text[WarningDetailShown - 1]) ? WarningDetailShown - 1 : WarningDetailShown)] + "\u2026";
+
     /// <summary>The first few names, and how many more there are.</summary>
     public static (string Shown, int More) FirstNames(IReadOnlyList<string> names) =>
         (string.Join(", ", names.Take(NamesShown)), Math.Max(0, names.Count - NamesShown));
+}
+
+/// <summary>Why the upload window's Upload button is off.</summary>
+public static class ModelUploadButton
+{
+    /// <summary>The string-table key of the reason Upload is off, or null while it can be pressed.</summary>
+    /// <param name="models">The files shown.</param>
+    /// <param name="readable">Those of them that were read.</param>
+    /// <param name="priced">Those the grid has stated a fee for.</param>
+    public static string? OffReason(int models, int readable, bool sending, bool done, bool noService, bool noPermission, bool feesKnown, int priced) =>
+        models == 0 ? "model.off.empty"
+        : sending ? "model.off.sending"
+        : done ? "model.off.done"
+        : readable == 0 ? "model.none"
+        : noPermission ? ModelRefusals.NoPermission
+        : noService ? "upload.cost.no_service"
+        : !feesKnown ? "model.fee.checking"
+        : priced == 0 ? "model.off.refused"
+        : null;
 }
