@@ -162,6 +162,7 @@ public sealed partial class AddonWindowView : BoxContainer
     /// notecards the user handed to add-ons).</summary>
     public Action<IReadOnlyList<AddonDropped>>? HandedOver { get; init; }
     private AddonWindow? _window;
+    private const int TabbedGap = 5;   // a tabbed window has many lines and stays short
     private bool _syncing;
     private bool _tabbed;   // a window with tabs is narrow: long names are cut rather than widening it
     private readonly List<Action> _unhook = [];
@@ -207,7 +208,10 @@ public sealed partial class AddonWindowView : BoxContainer
         var scrolled = Scrolls().ToDictionary(s => s.Name.ToString(), s => s.ScrollVertical);   // a redraw keeps where the person had scrolled to
         _tabbed = _window?.Controls.Any(c => c is AddonTabs) == true;
         if (_tabbed)
+        {
             SizeFlagsVertical = SizeFlags.ExpandFill;
+            AddThemeConstantOverride("separation", TabbedGap);
+        }
         foreach (var child in GetChildren()) { RemoveChild(child); child.QueueFree(); }
         if (_window is null)
         {
@@ -250,7 +254,7 @@ public sealed partial class AddonWindowView : BoxContainer
             var scroll = new ScrollContainer { Name = "page_" + page.Id, SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 64) };
             scroll.SetMeta(FloaterFrame.PageAlternative, true);
             var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-            body.AddThemeConstantOverride("separation", 8);
+            body.AddThemeConstantOverride("separation", TabbedGap);
             foreach (var control in page.Controls)
                 body.AddChild(Make(control));
             scroll.AddChild(body);
@@ -294,6 +298,15 @@ public sealed partial class AddonWindowView : BoxContainer
             case AddonList list:
                 made = MakeList(list);
                 break;
+            case AddonRow line:
+            {
+                var flow = new HFlowContainer();
+                flow.AddThemeConstantOverride("h_separation", 16);
+                foreach (var c in line.Controls)
+                    flow.AddChild(Make(c));
+                made = flow;
+                break;
+            }
             case AddonToggle toggle:
             {
                 var box = new CheckBox();

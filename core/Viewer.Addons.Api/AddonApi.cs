@@ -706,6 +706,12 @@ public sealed class AddonButtonRow(string id, params AddonButton[] buttons) : Ad
     public IReadOnlyList<AddonButton> Buttons { get; } = buttons;
 }
 
+/// <summary>(Interface 0.6, not yet public.) Controls side by side, left to right, going on to a further line where the window is too narrow.</summary>
+public sealed class AddonRow(string id, params AddonControl[] controls) : AddonControl(id)
+{
+    public IReadOnlyList<AddonControl> Controls { get; } = controls;
+}
+
 /// <summary>(Interface 0.6, not yet public.) One page of <see cref="AddonTabs"/>: an id, the tab's title and its controls, top down.</summary>
 public sealed record AddonTabPage(string Id, string Title, IReadOnlyList<AddonControl> Controls);
 

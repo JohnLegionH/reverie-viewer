@@ -230,7 +230,8 @@ window's controls. A long window scrolls. `AddMenuItem(label, action)` adds an i
 
 `AddonTabs(id, pages)` (0.6) puts pages of controls behind a row of tabs: the controls before it stay above the tabs, each
 `AddonTabPage(id, title, controls)` scrolls on its own, `Selected` is the page shown and `Chosen` says when the user picked
-one. `AddonList(id, controls)` (0.6) is a list that takes the room its page has left and scrolls inside it. **Not yet
+one. `AddonRow(id, controls)` (0.6) puts controls side by side, going on to a further line where the window is too narrow.
+`AddonList(id, controls)` (0.6) is a list that takes the room its page has left and scrolls inside it. **Not yet
 public:** they are for add-ons that come with the viewer and may still change.
 
 `AddQuickControl(control)` puts a switch or a choice list at the end of the viewer's toolbar row. **Not yet public:**
