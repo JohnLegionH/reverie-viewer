@@ -27,7 +27,7 @@ public static class PersonalLightingFeature
         var scroll = new ScrollContainer { Name = "personal_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         panel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         scroll.AddChild(panel);
-        shell.AddFloater(new FloaterSpec(FloaterId, "personal.title", new UiSize(660, 300), new UiSize(320, 280), OpensAtDefault: true), scroll);
+        shell.AddFloater(new FloaterSpec(FloaterId, "personal.title", new UiSize(680, 300), new UiSize(320, 280), OpensAtDefault: true), scroll);
         // what the window shows is read again each time it opens
         bool wasOpen = false;
         s.Floaters.Changed += () =>
