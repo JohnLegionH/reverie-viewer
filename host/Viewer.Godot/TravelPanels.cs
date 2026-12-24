@@ -26,7 +26,7 @@ public static class TravelFeature
     public const string MiniMapId = "minimap";
 
     /// <summary>The pieces of the feature once installed.</summary>
-    public sealed record Panels(TeleportPanel Teleport, TeleportOverlay Overlay, WorldMapPanel Map, MiniMapPanel Mini);
+    public sealed record Panels(TeleportPanel Teleport, TeleportOverlay Overlay, WorldMapPanel Map, MiniMapPanel Mini, PlacesPanel Places);
 
     /// <summary>Adds the World menu, the floaters, the toolbar buttons, the progress panel and their commands to a shell that is already
     /// drawn (the menus and toolbar draw themselves again). Returns the panels, to be bound to a session's hub.</summary>
@@ -54,6 +54,7 @@ public static class TravelFeature
         s.Menus.AddEntry("world", new MenuEntry("world.teleport", "menu.world.teleport", "floater.teleport"));
         s.Menus.AddEntry("world", new MenuEntry("world.home", "menu.world.home", "travel.home"));
         s.Menus.AddEntry("world", new MenuEntry("world.set_home", "menu.world.set_home", "travel.set_home"));
+        var places = PlacesFeature.Install(shell);   // World > Teleport history and Places
         s.Menus.AddEntry("world", new MenuEntry("world.map", "menu.world.map", "floater.map"));
         s.Menus.AddEntry("world", new MenuEntry("world.minimap", "menu.world.minimap", "floater.minimap"));
         // World > About land, as the official menu has it (menu_viewer.xml "About land"); its command comes with the interaction windows
@@ -61,7 +62,7 @@ public static class TravelFeature
         s.Toolbar.Add(new ToolbarButton("toolbar_teleport", "toolbar.teleport", "floater.teleport", UiIcons.Teleport, TeleportId));
         s.Toolbar.Add(new ToolbarButton("toolbar_map", "toolbar.map", "floater.map", UiIcons.Map, MapId));
         s.Toolbar.Add(new ToolbarButton("toolbar_minimap", "toolbar.minimap", "floater.minimap", UiIcons.MiniMap, MiniMapId));
-        return new Panels(teleport, overlay, map, mini);
+        return new Panels(teleport, overlay, map, mini, places);
     }
 }
 

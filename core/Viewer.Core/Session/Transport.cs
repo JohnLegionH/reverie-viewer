@@ -410,6 +410,16 @@ public interface IMapRequester
     void RequestFriendLocation(Guid friend);
 }
 
+/// <summary>A transport that can ask the grid where a region is, knowing only its id (a landmark that names no region handle). A
+/// read; the answer is a <see cref="RegionHandleFound"/>.</summary>
+public interface IRegionHandleRequester
+{
+    void RequestRegionHandle(Guid regionId);
+}
+
+/// <summary>The grid's answer to <see cref="IRegionHandleRequester.RequestRegionHandle"/>.</summary>
+public sealed record RegionHandleFound(Guid RegionId, ulong RegionHandle) : TransportEvent;
+
 /// <summary>A transport that can fetch a map tile picture (JPEG bytes) from the grid's map server. A read, through the outbound policy.</summary>
 public interface IMapTileTransport
 {

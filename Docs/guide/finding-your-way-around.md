@@ -23,7 +23,7 @@ The top bar runs across the top of the window. From left to right it has:
 |---|---|
 | **Me** | Appearance, Gestures…, Add-ons, Preferences…, Quit |
 | **Communicate** | Nearby chat, Conversations, People, Notifications |
-| **World** | Teleport…, Go home, Set home to here, About Land, World map, Mini-map, Environment |
+| **World** | Teleport…, Go home, Set home to here, Teleport history, Places, About Land, World map, Mini-map, Environment |
 | **Build** | Build, its tools, Link and Unlink, Options, Scripts, Upload |
 | **Content** | Inventory, Outfits |
 | **Help** | About this viewer |

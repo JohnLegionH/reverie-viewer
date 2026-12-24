@@ -39,6 +39,7 @@ public sealed class MapLinks
     public Func<bool> Home = () => false;
     public Func<(ulong Handle, Vector3 Position)?> Own = () => null;
     public Func<MapTileKey, MapTileState> RequestTile = _ => MapTileState.None;
+    public Action<Guid> RequestHandle = _ => { };
 }
 
 /// <summary>
@@ -313,6 +314,7 @@ public sealed class WorldMapModel
     /// <summary>Asks the grid for the regions with this name. The replies that start with what was typed become the results.</summary>
     public bool Search(string name)
     {
+        _awaitedRegion = null;
         string query = (name ?? "").Trim();
         if (query.Length == 0)
         {
@@ -365,6 +367,7 @@ public sealed class WorldMapModel
         _friendMarks.Clear();
         _pendingFriends.Clear();
         _destination = null;
+        _awaitedRegion = null;
         _query = null;
         _searchStarted = null;
         Selected = null;
@@ -378,6 +381,7 @@ public sealed class WorldMapModel
     /// <summary>Shows a place a script named: asks for the region, and when it is known chooses the spot in it and centres the map there. Nothing is sent but the lookup.</summary>
     public bool ShowDestination(string regionName, Vector3 position)
     {
+        _awaitedRegion = null;
         string name = (regionName ?? "").Trim();
         if (name.Length == 0)
             return false;
@@ -408,6 +412,7 @@ public sealed class WorldMapModel
     /// <summary>Chooses the middle of a region (a search result) and centres the map on it. Nothing is sent.</summary>
     public bool Choose(MapRegion region)
     {
+        _awaitedRegion = null;
         var local = new Vector3(region.SizeX / 2f, region.SizeY / 2f, 0);
         Selected = new MapSpot(region.Handle, region.Name, local);
         Status = null;
@@ -418,6 +423,7 @@ public sealed class WorldMapModel
     /// <summary>Chooses the spot under a click. Only a spot in a known region can be chosen. Nothing is sent.</summary>
     public bool Click(float px, float py, float width, float height)
     {
+        _awaitedRegion = null;
         if (!float.IsFinite(px) || !float.IsFinite(py) || !Usable(width, height))
             return false;
         var (x, y) = ToWorld(px, py, width, height);
@@ -436,6 +442,38 @@ public sealed class WorldMapModel
         Status = null;
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>Chooses a place known by its region handle and centres the map there. Nothing is sent.</summary>
+    public void ShowSpot(ulong handle, Vector3 local)
+    {
+        var (gx, gy) = MapMath.CellOf(handle);
+        _awaitedRegion = null;
+        Selected = new MapSpot(handle, RegionAt(gx, gy)?.Name ?? "", local);
+        Status = null;
+        CentreOnMetres(gx * (double)MapMath.RegionMetres + local.X, gy * (double)MapMath.RegionMetres + local.Y);
+        Changed?.Invoke();
+    }
+
+    private (Guid Region, Vector3 Position)? _awaitedRegion;
+    private DateTimeOffset _awaitedSince;
+
+    private void RegionNotPlaced()
+    {
+        _awaitedRegion = null;
+        Status = ("map.place_not_found", null);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Shows a place in a region known only by its id: asks where the region is, then chooses the spot.</summary>
+    public void ShowRegionId(Guid regionId, Vector3 local)
+    {
+        if (regionId == Guid.Empty)
+            return;
+        _awaitedRegion = (regionId, local);
+        _awaitedSince = _clock();
+        Status = null;
+        _links.RequestHandle(regionId);
     }
 
     public bool TeleportToSelected()
@@ -462,6 +500,7 @@ public sealed class WorldMapModel
     /// <summary>Asks where a friend is. Only a friend who has given the map right is asked for.</summary>
     public bool ShowFriend(Guid friend)
     {
+        _awaitedRegion = null;
         if (friend == Guid.Empty)
             return false;
         if (!_links.FriendGrantsMap(friend))
@@ -485,6 +524,12 @@ public sealed class WorldMapModel
             case MapBlockSize m:
                 Learn(m);
                 break;
+            case RegionHandleFound h when _awaitedRegion is { } wanted && wanted.Region == h.RegionId:
+                if (h.RegionHandle != 0)
+                    ShowSpot(h.RegionHandle, wanted.Position);
+                else
+                    RegionNotPlaced();
+                break;
             case FriendLocated f when _pendingFriends.Remove(f.Friend):
                 var (gx, gy) = MapMath.CellOf(f.RegionHandle);
                 _friendMarks[f.Friend] = (f.RegionHandle, f.Position);
@@ -497,6 +542,8 @@ public sealed class WorldMapModel
     /// <summary>Ends a search that has had no matching answer for <see cref="SearchTimeout"/>: says so, and drops a destination a script named.</summary>
     private void ExpireSearch()
     {
+        if (_awaitedRegion is not null && _clock() - _awaitedSince >= SearchTimeout)
+            RegionNotPlaced();
         if (_searchStarted is not { } started || _clock() - started < SearchTimeout)
             return;
         _searchStarted = null;

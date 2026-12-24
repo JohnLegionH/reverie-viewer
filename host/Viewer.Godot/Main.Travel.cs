@@ -77,6 +77,7 @@ public partial class Main
         bool drop = _travelFor is not null && (_travelFor != session || _travelFor.IsEnded);
         if (attach || drop)
         {
+            DetachPlaces();
             if (_travelFor is not null && _travel is not null)
                 _travelFor.Communication -= _travel.Enqueue;
             _travel = null;
@@ -100,6 +101,7 @@ public partial class Main
                     FriendGrantsMap = id => Friends().Any(f => f.Id == id && f.Received.HasFlag(FriendRightsFlags.SeeOnMap)),
                     Own = () => OwnPlace(s),
                     RequestTile = tiles.Request,
+                    RequestHandle = region => s.RequestRegionHandle(region),
                 };
                 _travel = new TravelHub(s.AgentId, s.Names, s.Actions.Submit, UserSettings(null), () => DateTimeOffset.Now, links,
                     () => s.Region is { } here ? (MapMath.HandleOf(here.GridX, here.GridY), here.Name) : null,
@@ -110,6 +112,7 @@ public partial class Main
                 _travel.Teleport.HomeFailed += failure => OnHomeRefused(s, failure);
                 _mapGrid = null;
                 _travelFor = s;
+                AttachPlaces(s, _travel);
             }
             _travelPanels?.Overlay.Bind(_travel);
             _travelPanels?.Teleport.Bind(_travel, Friends);
@@ -118,6 +121,7 @@ public partial class Main
         }
         FollowMapGrid();
         _travel?.Pump();
+        _arrivals?.Tick();
         UpdateBanWall();
         UpdateHover();
     }

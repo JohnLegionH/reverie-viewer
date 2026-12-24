@@ -120,9 +120,26 @@ After you set your home, the region answers with a notice: "Your home is set to 
 
 The **Back** button in the top bar takes you to the place you teleported from.
 
-### Not in Reverie yet
+## Places: landmarks and history
 
-Landmarks, a places list and a teleport history are not in this viewer yet. The landmark star in the top bar is greyed out.
+Open it with **World > Places**, or with **World > Teleport history** to go straight to the history.
+
+### Landmarks
+
+The **Landmarks** tab shows your Landmarks folder and the folders in it. Type in the filter box to show only matching names.
+
+- Pick a landmark and press **Teleport**, or double-click it.
+- **Show on map** opens the world map at the place. The map shows only the grid you are on, so a landmark on another grid says so instead.
+- **Rename** changes the name of a landmark or folder.
+- **Move to Trash** asks first.
+
+A landmark that leads to another grid has that grid's address after its name. While folders are still coming from the grid, the window says the list is not complete yet.
+
+### Teleport history
+
+The **History** tab lists where you have arrived, newest first, by day: every teleport, however it started, and each login. Walking or flying into the next region is not listed, nor is a teleport that failed. Pick a place to **Teleport** back to it or **Show on map**. **Clear history** asks first and empties the list.
+
+The history is a file on your computer, one for each account and login grid, holding up to 500 places.
 
 ## Snapshots
 

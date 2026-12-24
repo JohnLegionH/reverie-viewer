@@ -86,6 +86,7 @@ public partial class TestRender
         "preferences-videopack-none-150", "preferences-videopack-none-200", "preferences-videopack-installed-150", "preferences-videopack-installed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
+        "places", "places-150", "places-200", "places-history", "places-history-150", "places-history-200", "places-empty", "places-empty-150", "places-empty-200", "places-emptyhistory", "places-emptyhistory-150", "places-emptyhistory-200",
     ];
 
     /// <summary>The Camera controls window with two saved views, one of them picked, so every control is in its working state.</summary>
@@ -452,7 +453,7 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("inventory", StringComparison.Ordinal) || scene.StartsWith("itemproperties", StringComparison.Ordinal)))
             scene = scene[..^4];
-        else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal)))
+        else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal) || scene.StartsWith("places", StringComparison.Ordinal)))
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("update-", StringComparison.Ordinal) || (scene.StartsWith("preferences", StringComparison.Ordinal) && videoPackState is null)))
             scene = scene[..^4];
@@ -710,7 +711,12 @@ public partial class TestRender
                 var appearancePanel = AppearanceFeature.Install(shell, redrawGapMs: 0);
                 if (scene.StartsWith("appearance", StringComparison.Ordinal))
                     await ExampleAppearance(appearancePanel, scene);
-                TravelFeature.Install(shell, settings);
+                var travelShown = TravelFeature.Install(shell, settings);
+                if (scene.StartsWith("places", StringComparison.Ordinal))
+                {
+                    travelShown.Places.Tabs.CurrentTab = scene is "places-history" or "places-emptyhistory" ? PlacesPanel.HistoryTab : PlacesPanel.LandmarksTab;
+                    ExamplePlaces(travelShown.Places, full: scene is "places" or "places-history");
+                }
                 var noticePanels = NotificationFeature.Install(shell);
                 var interactPanels = InteractFeature.Install(shell);
                 PersonalLightingFeature.Install(shell, new Viewer.Core.World.PersonalLighting(), () => null);
@@ -762,6 +768,7 @@ public partial class TestRender
                     "outfits" => OutfitFeature.FloaterId,
                     "people" or "people-nearby" or "people-rows" => PeopleFeature.PeopleId,
                     "hover" or "hover-off" => HoverHeightFeature.FloaterId,
+                    "places" or "places-history" or "places-empty" or "places-emptyhistory" => PlacesFeature.FloaterId,
                     "camera" or "camera-position" => CameraControlsFeature.FloaterId,
                     "conversations" => ChatFeature.ConversationsId,
                     "map" => TravelFeature.MapId,

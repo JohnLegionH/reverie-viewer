@@ -42,7 +42,7 @@ public static class ProtocolAdapters
 /// Per instance, never static: the simulator map, the handlers, the client.
 /// </summary>
 internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryRequester, ISessionTransport, IMapBlockRequester, IAgentControlTransport, IAgentAnimationTransport, ICommandTransport, IAgentNameRequester, IOfflineMessageRequester, IGroupRequester, IMuteListRequester, Viewer.Core.Assets.IAnimationTransport, Viewer.Core.Assets.ISettingsTransport, Viewer.Core.Assets.ISoundTransport, Viewer.Core.Assets.ISoundProbe, Viewer.Core.Assets.IMeshTransport, Viewer.Core.Protocol.IRawTextureEntryTransport, Viewer.Core.Protocol.IRawParticleTransport, Viewer.Core.Assets.ITextureTransport, Viewer.Core.Assets.ITextureRangeTransport,
-    Viewer.Core.Assets.ITextureCapabilityProbe, Viewer.Core.Assets.ITextureRouteProbe, Viewer.Core.Assets.IMaterialTransport, IMapRequester, IMapTileTransport
+    Viewer.Core.Assets.ITextureCapabilityProbe, Viewer.Core.Assets.ITextureRouteProbe, Viewer.Core.Assets.IMaterialTransport, IMapRequester, IRegionHandleRequester, IMapTileTransport
     , IInboundGate, Viewer.Core.Building.ITextureUploadService, Viewer.Core.Building.IModelUploadService
 {
     private readonly GridClient _client = new();
@@ -330,6 +330,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
         _client.Self.ScriptQuestion += OnScriptQuestion;
         _client.Self.LoadURL += OnLoadUrl;
         _client.Network.RegisterCallback(PacketType.ScriptTeleportRequest, OnScriptTeleportRequest);
+        _client.Network.RegisterCallback(PacketType.RegionIDAndHandleReply, OnRegionHandleReply);
         _client.Network.RegisterCallback(PacketType.GenericMessage, OnGenericMessage);
         _client.Parcels.ParcelProperties += OnParcelProperties;
         _client.Parcels.ParcelMediaUpdateReply += OnParcelMediaUpdate;
@@ -1442,6 +1443,22 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
         _client.Friends.MapFriend(new UUID(friend));
     }
 
+    /// <summary>Asks the grid where a region is by its id (RegionHandleRequest); the answer is a <see cref="RegionHandleFound"/> event.</summary>
+    public void RequestRegionHandle(Guid regionId)
+    {
+        if (_disposed || !_client.Network.Connected)
+            return;
+        var request = new RegionHandleRequestPacket();
+        request.RequestBlock.RegionID = new UUID(regionId);
+        _client.Network.SendPacket(request);
+    }
+
+    private void OnRegionHandleReply(object? sender, PacketReceivedEventArgs e)
+    {
+        if (e.Packet is RegionIDAndHandleReplyPacket p)
+            Raise(new RegionHandleFound(p.ReplyBlock.RegionID.Guid, p.ReplyBlock.RegionHandle));
+    }
+
     private HttpClient? _mapHttp;
     private readonly CancellationTokenSource _mapFetches = new();
 
@@ -2466,6 +2483,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
         _client.Self.ScriptQuestion -= OnScriptQuestion;
         _client.Self.LoadURL -= OnLoadUrl;
         _client.Network.UnregisterCallback(PacketType.ScriptTeleportRequest, OnScriptTeleportRequest);
+        _client.Network.UnregisterCallback(PacketType.RegionIDAndHandleReply, OnRegionHandleReply);
         _client.Network.UnregisterCallback(PacketType.GenericMessage, OnGenericMessage);
         _client.Parcels.ParcelProperties -= OnParcelProperties;
         _client.Parcels.ParcelMediaUpdateReply -= OnParcelMediaUpdate;

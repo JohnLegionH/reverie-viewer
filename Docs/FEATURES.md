@@ -87,6 +87,8 @@ Press **Ctrl+Shift+K** to search every window, command and setting by name, also
 ## The world and land
 
 - Teleport, go home, set home: **World > Teleport…**, **Go home** (Ctrl+Shift+H), **Set home to here**. A teleport whose destination refuses the arrival ends with the reason shown, and you stay in the region you were in.
+- **World > Places**: your landmarks in their folders, with a filter, **Teleport**, **Show on map**, **Rename** and **Move to Trash**. Folders still loading say so.
+- **World > Teleport history**: every place you arrived at by teleport or login, newest first by day, with a filter, **Teleport**, **Show on map** and **Clear history**. It is kept on your computer for each account and grid, up to 500 places.
 - World map (Ctrl+M) with region search and Mini-map (Ctrl+Shift+M): **World** menu, or the dock.
 - Sun, sky and water: **World > Environment**. Sunrise (Ctrl+Shift+O), Midday (Ctrl+Shift+Y), Midday (Legacy) (Ctrl+Shift+T), Sunset (Ctrl+Shift+N), Midnight (Ctrl+Shift+Z), Use Shared Environment, Personal Lighting…, Pause Clouds. F9 steps through Use Shared Environment, Sunrise, Midday, Sunset and Midnight (it skips Midday (Legacy)); an active gesture on F9 takes the key instead. Only the sky in use has a check mark in the menu. Your choice is kept for the next login until you choose Use Shared Environment (Preferences > Graphics > Advanced > Keep my sky choice for the next login turns that off); Preferences > Graphics can also put the region's sky back after a teleport (off).
 - Below the water: when the camera goes under the surface, the view turns into the official viewer's underwater view. The water's fog closes in with distance, and the surface above shows the sky and land through its ripples, without a mirror. See-through things under the water (glass, soft-edged hair or plants) are fogged by the water too. The air's haze goes only on what is above the water, under every kind of sky. It works on every grid and has no setting.
@@ -168,7 +170,7 @@ Every key is listed in the [keyboard shortcuts](guide/keyboard-shortcuts.md) sec
 
 Things people coming from other viewers look for. They are not in this preview:
 
-- Snapshots to the inventory or a profile, photo mode, filters and 360 pictures; search; a places list and a teleport history window (Back works).
+- Snapshots to the inventory or a profile, photo mode, filters and 360 pictures; search; a favourites bar.
 - Profiles; paying or giving items to people; groups beyond chat, notices and your active group.
 - Land, parcel and estate tools; the Land build tool; the object weights window (Reverie shows the land impact only).
 - Saved chat logs; away and do-not-disturb replies; emoji, spell check and translation.

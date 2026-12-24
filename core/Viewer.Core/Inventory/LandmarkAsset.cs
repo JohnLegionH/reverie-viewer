@@ -10,7 +10,7 @@ namespace Viewer.Core.Inventory;
 
 /// <summary>
 /// A landmark asset as OpenSim writes it, one "key value" line each: "Landmark version 2", region_id, local_pos (three numbers),
-/// region_handle and, on a Hypergrid grid, "gatekeeper" with the address of the grid the landmark was made on (OpenSim's
+/// region_handle (Second Life leaves that line out, and the handle is then 0, as Firestorm reads it) and, on a Hypergrid grid, "gatekeeper" with the address of the grid the landmark was made on (OpenSim's
 /// HGInventoryAccessModule writes it, and AssetLandmark reads it as the fifth line). A teleport by a landmark that names another grid
 /// is turned into a Hypergrid teleport by the region, so the viewer sends the landmark as it would any other; the grid line is what the
 /// landmark's properties show, and where the viewer expects to land.
@@ -43,7 +43,7 @@ public sealed record LandmarkAsset(Guid RegionId, Vector3 Position, ulong Region
             return null;
         }
         var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        if (lines.Count < 4 || !lines[0].StartsWith("Landmark version ", StringComparison.Ordinal))
+        if (lines.Count < 3 || !lines[0].StartsWith("Landmark version ", StringComparison.Ordinal))
             return null;
         string? Value(string key) => lines.Skip(1).FirstOrDefault(l => l.StartsWith(key + " ", StringComparison.Ordinal) || l == key) is { } l
             ? l.Length > key.Length ? l[(key.Length + 1)..].Trim() : ""
@@ -57,7 +57,8 @@ public sealed record LandmarkAsset(Guid RegionId, Vector3 Position, ulong Region
         for (int i = 0; i < 3; i++)
             if (!float.TryParse(pos[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) || !float.IsFinite(v[i]))
                 return null;
-        if (!ulong.TryParse(Value("region_handle"), NumberStyles.None, CultureInfo.InvariantCulture, out ulong handle))
+        ulong handle = 0;   // Second Life's form has no region_handle line; a line that is there must be a number
+        if (Value("region_handle") is { } written && !ulong.TryParse(written, NumberStyles.None, CultureInfo.InvariantCulture, out handle))
             return null;
         string? gatekeeper = Value("gatekeeper");
         return new LandmarkAsset(region, new Vector3(v[0], v[1], v[2]), handle, string.IsNullOrWhiteSpace(gatekeeper) ? null : gatekeeper);
