@@ -98,6 +98,7 @@ public sealed class AttachmentSync
     {
         lock (_gate)
         {
+            if (_arrived is not null) _keep.UnionWith(_attaching.Keys);   // leaving a region that was looked at
             _arrived = null;
             _seen.Clear();
             _goneSince.Clear();
@@ -117,7 +118,7 @@ public sealed class AttachmentSync
             if (_arrived is null)
             {
                 _arrived = now;
-                foreach (var id in _attaching.Keys.ToArray()) _attaching[id] = now + Confirm;
+                foreach (var id in _attaching.Keys.ToArray()) _attaching[id] = now + (_keep.Contains(id) ? ArrivalConfirm : Confirm);
                 foreach (var id in _detaching.Keys.ToArray()) _detaching[id] = now + Confirm;
             }
             else if (_missing is null && !attached.IsSubsetOf(_seen))
@@ -133,6 +134,7 @@ public sealed class AttachmentSync
                 else if (now >= by)
                 {
                     _attaching.Remove(id);
+                    _own.Remove(id);
                     if (_said.Add(id))
                         notAttached.Add(id);
                     if (linked.Contains(id))

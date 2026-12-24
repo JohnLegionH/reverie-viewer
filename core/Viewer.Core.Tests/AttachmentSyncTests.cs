@@ -67,6 +67,31 @@ public class AttachmentSyncTests
     }
 
     [Fact]
+    public void A_new_attach_not_yet_confirmed_when_the_region_changes_stays_listed()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(), Known);
+        s.Asked([Id(1)], [], At(1));
+        s.Away();                                                            // a teleport before the region confirmed it
+        Assert.True(s.Look(At(2), Set(), Set(1), Known).IsEmpty);
+        Assert.True(s.Look(At(12), Set(), Set(1), Known).IsEmpty);           // a region just arrived in gets longer
+        var d = s.Look(At(25), Set(), Set(1), Known);
+        Assert.Equal(new[] { Id(1) }, d.NotAttached);
+        Assert.Empty(d.Unlink);
+    }
+
+    [Fact]
+    public void A_later_attach_by_the_user_is_reported_even_when_the_viewers_own_re_attach_was_never_announced()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(1), Known);
+        Assert.Equal(new[] { Id(1) }, s.Look(At(10.5), Set(), Set(1), Known).Reattach);
+        Assert.Equal(new[] { Id(1) }, s.Look(At(31), Set(), Set(1), Known).NotAttached);   // the adapter never sent it
+        s.Asked([Id(1)], [], At(40));
+        Assert.Equal(new[] { Id(1) }, s.Look(At(49), Set(), Set(1), Known).NotAttached);
+    }
+
+    [Fact]
     public void A_linked_object_that_shows_after_it_was_given_up_stays_listed()
     {
         var s = new AttachmentSync();
