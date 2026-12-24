@@ -69,6 +69,23 @@ public class AttachAndSelfMenuTests
         Assert.Empty(r.Sent);
     }
 
+    [Fact]
+    public void Attach_to_a_point_already_in_use_asks_first_and_only_yes_attaches()
+    {
+        var r = new WireRig();
+        r.Prim(1, new Vector3(50, 50, 30), Mine);
+        r.C.PointInUse = point => point == 6;
+        var asked = new List<Viewer.Shell.Notifications.Notification>();
+        r.C.ConfirmationRequested += asked.Add;
+        r.C.RightClick(r.Down(50, 50));
+        r.Sent.Clear();
+        Assert.True(r.C.Choose("attach/6"));
+        Assert.Empty(r.Sent);
+        var question = Assert.Single(asked);
+        question.Responder!(new Viewer.Shell.Notifications.NotificationAnswer(Viewer.Shell.Notifications.Confirmations.Yes, ""));
+        Assert.Equal(new AttachWorldObjectIntent(1, 6), Assert.Single(r.Sent));
+    }
+
     // ---------------- the own avatar's menu ----------------
 
     private static readonly WornEntry Shirt = new(Guid.Parse("0a1b2c3d-0000-4000-8000-0000000000d1"), "Example Shirt");

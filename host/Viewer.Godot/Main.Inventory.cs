@@ -80,6 +80,9 @@ public partial class Main
             EnsureItemProperties();
             _itemProperties!.Bind(session.Inventory, new Viewer.Shell.Inventory.InventoryActions(session.Inventory, session.Actions.Submit), session.Names.Get);
             _inventoryPanel!.CanDetachItem = RlvCanDetach;
+            var me = session;
+            _inventoryPanel.PointInUse = (point, item) => me.World.AttachmentPointInUse(me.AgentId, point, item);
+            _inventoryPanel.ConfirmationRequested = question => _notes?.Model.Post(question);
             _inventoryPanel.Bind(session.Inventory, session.Actions.Submit, LogoutTime.Previous(UserSettings(null), session.AgentId), worn.Items);
             EnsureOutfitPanel();
             _outfitPanel!.CanDetachItem = RlvCanDetach;
@@ -363,10 +366,12 @@ public partial class Main
 
     /// <summary>The region did not confirm an attach or a detach: say so. Raised on a worker thread.</summary>
     private void ShowAttachmentNotice(Viewer.Core.Inventory.AttachmentNotConfirmed problem) => _vetoNotices.Post(() =>
-        _notes?.Model.Post(new Notification
-        {
-            Kind = NotificationKind.Tip,
-            Title = NoticeText.Raw(_strings!.Get("outfit.attach.title")),
-            Body = NoticeText.Raw(_strings.Get(problem.Detach ? "outfit.attach.not_detached" : "outfit.attach.not_attached", problem.Name)),
-        }));
+        _notes?.Model.Post(AttachmentNotice(_strings!, problem)));
+
+    internal static Notification AttachmentNotice(StringTable strings, Viewer.Core.Inventory.AttachmentNotConfirmed problem) => new()
+    {
+        Kind = NotificationKind.Tip,
+        Title = NoticeText.Raw(strings.Get("outfit.attach.title")),
+        Body = NoticeText.Raw(strings.Get(problem.Detach ? "outfit.attach.not_detached" : "outfit.attach.not_attached", problem.Name)),
+    };
 }

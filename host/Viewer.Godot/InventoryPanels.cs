@@ -1288,11 +1288,17 @@ public partial class InventoryPanel : VBoxContainer
         AttachMenu.Popup();
     }
 
+    /// <summary>Whether something other than the given item is worn on a point; Attach To asks before it replaces.</summary>
+    public Func<int, Guid, bool>? PointInUse;
+
+    /// <summary>A question for the shared dialog.</summary>
+    public Action<Viewer.Shell.Notifications.Notification>? ConfirmationRequested;
+
     /// <summary>Puts the selected object on a point of the avatar (0: the point it was last worn at).</summary>
     public void OnAttach(int point)
     {
         if (_outfit is not null && _selected != Guid.Empty)
-            ShowOutfit(_outfit.Attach(_selected, point, add: false));
+            _outfit.AttachTo(_selected, point, PointInUse, ConfirmationRequested, ShowOutfit);
     }
 
     private void ShowOutfit(OutfitActionResult result)

@@ -331,6 +331,9 @@ public sealed class InteractionController
 
     public event Action<global::Viewer.Shell.Notifications.Notification>? ConfirmationRequested;
 
+    /// <summary>Whether the own avatar already wears something on an attachment point; Attach To asks first when it does.</summary>
+    public Func<int, bool>? PointInUse { get; set; }
+
     private void Ask(global::Viewer.Shell.Notifications.Notification question) => ConfirmationRequested?.Invoke(question);
 
     /// <summary>The objects Delete takes when it is chosen on a root: null for that object alone.</summary>
@@ -664,7 +667,13 @@ public sealed class InteractionController
                         break;
                     }
                     case var attach when attach.StartsWith("attach/", StringComparison.Ordinal) && int.TryParse(attach["attach/".Length..], out int point):
-                        _submit(new AttachWorldObjectIntent(root.Id.LocalId, point));
+                    {
+                        var attachIt = new AttachWorldObjectIntent(root.Id.LocalId, point);
+                        if (PointInUse?.Invoke(point) == true)
+                            Ask(Confirmations.ReplaceAttachment(() => _submit(attachIt)));
+                        else
+                            _submit(attachIt);
+                    }
                         break;
                 }
                 break;

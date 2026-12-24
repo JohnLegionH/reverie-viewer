@@ -47,6 +47,36 @@ public class OutfitActionsTests
     }
 
     [Fact]
+    public void Attach_to_a_point_in_use_sends_nothing_until_the_question_is_answered_yes()
+    {
+        var r = new Rig2();
+        var asked = new List<Viewer.Shell.Notifications.Notification>();
+        var results = new List<OutfitActionResult>();
+        r.Actions.AttachTo(Id(ObjO2), 6, (point, _) => point == 6, asked.Add, results.Add);
+        Assert.Empty(r.Submitted);
+        var question = Assert.Single(asked);
+        question.Responder!(new Viewer.Shell.Notifications.NotificationAnswer(Viewer.Shell.Notifications.Confirmations.No, ""));
+        Assert.Empty(r.Submitted);
+        r.Actions.AttachTo(Id(ObjO2), 6, (point, _) => point == 6, asked.Add, results.Add);
+        asked[^1].Responder!(new Viewer.Shell.Notifications.NotificationAnswer(Viewer.Shell.Notifications.Confirmations.Yes, ""));
+        Assert.IsType<OutfitChangeIntent>(Assert.Single(r.Submitted));
+        Assert.True(Assert.Single(results).Submitted);
+    }
+
+    [Fact]
+    public void Attach_to_a_free_point_and_to_the_last_used_point_do_not_ask()
+    {
+        var r = new Rig2();
+        var asked = new List<Viewer.Shell.Notifications.Notification>();
+        r.Actions.AttachTo(Id(ObjO2), 5, (point, _) => point == 6, asked.Add, _ => { });
+        var last = new Rig2();
+        last.Actions.AttachTo(Id(ObjO2), 0, (_, _) => true, asked.Add, _ => { });
+        Assert.Empty(asked);
+        Assert.Single(r.Submitted);
+        Assert.Single(last.Submitted);
+    }
+
+    [Fact]
     public void A_refused_action_submits_nothing_and_says_why()
     {
         var r = new Rig2(rig => rig.SetCof(LinkTo(1, ShirtA, "shirt a", "@400")));

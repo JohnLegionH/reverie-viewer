@@ -23,6 +23,9 @@ public static class Confirmations
     /// <summary>Drop a worn attachment on the ground: Yes or No.</summary>
     public static Notification Drop(Action confirm) => Ask("confirm.drop.title", "confirm.drop.body", null, "button.yes", "button.no", confirm);
 
+    /// <summary>Attach To on a point that already holds something: OK or Cancel (notifications.xml ReplaceAttachment).</summary>
+    public static Notification ReplaceAttachment(Action confirm) => Ask("confirm.replace_attachment.title", "confirm.replace_attachment.body", null, "button.ok", "button.cancel", confirm);
+
     /// <summary>Give a friend the right to edit the agent's objects: Yes or No.</summary>
     public static Notification GrantModifyRights(string friendName, Action confirm) => Ask("confirm.grant_modify.title", "confirm.grant_modify.body", friendName, "button.yes", "button.no", confirm);
 

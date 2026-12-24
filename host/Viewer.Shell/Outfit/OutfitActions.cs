@@ -121,6 +121,17 @@ public sealed class OutfitActions
 
     public OutfitActionResult Attach(Guid id, int point, bool add) => Run(OutfitPlanner.Attach(_model, id, point, add, Known()));
 
+    /// <summary>Attach To a chosen point. A point that already holds something else is asked about first, as the official viewer
+    /// does; <paramref name="done"/> gets the outcome once the attach is sent or refused, and is not called when the person says no.</summary>
+    public void AttachTo(Guid id, int point, Func<int, Guid, bool>? inUse, Action<Viewer.Shell.Notifications.Notification>? ask, Action<OutfitActionResult> done)
+    {
+        // point 0 is the object's own saved place; an attach that would be refused anyway is refused without a question
+        if (point != 0 && ask is not null && inUse?.Invoke(point, id) == true && CanAttach(id))
+            ask(Viewer.Shell.Notifications.Confirmations.ReplaceAttachment(() => done(Attach(id, point, add: false))));
+        else
+            done(Attach(id, point, add: false));
+    }
+
     public OutfitActionResult WearOutfit(Guid folderId)
     {
         var plan = OutfitPlanner.WearOutfit(_model, folderId, Known());
