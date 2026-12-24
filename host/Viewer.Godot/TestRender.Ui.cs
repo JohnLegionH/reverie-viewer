@@ -86,7 +86,7 @@ public partial class TestRender
         "preferences-videopack-none-150", "preferences-videopack-none-200", "preferences-videopack-installed-150", "preferences-videopack-installed-200",
         "hover", "hover-150", "hover-200", "hover-off", "hover-off-150", "hover-off-200",
         "camera", "camera-150", "camera-200", "camera-position", "camera-position-150", "camera-position-200",
-        "places", "places-150", "places-200", "places-history", "places-history-150", "places-history-200", "places-empty", "places-empty-150", "places-empty-200", "places-emptyhistory", "places-emptyhistory-150", "places-emptyhistory-200",
+        "places", "places-150", "places-200", "places-history", "places-history-150", "places-history-200", "places-empty", "places-empty-150", "places-empty-200", "places-emptyhistory", "places-emptyhistory-150", "places-emptyhistory-200", "notice-attach", "notice-attach-150", "notice-attach-200", "confirm-replace", "confirm-replace-150", "confirm-replace-200",
     ];
 
     /// <summary>The Camera controls window with two saved views, one of them picked, so every control is in its working state.</summary>
@@ -453,7 +453,7 @@ public partial class TestRender
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("inventory", StringComparison.Ordinal) || scene.StartsWith("itemproperties", StringComparison.Ordinal)))
             scene = scene[..^4];
-        else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal) || scene.StartsWith("places", StringComparison.Ordinal)))
+        else if (pct != 100 && (scene.StartsWith("people-", StringComparison.Ordinal) || scene.StartsWith("hover-", StringComparison.Ordinal) || scene.StartsWith("camera-", StringComparison.Ordinal) || scene.StartsWith("places", StringComparison.Ordinal) || scene.StartsWith("notice-", StringComparison.Ordinal) || scene.StartsWith("confirm-", StringComparison.Ordinal)))
             scene = scene[..^4];
         else if (pct != 100 && (scene.StartsWith("update-", StringComparison.Ordinal) || (scene.StartsWith("preferences", StringComparison.Ordinal) && videoPackState is null)))
             scene = scene[..^4];
@@ -744,6 +744,15 @@ public partial class TestRender
                     ExampleTrade(interactPanels, shell, scene);
                 if (scene == "objectinfo")
                     ExampleObjectInfo(noticePanels, shell);
+                if (scene is "notice-attach" or "confirm-replace")
+                {
+                    // "notice-attach": the word when the region did not put an object on; "confirm-replace": Attach To on a point in use
+                    var hub = new Viewer.Shell.Notifications.NotificationHub(i => new ActionResult(ActionStatus.Sent, 1), () => 0, () => "Test User");
+                    noticePanels.Toasts.Bind(hub);
+                    hub.Model.Post(scene == "notice-attach"
+                        ? Main.AttachmentNotice(strings, new(Guid.Empty, "Example Jacket with a rather long name", false))
+                        : Viewer.Shell.Notifications.Confirmations.ReplaceAttachment(() => { }));
+                }
                 var prefs = PreferencesFeature.Install(shell, settings, () => 0, () => false);
                 if (videoPackState is not null)
                     prefs.VideoPack = new VideoPackPrefs(() => ExampleVideoPack(videoPackState), () => { }, () => true);
@@ -791,6 +800,7 @@ public partial class TestRender
                     "about" => ShellController.AboutFloaterId,
                     "licences" => ShellController.LicencesFloaterId,
                     "commandlist" or "commandlist-search" or "commandlist-setting" => "",
+                    "notice-attach" or "confirm-replace" => "",
                     _ => PreferencesFeature.FloaterId,
                 };
                 break;
