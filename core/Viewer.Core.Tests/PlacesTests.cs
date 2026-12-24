@@ -109,6 +109,20 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public void The_row_menus_of_Places_and_its_Delete_and_F2_keys()
+    {
+        Assert.Equal(["teleport", "map", "rename", "trash"], PlaceLists.LandmarkMenu(PlaceRowKind.Landmark, true, true).Select(e => e.Id));
+        Assert.Equal(["rename", "trash"], PlaceLists.LandmarkMenu(PlaceRowKind.Folder, true, true).Select(e => e.Id));
+        Assert.Empty(PlaceLists.LandmarkMenu(PlaceRowKind.Loading, true, true));
+        Assert.Equal([false, false], PlaceLists.LandmarkMenu(PlaceRowKind.Folder, false, false).Select(e => e.Enabled));
+        Assert.Equal([("teleport", true), ("map", false)], PlaceLists.HistoryMenu(false).Select(e => (e.Id, e.Enabled)));
+        Assert.Equal("trash", PlaceLists.KeyCommand(PlaceRowKind.Landmark, delete: true, f2: false));
+        Assert.Equal("rename", PlaceLists.KeyCommand(PlaceRowKind.Folder, delete: false, f2: true));
+        Assert.Null(PlaceLists.KeyCommand(null, delete: true, f2: false));
+        Assert.Null(PlaceLists.KeyCommand(PlaceRowKind.Landmark, delete: false, f2: false));
+    }
+
+    [Fact]
     public void A_teleport_inside_the_region_is_one_entry()
     {
         var r = new Rig();

@@ -132,12 +132,13 @@ The **Landmarks** tab shows your Landmarks folder and the folders in it. Type in
 - **Show on map** opens the world map at the place. The map shows only the grid you are on, so a landmark on another grid says so instead.
 - **Rename** changes the name of a landmark or folder.
 - **Move to Trash** asks first.
+- Right-click a row for the same commands in a menu. With a row chosen, F2 renames it and Delete moves it to the Trash.
 
 A landmark that leads to another grid has that grid's address after its name. While folders are still coming from the grid, the window says the list is not complete yet.
 
 ### Teleport history
 
-The **History** tab lists where you have arrived, newest first, by day: every teleport, however it started, and each login. Walking or flying into the next region is not listed, nor is a teleport that failed. Pick a place to **Teleport** back to it or **Show on map**. **Clear history** asks first and empties the list.
+The **History** tab lists where you have arrived, newest first, by day: every teleport, however it started, and each login. Walking or flying into the next region is not listed, nor is a teleport that failed. Pick a place (or right-click it) to **Teleport** back to it or **Show on map**. **Clear history** asks first and empties the list.
 
 The history is a file on your computer, one for each account and login grid, holding up to 500 places.
 

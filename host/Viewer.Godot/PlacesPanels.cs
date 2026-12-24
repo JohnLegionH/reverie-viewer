@@ -86,6 +86,9 @@ public partial class PlacesPanel : VBoxContainer
     public Button HistoryTeleportButton { get; }
     public Button HistoryMapButton { get; }
     public Button ClearButton { get; }
+    /// <summary>The right-click menu of the row chosen, in either list.</summary>
+    public PopupMenu RowMenu { get; }
+    private IReadOnlyList<Viewer.Shell.ContextEntry> _menu = [];
     private readonly Control _trashBar, _clearBar, _renameBar;
     private readonly Label _trashText;
     private readonly LineEdit _renameText;
@@ -128,6 +131,14 @@ public partial class PlacesPanel : VBoxContainer
         HistoryTeleportButton = Add(historyButtons, "history_teleport", "places.button.teleport", () => { if (_entry is { } e) _source?.TeleportTo(e); });
         HistoryMapButton = Add(historyButtons, "history_show_on_map", "places.button.map", () => { if (_entry is { } e) _source?.ShowEntryOnMap(e); });
         ClearButton = Add(historyButtons, "clear_history", "places.button.clear", () => _clearBar.Visible = true);
+
+        RowMenu = new PopupMenu { Name = "row_menu" };
+        RowMenu.IdPressed += id => RunRowCommand(_menu[(int)id].Id);
+        AddChild(RowMenu);
+        LandmarkTree.AllowRmbSelect = HistoryTree.AllowRmbSelect = true;   // a right-click selects its row first, so the menu acts on it
+        LandmarkTree.ItemMouseSelected += (_, button) => { if (button == (long)MouseButton.Right) OpenRowMenu(); };
+        HistoryTree.ItemMouseSelected += (_, button) => { if (button == (long)MouseButton.Right) OpenRowMenu(); };
+        LandmarkTree.GuiInput += OnLandmarkKey;
 
         Tabs.SetTabTitle(LandmarksTab, strings.Get("places.tab.landmarks"));
         Tabs.SetTabTitle(HistoryTab, strings.Get("places.tab.history"));
@@ -196,6 +207,60 @@ public partial class PlacesPanel : VBoxContainer
         _landmarksDrawn = _historyDrawn = null;
         _dirty = true;
         Refresh();
+    }
+
+    // ---------------- the row menu and keys ----------------
+
+    /// <summary>Opens the menu of the row chosen in the list on show, at the pointer.</summary>
+    internal void OpenRowMenu()
+    {
+        if (!PrepareRowMenu())
+            return;
+        RowMenu.Position = GetViewport().GuiEmbedSubwindows ? (Vector2I)GetGlobalMousePosition() : DisplayServer.MouseGetPosition();
+        RowMenu.Popup();
+    }
+
+    /// <summary>Fills the menu for the row chosen; false when that row has none.</summary>
+    internal bool PrepareRowMenu()
+    {
+        if (_source is not { } source)
+            return false;
+        _menu = Tabs.CurrentTab == HistoryTab
+            ? _entry is { } e ? PlaceLists.HistoryMenu(e.Grid.Length == 0 || e.Grid == source.Grid()) : []
+            : SelectedRow() is { } row ? PlaceLists.LandmarkMenu(row.Kind, source.Actions.WhyNotRename(row.Id) is null, source.Actions.WhyNotTrash(row.Id) is null) : [];
+        RowMenu.Clear();
+        RowMenu.ResetSize();
+        for (int i = 0; i < _menu.Count; i++)
+        {
+            RowMenu.AddItem(_strings.Get(_menu[i].LabelKey), i);
+            RowMenu.SetItemDisabled(i, !_menu[i].Enabled);
+        }
+        return _menu.Count > 0;
+    }
+
+    private void RunRowCommand(string command)
+    {
+        bool history = Tabs.CurrentTab == HistoryTab;
+        switch (command)
+        {
+            case "teleport" when history: if (_entry is { } e) _source?.TeleportTo(e); break;
+            case "map" when history: if (_entry is { } m) _source?.ShowEntryOnMap(m); break;
+            case "teleport": if (Chosen is { } i) _source!.Teleport(i); break;
+            case "map": if (Chosen is { } j) _source!.ShowOnMap(j); break;
+            case "rename": AskRename(); break;
+            case "trash": AskTrash(); break;
+        }
+    }
+
+    private void OnLandmarkKey(InputEvent input)
+    {
+        if (input is not InputEventKey { Pressed: true, Echo: false } key)
+            return;
+        if (PlaceLists.KeyCommand(SelectedRow()?.Kind, key.Keycode == Key.Delete, key.Keycode == Key.F2) is { } command)
+        {
+            LandmarkTree.AcceptEvent();
+            RunRowCommand(command);
+        }
     }
 
     // ---------------- landmarks ----------------

@@ -67,6 +67,26 @@ public static class PlaceLists
         rows.Add(new PlaceRow(state == FolderLoad.Failed ? PlaceRowKind.Failed : PlaceRowKind.Loading, Guid.Empty, folder, "", depth));
     }
 
+    /// <summary>The right-click menu of a landmarks row; empty for a line that is not a landmark or a folder.</summary>
+    public static IReadOnlyList<ContextEntry> LandmarkMenu(PlaceRowKind kind, bool canRename, bool canTrash)
+    {
+        ContextEntry[] change = [new("rename", "inventory.button.rename", canRename), new("trash", "inventory.button.trash", canTrash)];
+        return kind switch
+        {
+            PlaceRowKind.Landmark => [new("teleport", "places.button.teleport"), new("map", "places.button.map"), .. change],
+            PlaceRowKind.Folder => change,
+            _ => [],
+        };
+    }
+
+    /// <summary>The right-click menu of a history entry.</summary>
+    public static IReadOnlyList<ContextEntry> HistoryMenu(bool mapHere) =>
+        [new("teleport", "places.button.teleport"), new("map", "places.button.map", mapHere)];
+
+    /// <summary>What Delete and F2 do on a landmarks row: "trash", "rename", or null.</summary>
+    public static string? KeyCommand(PlaceRowKind? kind, bool delete, bool f2) =>
+        kind is not (PlaceRowKind.Folder or PlaceRowKind.Landmark) ? null : delete ? "trash" : f2 ? "rename" : null;
+
     /// <summary>Asks again for the folders the grid could not give.</summary>
     public static void Retry(InventoryModel model)
     {
