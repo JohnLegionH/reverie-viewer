@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Xml;
 using System.Xml.Linq;
+using Viewer.Core.Avatars;
 
 namespace Viewer.Core.Building;
 
@@ -12,12 +13,19 @@ namespace Viewer.Core.Building;
 /// Reads COLLADA 1.4 models (.dae) for upload, following the COLLADA 1.4.1 specification (Khronos): the visual scene's nodes with their
 /// transforms (matrix, translate, rotate, scale), each instanced geometry's triangles, polylists and polygons (one face per material
 /// symbol), and the effects' diffuse colour or texture image. The asset's unit scales positions; its up axis turns Y_UP and X_UP models to
-/// the viewer's z up, as the official viewer's importer does. A controller (skin) is a rigged mesh and is refused. External entities and
-/// DTDs are not read.
+/// the viewer's z up, as the official viewer's importer does. External entities and DTDs are not read.
+/// <para>A geometry with a controller's skin is a rigged mesh, read only when the avatar skeleton is given (else the file is refused). As the
+/// official viewer does (lldaeloader.cpp, LLDAELoader::processDomModel; behaviour only, no code copied), it is worn where the file's bind shape
+/// and inverse bind matrices put the file's own positions: no node transform, unit or up axis changes them. The unit and up axis still turn and
+/// scale the positions the object is sized from, so the bind shape first takes them back. Joint position overrides are not read (the official
+/// viewer sends them only on request).</para>
 /// </summary>
 public static class DaeReader
 {
-    public static ImportedModel Read(byte[] file, Func<string, byte[]?> sibling)
+    /// <summary>The most nodes one file's scene may lead to, instances counted each time: nodes that instance each other double at every step.</summary>
+    private const int MaxVisitedNodes = 1_000_000;
+
+    public static ImportedModel Read(byte[] file, Func<string, byte[]?> sibling, AvatarRig? rig = null)
     {
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = ModelImport.MaxFileBytes };
         XDocument doc;
@@ -27,8 +35,9 @@ public static class DaeReader
         var root = doc.Root!;
         XNamespace ns = root.Name.Namespace;
         XName N(string local) => ns + local;
+        var shared = new Shared();
 
-        if (root.Descendants(N("instance_controller")).Any() || root.Descendants(N("skin")).Any())
+        if (rig is null && (root.Descendants(N("instance_controller")).Any() || root.Descendants(N("skin")).Any()))
             return ImportedModel.Refused(ModelRefusals.Rigged);
 
         // the asset's unit and up axis
@@ -102,28 +111,138 @@ public static class DaeReader
         if (scene is null)
             return ImportedModel.Refused(ModelRefusals.NoGeometry);
 
+        // the skinned geometries: the first skin of each
+        var skins = new Dictionary<XElement, XElement>();
+        foreach (var skin in root.Elements(N("library_controllers")).Elements(N("controller")).Elements(N("skin")))
+            if (Ref((string?)skin.Attribute("source")) is { } source)
+                skins.TryAdd(source, skin);
+        var rigged = new HashSet<XElement>();   // the skins already made into a mesh
+        var joints = rig is null ? null : new JointNames(root, ns, rig);
+        string? badSkin = null;   // the name of a mesh whose skin cannot be read
+
+        void Instance(XElement node, XElement instance, XElement? geometry, XElement? skin, Matrix4x4 world)
+        {
+            if (geometry is null) return;
+            shared.Scan(geometry);
+            if (geometry.Element(N("mesh")) is not { } mesh) return;
+            if (skin is not null && !rigged.Add(skin)) return;   // a skin is one mesh however often it is instanced
+            shared.Work.Spend(1);
+            string name = (string?)node.Attribute("name") ?? (string?)geometry.Attribute("name") ?? $"mesh{meshes.Count}";
+            if (!shared.Bindings.TryGetValue(instance, out var bind))
+                shared.Bindings[instance] = bind = instance.Descendants(N("instance_material")).ToDictionary(m => (string?)m.Attribute("symbol") ?? "", m => (string?)m.Attribute("target"));
+            int Material(string? sym) => MaterialOf(sym is not null && bind.TryGetValue(sym, out var t) ? t : null);
+            if (skin is null)
+            {
+                var faces = ReadMesh(mesh, world, Material, null, ns, Ref, shared);
+                if (faces.Count > 0)
+                    meshes.Add(new ModelMesh(name, faces));
+                return;
+            }
+            shared.SkinsReached++;
+            if (ReadSkin(skin, ns, Ref, joints!, shared) is not { } read)
+            {
+                badSkin ??= name;
+                return;
+            }
+            // the node's transform does not apply; the unit and up axis size the object, and the bind shape takes them back
+            var skinned = ReadMesh(mesh, rootTransform, Material, read.Weights, ns, Ref, shared);
+            if (!Matrix4x4.Invert(rootTransform, out var back))
+                badSkin ??= name;
+            else if (skinned.Count > 0)
+                meshes.Add(new ModelMesh(name, skinned) { Skin = read.Skin with { BindShape = back * read.Skin.BindShape, Plain = back * world } });
+        }
+
+        int visited = 0;
         void Visit(XElement node, Matrix4x4 parent, int depth)
         {
             if (depth > 64) return;
-            var world = Local(node, ns) * parent;
+            if (++visited > MaxVisitedNodes) throw new InvalidDataException("too many nodes");
+            if (!shared.Locals.TryGetValue(node, out var local))
+                shared.Locals[node] = local = Local(node, ns);
+            shared.Scan(node);
+            var world = local * parent;
             foreach (var ig in node.Elements(N("instance_geometry")))
             {
                 var geometry = Ref((string?)ig.Attribute("url"));
-                if (geometry?.Element(N("mesh")) is not { } mesh) continue;
-                var bind = ig.Descendants(N("instance_material")).ToDictionary(m => (string?)m.Attribute("symbol") ?? "", m => (string?)m.Attribute("target"));
-                var faces = ReadMesh(mesh, world, sym => MaterialOf(sym is not null && bind.TryGetValue(sym, out var t) ? t : null), ns, Ref);
-                if (faces.Count > 0)
-                    meshes.Add(new ModelMesh((string?)node.Attribute("name") ?? (string?)geometry.Attribute("name") ?? $"mesh{meshes.Count}", faces));
+                if (geometry is not null)
+                    Instance(node, ig, geometry, skins.GetValueOrDefault(geometry), world);
+            }
+            foreach (var ic in node.Elements(N("instance_controller")))
+            {
+                var controller = Ref((string?)ic.Attribute("url"));
+                if (controller is not null) shared.Scan(controller);
+                var skin = controller?.Element(N("skin"));
+                var geometry = Ref((string?)skin?.Attribute("source"));
+                if (geometry is not null) shared.Scan(geometry);
+                if (skin is null || geometry?.Element(N("mesh")) is null)   // no controller, a morph, or a skin of no mesh
+                    badSkin ??= (string?)node.Attribute("name") ?? "";
+                else
+                    Instance(node, ic, geometry, skin, world);
             }
             foreach (var child in node.Elements(N("node"))) Visit(child, world, depth + 1);
             foreach (var inst in node.Elements(N("instance_node")))
                 if (Ref((string?)inst.Attribute("url")) is { } target) Visit(target, world, depth + 1);
         }
-        foreach (var node in scene.Elements(N("node"))) Visit(node, rootTransform, 0);
+        try
+        {
+            foreach (var node in scene.Elements(N("node"))) Visit(node, rootTransform, 0);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not ModelFileTooLargeException && shared.SkinsReached > 0)
+        {
+            return ImportedModel.Refused(ModelRefusals.Unreadable, e.GetType().Name) with { SkinsReached = shared.SkinsReached };
+        }
         // the file's other images are read too, so that the upload window can name every one it does not send
         foreach (var image in root.Elements(N("library_images")).Elements(N("image")))
             ImageOf(image);
-        return new ImportedModel(meshes, materials, images);
+        if (badSkin is not null)
+            return ImportedModel.Refused(ModelRefusals.SkinInvalid, badSkin) with { SkinsReached = shared.SkinsReached };
+        return new ImportedModel(meshes, materials, images) { SkinsReached = shared.SkinsReached };
+    }
+
+    /// <summary>What the file's meshes and skins share, each parsed once, and the work the file has caused.</summary>
+    private sealed class Shared
+    {
+        public readonly ModelWork Work = new();
+        public readonly Dictionary<XElement, float[]> Floats = [];
+        public readonly Dictionary<XElement, int[]> Ints = [];
+        public readonly Dictionary<XElement, string[]> Words = [];
+        public readonly Dictionary<XElement, Matrix4x4> Locals = [];
+        public readonly Dictionary<XElement, Dictionary<string, string?>> Bindings = [];
+        public readonly Dictionary<XElement, int> Children = [];
+        public readonly Dictionary<string, Source?> Sources = [];
+        public int SkinsReached;
+
+        /// <summary>Spends a walk through an element's children: looking for one by name passes them all, each time the element is used.</summary>
+        public void Scan(XElement e)
+        {
+            if (!Children.TryGetValue(e, out int n)) Children[e] = n = e.Elements().Count();
+            Work.Spend(1 + n);
+        }
+
+        public float[] FloatsOf(XElement e)
+        {
+            if (Floats.TryGetValue(e, out var v)) return v;
+            v = DaeReader.Floats(e.Value);
+            Work.Spend(v.Length);
+            return Floats[e] = v;
+        }
+
+        public int[] IntsOf(XElement? e)
+        {
+            if (e is null) return [];
+            if (Ints.TryGetValue(e, out var v)) return v;
+            v = DaeReader.Ints(e.Value);
+            Work.Spend(v.Length);
+            return Ints[e] = v;
+        }
+
+        public string[] WordsOf(XElement e)
+        {
+            if (Words.TryGetValue(e, out var v)) return v;
+            v = e.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            Work.Spend(v.Length);
+            return Words[e] = v;
+        }
     }
 
     private static float[] Floats(string text) =>
@@ -159,10 +278,127 @@ public static class DaeReader
         public int Count => stride == 0 ? 0 : data.Length / stride;
     }
 
-    private static List<ModelFace> ReadMesh(XElement mesh, Matrix4x4 world, Func<string?, int> material, XNamespace ns, Func<string?, XElement?> reference)
+    /// <summary>Which joint a skin's joint entry means. A file lists joints by sid or by node id, and names them either way: the entry itself,
+    /// or else the name or sid of the node it leads to, whichever the skeleton knows.</summary>
+    private sealed class JointNames(XElement root, XNamespace ns, AvatarRig rig)
+    {
+        private readonly ILookup<string, XElement> _byId = Index(root, ns, "id");
+        private readonly ILookup<string, XElement> _bySid = Index(root, ns, "sid");
+
+        private static ILookup<string, XElement> Index(XElement root, XNamespace ns, string attribute) =>
+            root.Descendants(ns + "node").Where(e => e.Attribute(attribute) is not null).ToLookup(e => (string)e.Attribute(attribute)!);
+
+        public string Name(string entry, bool idRef)
+        {
+            if (rig.Find(entry) >= 0) return entry;
+            var node = idRef ? _byId[entry].FirstOrDefault() : _bySid[entry].FirstOrDefault() ?? _byId[entry].FirstOrDefault();
+            string? name = (string?)node?.Attribute("name"), sid = (string?)node?.Attribute("sid");
+            if (name is not null && rig.Find(name) >= 0) return name;
+            if (sid is not null && rig.Find(sid) >= 0) return sid;
+            return idRef ? name ?? entry : entry;
+        }
+    }
+
+    /// <summary>A skin's joints, matrices and each position's weights; null when its parts are missing or do not fit each other. COLLADA writes
+    /// column-vector matrices row by row, so each is transposed here.</summary>
+    private static (ModelSkin Skin, IReadOnlyList<(int, float)>[] Weights)? ReadSkin(XElement skin, XNamespace ns, Func<string?, XElement?> reference, JointNames names, Shared shared)
+    {
+        XName N(string local) => ns + local;
+        XElement? Input(XElement? of, string semantic) => of?.Elements(N("input")).FirstOrDefault(i => (string?)i.Attribute("semantic") == semantic);
+        // every look for a child by name passes all of them, each time a skin uses the element: many skins may share one
+        XElement? Scanned(XElement? e)
+        {
+            if (e is not null) shared.Scan(e);
+            return e;
+        }
+        XElement? SourceOf(XElement? input) => Scanned(reference((string?)input?.Attribute("source")));
+        Scanned(skin);
+
+        var bindShape = Matrix4x4.Identity;
+        if (skin.Element(N("bind_shape_matrix")) is { } shape)
+        {
+            if (Floats(shape.Value) is not { Length: 16 } s) return null;
+            bindShape = Transposed(s, 0);
+        }
+
+        var jointsElement = Scanned(skin.Element(N("joints")));
+        var jointSource = SourceOf(Input(jointsElement, "JOINT"));
+        bool idRef = jointSource?.Element(N("Name_array")) is null;
+        var array = jointSource?.Element(N(idRef ? "IDREF_array" : "Name_array"));
+        var matrices = SourceOf(Input(jointsElement, "INV_BIND_MATRIX"))?.Element(N("float_array"));
+        if (array is null || matrices is null) return null;
+        var entries = shared.WordsOf(array);
+        var values = shared.FloatsOf(matrices);
+        if (entries.Length == 0 || values.Length != entries.Length * 16L) return null;
+        shared.Work.Spend(values.Length);
+        var inverse = new Matrix4x4[entries.Length];
+        for (int i = 0; i < inverse.Length; i++)
+            inverse[i] = Transposed(values, i * 16);
+
+        var lists = Scanned(skin.Element(N("vertex_weights")));
+        var jointInput = Input(lists, "JOINT");
+        var weightInput = Input(lists, "WEIGHT");
+        var weightArray = SourceOf(weightInput)?.Element(N("float_array"));
+        if (lists is null || jointInput is null || weightInput is null || weightArray is null) return null;
+        int jointAt = (int?)jointInput.Attribute("offset") ?? 0, weightAt = (int?)weightInput.Attribute("offset") ?? 0;
+        long width = lists.Elements(N("input")).Max(i => (long)((int?)i.Attribute("offset") ?? 0)) + 1;
+        if (jointAt < 0 || weightAt < 0 || width > 16) return null;
+        var weights = shared.FloatsOf(weightArray);
+        var counts = shared.IntsOf(lists.Element(N("vcount")));
+        var v = shared.IntsOf(lists.Element(N("v")));
+        // the counts must use the list exactly
+        long total = 0;
+        foreach (int c in counts)
+        {
+            if (c < 0) return null;
+            total += c;
+        }
+        if (total > v.Length || total * width != v.Length) return null;
+        shared.Work.Spend(total + counts.Length);   // many skins may share one list
+        var perPosition = new IReadOnlyList<(int, float)>[counts.Length];
+        long at = 0;
+        for (int p = 0; p < counts.Length; p++)
+        {
+            var list = new List<(int, float)>(counts[p]);
+            for (int k = 0; k < counts[p]; k++, at += width)
+            {
+                int joint = v[at + jointAt], weight = v[at + weightAt];
+                // -1 binds to the bind shape, which is no joint; it is left out as the official viewer leaves it
+                if (joint < -1 || joint >= entries.Length || weight < 0 || weight >= weights.Length) return null;
+                float value = weights[weight];
+                if (joint >= 0 && value > 0 && float.IsFinite(value))
+                    list.Add((joint, value));
+            }
+            // cut here, once per position: every vertex made from it sorts its list again (ModelWeights.From)
+            perPosition[p] = list.Count > ModelWeights.PerVertex ? list.OrderByDescending(i => i.Item2).Take(ModelWeights.PerVertex).ToArray() : list;
+        }
+        // each name is looked up for every skin that lists it, and a short entry may stand for a node with a huge one
+        var jointNames = entries.Select(e =>
+        {
+            string name = names.Name(e, idRef);
+            shared.Work.Spend(e.Length + name.Length);
+            return name;
+        }).ToArray();
+        return (new ModelSkin(jointNames, inverse, bindShape), perPosition);
+    }
+
+    private static Matrix4x4 Transposed(float[] v, int at) => new(
+        v[at], v[at + 4], v[at + 8], v[at + 12], v[at + 1], v[at + 5], v[at + 9], v[at + 13],
+        v[at + 2], v[at + 6], v[at + 10], v[at + 14], v[at + 3], v[at + 7], v[at + 11], v[at + 15]);
+
+    /// <summary>A mesh's faces with the positions put through <paramref name="world"/>. With <paramref name="weights"/> (one list per position of
+    /// the file) every vertex takes its position's weights.</summary>
+    private static List<ModelFace> ReadMesh(XElement mesh, Matrix4x4 world, Func<string?, int> material, IReadOnlyList<(int, float)>[]? weights,
+        XNamespace ns, Func<string?, XElement?> reference, Shared shared)
     {
         XName N(string local) => ns + local;
         Source? SourceOf(string? url)
+        {
+            if (url is null) return null;
+            if (!shared.Sources.TryGetValue(url, out var source)) shared.Sources[url] = source = Parse(url);
+            return source;
+        }
+        Source? Parse(string url)
         {
             var s = reference(url);
             if (s is null) return null;
@@ -171,15 +407,17 @@ public static class DaeReader
             var arr = s?.Element(N("float_array"));
             if (arr is null) return null;
             int stride = (int?)s!.Element(N("technique_common"))?.Element(N("accessor"))?.Attribute("stride") ?? 3;
-            return new Source(Floats(arr.Value), Math.Max(1, stride));
+            return new Source(shared.FloatsOf(arr), Math.Max(1, stride));
         }
         Matrix4x4.Invert(world, out var inv);
         var normalMatrix = Matrix4x4.Transpose(inv);
         bool flip = world.GetDeterminant() < 0;
-        var groups = new Dictionary<int, (List<float> P, List<float> Nm, List<float> U, List<int> I, Dictionary<(int, int, int), int> Seen)>();
+        var groups = new Dictionary<int, (List<float> P, List<float> Nm, List<float> U, List<int> I, Dictionary<(int, int, int), int> Seen, List<int> From)>();
         var order = new List<int>();
+        shared.Scan(mesh);
         foreach (var prim in mesh.Elements().Where(e => e.Name.LocalName is "triangles" or "polylist" or "polygons"))
         {
+            shared.Scan(prim);
             var inputs = prim.Elements(N("input")).Select(i => (Semantic: (string?)i.Attribute("semantic") ?? "", Source: (string?)i.Attribute("source"),
                 Offset: (int?)i.Attribute("offset") ?? 0, Set: (int?)i.Attribute("set") ?? 0)).ToArray();
             if (inputs.Length == 0) continue;
@@ -195,15 +433,18 @@ public static class DaeReader
             // the polygons as lists of index tuples
             var polygons = new List<int[]>();
             if (prim.Name.LocalName == "polygons")
-                polygons.AddRange(prim.Elements(N("p")).Select(p => Ints(p.Value)));
+                polygons.AddRange(prim.Elements(N("p")).Select(shared.IntsOf));
             else
             {
-                var p = Ints((string?)prim.Element(N("p")) ?? "");
-                int[] counts = prim.Name.LocalName == "polylist" ? Ints((string?)prim.Element(N("vcount")) ?? "") : Enumerable.Repeat(3, p.Length / (3 * width)).ToArray();
+                var p = shared.IntsOf(prim.Element(N("p")));
+                if (width <= 0 || width > 64) continue;
+                int[] counts = prim.Name.LocalName == "polylist" ? shared.IntsOf(prim.Element(N("vcount"))) : Enumerable.Repeat(3, p.Length / (3 * width)).ToArray();
+                shared.Work.Spend((long)p.Length + counts.Length);
                 int at = 0;
                 foreach (int c in counts)
                 {
                     if (at + c * width > p.Length) break;
+                    if (c < 0) break;
                     polygons.Add(p[at..(at + c * width)]);
                     at += c * width;
                 }
@@ -211,7 +452,7 @@ public static class DaeReader
             int mat = material((string?)prim.Attribute("material"));
             if (!groups.TryGetValue(mat, out var g))
             {
-                g = ([], [], [], [], []);
+                g = ([], [], [], [], [], []);
                 groups[mat] = g;
                 order.Add(mat);
             }
@@ -229,10 +470,12 @@ public static class DaeReader
                 g.U.Add(uvs is not null && ti >= 0 ? uvs.At(ti, 0) : 0f); g.U.Add(uvs is not null && ti >= 0 ? uvs.At(ti, 1) : 0f);
                 int index = g.P.Count / 3 - 1;
                 g.Seen[(pi, ni, ti)] = index;
+                g.From.Add(pi);
                 return index;
             }
             foreach (var poly in polygons)
             {
+                shared.Work.Spend(1 + poly.Length);
                 int corners = poly.Length / width;
                 if (poly.Any(i => i < 0)) continue;
                 // a polygon is fanned from its first corner
@@ -243,7 +486,13 @@ public static class DaeReader
                 }
             }
         }
-        return order.Select(m => { var g = groups[m]; return new ModelFace(g.P.ToArray(), g.Nm.ToArray(), g.U.ToArray(), g.I.ToArray(), m); })
-            .Where(f => f.Triangles > 0).ToList();
+        return order.Select(m =>
+        {
+            var g = groups[m];
+            return new ModelFace(g.P.ToArray(), g.Nm.ToArray(), g.U.ToArray(), g.I.ToArray(), m)
+            {
+                Weights = weights is null ? null : ModelWeights.From(g.From.Select(p => p >= 0 && p < weights.Length ? weights[p] : []).ToList()),
+            };
+        }).Where(f => f.Triangles > 0).ToList();
     }
 }

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Godot;
+using Viewer.Core.Building;
 using Viewer.Shell;
 
 namespace Viewer.Godot;
@@ -174,7 +175,7 @@ public partial class TestRender
         Try("addons", () => ExampleAddons(shell, strings, "addons"));
         Try("addon-ao", () => ExampleAddons(shell, strings, "addon-ao-full"));
         Try("addon-rlv", () => ExampleAddons(shell, strings, "addon-rlv"));
-        Try("uploads", () => ExampleUploads(shell, "upload-model-refused"));
+        Try("uploads", () => ExampleUploads(shell, "upload-model-rig-warn"));   // a rigged file with a long list of warnings
         Try("takefolder", () => ExampleTakeFolder(shell, strings));
         Try("trade-contents", () => ExampleTrade(interact, shell, "objectcontents"));
         Try("trade-buy", () => ExampleTrade(interact, shell, "buy"));
@@ -359,11 +360,54 @@ public partial class TestRender
             viewport.QueueFree();
             await Frames(3);
         }
+        await UploadWindowReviewChecks(strings, problems);
         File.WriteAllText(outFile, rows.ToString());
         File.WriteAllLines(outFile + ".over.txt", overs);
         _result["windowfit"] = new { rows = rows.ToString().Split('\n').Length - 2, cannot_fit = overs.Count };
         _failures.AddRange(problems);
         return _failures.Count == 0 ? 0 : 1;
+    }
+}
+
+public partial class TestRender
+{
+    /// <summary>What the upload window must also do, which no picture shows: a window made larger is not made smaller by a rigged file;
+    /// a mesh with no skin weights is drawn at the size it is uploaded at; an avatar view that cannot draw says so.</summary>
+    private async Task UploadWindowReviewChecks(StringTable strings, List<string> problems)
+    {
+        var (viewport, shell, _, _, floaters, _) = await FitShell(strings, 1920, 1080, 100, remembered: false);
+        var panel = (ModelUploadPanel)shell.FindChild("upload_model_panel", true, false);
+        floaters.Open(ModelFeature.ModelFloaterId);
+        await Frames(6);
+        floaters.Resize(ModelFeature.ModelFloaterId, 1100, 900);
+        var large = floaters.RectOf(ModelFeature.ModelFloaterId)!.Value;
+        ModelFeature.OpenWindow(shell, panel);
+        await Frames(9);
+        if (floaters.RectOf(ModelFeature.ModelFloaterId) is not { } now || now.W < large.W || now.H < large.H)
+            problems.Add($"upload: opening a rigged file made the window smaller than the person's {large.W:0}x{large.H:0}");
+
+        var box = ExampleTexturedModel(false);
+        var skin = new ModelSkin([], [], System.Numerics.Matrix4x4.CreateScale(10));
+        var bound = box with { Meshes = box.Meshes.Select(m => m with { Skin = skin }).ToArray() };
+        var plain = new ModelPreview(box, 96, _ => null);
+        var scaled = new ModelPreview(bound, 96, _ => null);
+        shell.AddChild(plain); shell.AddChild(scaled);
+        if (!(Math.Abs(scaled.Radius - plain.Radius * 10) < 0.01f * plain.Radius))
+            problems.Add($"upload: a mesh bound at ten times its size is framed at {scaled.Radius:0.##}, not {plain.Radius * 10:0.##}");
+        plain.QueueFree(); scaled.QueueFree();
+
+        var avatar = new ModelAvatarPreview(box, Task.FromResult<Viewer.Godot.Presentation.AvatarPresenter.LoadedBody?>(null), 96);
+        int told = 0;
+        avatar.Unavailable += () => told++;
+        shell.AddChild(avatar);
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (!avatar.Failed && wait.Elapsed < TimeSpan.FromSeconds(30))
+            await Frames(1);
+        await Frames(3);
+        if (!avatar.Failed || told != 1) problems.Add($"upload: an avatar view with no avatar failed {avatar.Failed} and said so {told} times");
+        avatar.QueueFree();
+        viewport.QueueFree();
+        await Frames(3);
     }
 }
 

@@ -81,11 +81,12 @@ public partial class TestRender
             "attachtex" => await AvatarAttachTextures(body, surfaces, args),
             "rigged" => await AvatarRigged(body, surfaces, assets, Arg(args, "--tr-golden="), Arg(args, "--tr-golden-back="), Arg(args, "--tr-golden-face="), Arg(args, "--tr-alter=")),
             "riggedblend" => await AvatarRiggedBlend(body, surfaces, assets, Arg(args, "--tr-alter=")),
+            "riggedupload" => await AvatarRiggedUpload(body, surfaces, Arg(args, "--tr-models=")),
             "riggedtex" => await AvatarRiggedTextures(body, surfaces, Arg(args, "--tr-textures=")),
             "riggedstress" => await AvatarRiggedStress(body, surfaces, assets, int.Parse(Arg(args, "--tr-cycles=") ?? "20")),
             "riggedcrossing" => await AvatarRiggedCrossing(body, surfaces, assets),
             "riggedstall" => await AvatarRiggedStall(body, surfaces, assets, int.Parse(Arg(args, "--tr-stall-meshes=") ?? "24"), double.Parse(Arg(args, "--tr-stall-limit-ms=") ?? PrimLayer.StepBudgetMs.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)),
-            _ => throw new ArgumentException("--tr-avatars must be prep, render, hairlook, skirtlook, tielook, bandlook, waterlook, backlight, shapelook, morphlook, editlook, crowd, live, attach, attachcrowd, rigged, riggedblend, riggedstress, riggedstall or crowd:<N>"),
+            _ => throw new ArgumentException("--tr-avatars must be prep, render, hairlook, skirtlook, tielook, bandlook, waterlook, backlight, shapelook, morphlook, editlook, crowd, live, attach, attachcrowd, rigged, riggedupload, riggedblend, riggedstress, riggedstall or crowd:<N>"),
         };
     }
 

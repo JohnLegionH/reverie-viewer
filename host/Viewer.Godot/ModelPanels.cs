@@ -31,11 +31,33 @@ public static class ModelFeature
 
     public sealed record Panels(ModelUploadPanel Model, ModelUploadPanel Bulk, FileDialog ModelDialog, FileDialog BulkDialog);
 
-    public static Panels Install(ShellRoot shell, Func<IModelUploadService?> service, Func<Guid> objectsFolder, Func<Guid> texturesFolder)
+    /// <summary>Opens a model window; it sizes itself to what it holds, as every window does.</summary>
+    public static void OpenWindow(ShellRoot shell, ModelUploadPanel panel) =>
+        shell.Shell.Floaters.Open(panel.Single ? ModelFloaterId : BulkModelsFloaterId);
+
+    /// <summary>The avatar skeleton in <paramref name="characterFolder"/>, or null when there is none to read.</summary>
+    public static Viewer.Core.Avatars.AvatarRig? RigIn(string? characterFolder)
+    {
+        if (characterFolder is null) return null;
+        try
+        {
+            return new Viewer.Core.Avatars.AvatarRig(Viewer.Core.Avatars.CharacterSkeleton.Parse(
+                File.ReadAllBytes(System.IO.Path.Combine(characterFolder, "avatar_skeleton.xml")), File.ReadAllBytes(System.IO.Path.Combine(characterFolder, "avatar_lad.xml"))));
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    /// <param name="rig">The avatar skeleton rigged files are checked against; without it they are refused.</param>
+    /// <param name="body">The avatar a rigged model is shown on; without it there is no avatar view.</param>
+    public static Panels Install(ShellRoot shell, Func<IModelUploadService?> service, Func<Guid> objectsFolder, Func<Guid> texturesFolder,
+        Func<Viewer.Core.Avatars.AvatarRig?>? rig = null, Func<Task<AvatarPresenter.LoadedBody?>?>? body = null)
     {
         var s = shell.Shell;
-        var model = new ModelUploadPanel(s.Strings, single: true, service, objectsFolder, texturesFolder);
-        var bulk = new ModelUploadPanel(s.Strings, single: false, service, objectsFolder, texturesFolder);
+        var model = new ModelUploadPanel(s.Strings, single: true, service, objectsFolder, texturesFolder, rig, body);
+        var bulk = new ModelUploadPanel(s.Strings, single: false, service, objectsFolder, texturesFolder, rig, body);
         shell.AddFloater(new FloaterSpec(ModelFloaterId, "model.title", new UiSize(460, 620), new UiSize(360, 420)), model);
         shell.AddFloater(new FloaterSpec(BulkModelsFloaterId, "model.title.bulk", new UiSize(560, 620), new UiSize(400, 360)), bulk);
         string filter = "*" + string.Join(", *", ModelImport.Extensions) + " ; " + s.Strings.Get("model.title");
@@ -52,13 +74,13 @@ public static class ModelFeature
         };
         shell.AddChild(modelDialog);
         shell.AddChild(bulkDialog);
-        modelDialog.FileSelected += path => { model.Open([path]); s.Floaters.Open(ModelFloaterId); };
-        bulkDialog.FilesSelected += paths => { bulk.Open(paths); s.Floaters.Open(BulkModelsFloaterId); };
+        modelDialog.FileSelected += path => { model.Open([path]); OpenWindow(shell, model); };
+        bulkDialog.FilesSelected += paths => { bulk.Open(paths); OpenWindow(shell, bulk); };
         return new Panels(model, bulk, modelDialog, bulkDialog);
     }
 
     /// <summary>Reads a model file and the files it names in its folder and the folders under it.</summary>
-    public static ImportedModel Load(string path)
+    public static ImportedModel Load(string path, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         if (!ModelImport.IsSupportedFile(path))
             return ImportedModel.Refused(ModelRefusals.Format);
@@ -68,7 +90,7 @@ public static class ModelFeature
             if (!info.Exists) return ImportedModel.Refused(ModelRefusals.Unreadable);
             if (info.Length > ModelImport.MaxFileBytes) return ImportedModel.Refused(ModelRefusals.TooLarge);
             string folder = info.DirectoryName ?? "";
-            return ModelImport.Read(path, File.ReadAllBytes(path), ModelFiles.Beside(folder));
+            return ModelImport.Read(path, File.ReadAllBytes(path), ModelFiles.Beside(folder), rig);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -102,9 +124,13 @@ public partial class ModelPreview : SubViewportContainer
     /// <summary>An angle to hold the model at instead of turning it (the render cases, whose pictures must not depend on time).</summary>
     public float? Held { get; set; }
 
+    /// <summary>Half the diagonal of what is framed, in metres.</summary>
+    public float Radius { get; private set; }
+
     public ModelPreview(ImportedModel model, int side, Func<int, ImageTexture?> texture)
     {
         Name = "preview";
+        model = model with { Meshes = model.Meshes.Select(ModelSkins.Unrigged).ToArray() };
         Stretch = true;
         CustomMinimumSize = new Vector2(side, side);
         _viewport = new SubViewport { Name = "view", Size = new Vector2I(side, side), World3D = _world, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
@@ -115,7 +141,7 @@ public partial class ModelPreview : SubViewportContainer
         var min = all.Length == 0 ? System.Numerics.Vector3.Zero : all.Select(b => b.Min).Aggregate(System.Numerics.Vector3.Min);
         var max = all.Length == 0 ? System.Numerics.Vector3.One : all.Select(b => b.Max).Aggregate(System.Numerics.Vector3.Max);
         var centre = (min + max) / 2;
-        float radius = Math.Max(0.01f, (max - min).Length() / 2);
+        float radius = Radius = Math.Max(0.01f, (max - min).Length() / 2);
         _mesh = Rids.MeshCreate("model preview");
         int surface = 0;
         foreach (var f in model.Meshes.SelectMany(m => m.Faces))
@@ -177,6 +203,12 @@ public partial class ModelUploadPanel : VBoxContainer
         public SpinBox? Scale;
         public required Label Info, Fee, State, TextureList;
         public ModelPreview? Preview;
+        public ModelAvatarPreview? Avatar;
+        public ModelRigInfo? Rig;
+        public Label? RigLine;
+        /// <summary>The warnings, one line each, and what hides with them.</summary>
+        public VBoxContainer? Warnings;
+        public Control? WarningArea;
         public readonly Dictionary<int, ImageTexture?> Images = new();
         /// <summary>What happens to the textures with Include textures ticked, and with it not.</summary>
         public TextureReport Included = TextureReport.Empty, Excluded = TextureReport.Empty;
@@ -187,7 +219,10 @@ public partial class ModelUploadPanel : VBoxContainer
     private readonly Func<IModelUploadService?> _service;
     private readonly Func<Guid> _objects, _textures;
     private readonly VBoxContainer _rows = new() { Name = "model_rows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-    private readonly CheckBox _autoLods, _includeTextures;
+    private readonly CheckBox _autoLods, _includeTextures, _includeSkin;
+    private readonly Func<Viewer.Core.Avatars.AvatarRig?>? _rigSource;
+    private readonly Func<Task<AvatarPresenter.LoadedBody?>?>? _body;
+    private Viewer.Core.Avatars.AvatarRig? _rig;
     private readonly OptionButton _physics;
     private readonly SpinBox _scale;
     private readonly Label _total = new() { Name = "model_total", AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -204,13 +239,21 @@ public partial class ModelUploadPanel : VBoxContainer
 
     public event Action? Finished;
 
+    public bool Single => _single;
+
+    /// <summary>The avatar views of the rigged models shown.</summary>
+    public IEnumerable<ModelAvatarPreview> Avatars => _list.Where(r => r.Avatar is not null).Select(r => r.Avatar!);
+
     /// <summary>What the last upload made: each model's name and new inventory item (failed ones left out).</summary>
     public IReadOnlyList<(string Name, Guid ItemId)> Uploaded => _batch is { } b
         ? b.Jobs.Zip(b.States).Where(p => p.Second.State == UploadItemState.Done && p.Second.ItemId != Guid.Empty).Select(p => (p.First.Name, p.Second.ItemId)).ToArray()
         : [];
 
-    public ModelUploadPanel(StringTable strings, bool single, Func<IModelUploadService?> service, Func<Guid> objects, Func<Guid> textures)
+    public ModelUploadPanel(StringTable strings, bool single, Func<IModelUploadService?> service, Func<Guid> objects, Func<Guid> textures,
+        Func<Viewer.Core.Avatars.AvatarRig?>? rig = null, Func<Task<AvatarPresenter.LoadedBody?>?>? body = null)
     {
+        _rigSource = rig;
+        _body = body;
         _strings = strings;
         _single = single;
         _service = service;
@@ -218,11 +261,15 @@ public partial class ModelUploadPanel : VBoxContainer
         _textures = textures;
         Name = single ? "upload_model_panel" : "upload_bulk_models_panel";
         var scroll = new ScrollContainer { Name = "model_scroll", SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        // never squeezed to nothing by what stands under it: in a view too small for the window, each of the rows' controls still scrolls into sight
+        scroll.CustomMinimumSize = new Vector2(0, 72);
         scroll.AddChild(_rows);
         AddChild(scroll);
         var settings = new GridContainer { Name = "model_settings", Columns = 2 };
         _autoLods = new CheckBox { Name = "auto_lods", Text = strings.Get("model.auto_lods"), ButtonPressed = true };
         _includeTextures = new CheckBox { Name = "include_textures", Text = strings.Get("model.include_textures"), ButtonPressed = new ModelSettings().IncludeTextures };
+        _includeSkin = new CheckBox { Name = "include_skin", Text = strings.Get("model.include_skin"), ButtonPressed = true, Visible = false };
+        _includeSkin.AccessibilityName = _includeSkin.Text;
         _physics = new OptionButton { Name = "physics" };
         _physics.AddItem(strings.Get("model.physics.none"), (int)PhysicsSource.None);
         _physics.AddItem(strings.Get("model.physics.lowest"), (int)PhysicsSource.LowestLod);
@@ -235,6 +282,7 @@ public partial class ModelUploadPanel : VBoxContainer
         settings.AddChild(new Label { Text = strings.Get("model.physics") }); settings.AddChild(_physics);
         settings.AddChild(new Label { Text = strings.Get("model.scale") }); settings.AddChild(_scale);
         AddChild(settings);
+        AddChild(_includeSkin);
         AddChild(new Label { Name = "model_destination", Text = strings.Get("model.destination") });
         AddChild(_total);
         AddChild(_summary);
@@ -243,11 +291,13 @@ public partial class ModelUploadPanel : VBoxContainer
         Close = new Button { Name = "model_close_button", Text = strings.Get("upload.close") };
         Upload.AccessibilityName = Upload.Text;
         Close.AccessibilityName = Close.Text;
+        SetOff("model.off.empty");
         buttons.AddChild(Upload); buttons.AddChild(Close);
         AddChild(buttons);
         Upload.Pressed += OnUpload;
         _autoLods.Toggled += _ => AskFees();
         _includeTextures.Toggled += _ => { ShowTextures(); AskFees(); };
+        _includeSkin.Toggled += _ => { ShowRig(); AskFees(); };
         _physics.ItemSelected += _ => AskFees();
         _scale.ValueChanged += v =>
         {
@@ -257,11 +307,13 @@ public partial class ModelUploadPanel : VBoxContainer
     }
 
     private ModelSettings Settings(Row? row = null) => new(_autoLods.ButtonPressed, (PhysicsSource)_physics.GetSelectedId(), _includeTextures.ButtonPressed,
-        (float)(row?.Scale?.Value ?? _scale.Value));
+        (float)(row?.Scale?.Value ?? _scale.Value), _includeSkin.ButtonPressed);
 
-    /// <summary>Sets the shared settings (for checks): include textures, physics from the lowest LOD, generated LODs, scale.</summary>
-    public void Choose(bool includeTextures, bool lowestPhysics, bool autoLods, float scale)
+    /// <summary>Sets the shared settings (for checks): include textures, physics from the lowest LOD, generated LODs, scale, skin weights.</summary>
+    public void Choose(bool includeTextures, bool lowestPhysics, bool autoLods, float scale, bool includeSkin = true)
     {
+        _includeSkin.SetPressedNoSignal(includeSkin);
+        ShowRig();
         _includeTextures.SetPressedNoSignal(includeTextures);
         _physics.Select(lowestPhysics ? 1 : 0);
         _autoLods.SetPressedNoSignal(autoLods);
@@ -272,11 +324,15 @@ public partial class ModelUploadPanel : VBoxContainer
     }
 
     public IReadOnlyList<string> Texts() =>
-        _list.Select(r => $"{r.Name?.Text ?? System.IO.Path.GetFileName(r.Path)} | {r.Info.Text} | {r.Fee.Text} | {r.State.Text} | {r.TextureList.Text}").Append(_total.Text).Append(Upload.Text).ToArray();
+        _list.Select(r => $"{r.Name?.Text ?? System.IO.Path.GetFileName(r.Path)} | {r.RigLine?.Text} | {string.Join("\n", r.Warnings?.GetChildren().OfType<Label>().Where(l => !l.IsQueuedForDeletion()).Select(l => l.Text) ?? [])} | {r.Info.Text} | {r.Fee.Text} | {r.State.Text} | {r.TextureList.Text}").Append(_total.Text).Append(Upload.Text).ToArray();
 
     public IReadOnlyList<ModelItemStatus> States => _batch?.States ?? [];
 
-    public void Open(IReadOnlyList<string> paths) => Show(paths.Select(p => (p, ModelFeature.Load(p))).ToArray());
+    public void Open(IReadOnlyList<string> paths)
+    {
+        _rig ??= _rigSource?.Invoke();
+        Show(paths.Select(p => (p, ModelFeature.Load(p, _rig))).ToArray());
+    }
 
     /// <summary>Shows models already read, each under its file's path (<see cref="Open"/>, and the render cases, which have no files).</summary>
     public void Show(IReadOnlyList<(string Path, ImportedModel Model)> models)
@@ -287,10 +343,14 @@ public partial class ModelUploadPanel : VBoxContainer
         _batch = null;
         _running = false;
         _ran = false;
+        _rig ??= _rigSource?.Invoke();
+        _includeSkin.SetPressedNoSignal(true);
         foreach (var c in _rows.GetChildren()) { _rows.RemoveChild(c); c.QueueFree(); }
         _list.Clear();
         foreach (var (path, model) in models)
             _list.Add(AddRow(path, model));
+        _includeSkin.Visible = _list.Any(r => r.Rig is { Rigged: true });
+        ShowRig();
         ShowTextures();
         AskFees();
     }
@@ -326,19 +386,96 @@ public partial class ModelUploadPanel : VBoxContainer
         else
         {
             fields.AddChild(new Label { Name = "file", Text = System.IO.Path.GetFileName(path) });
-            row.State.Text = _strings.Get(model.Refusal!);
+            row.State.Text = RefusalText(model);
+        }
+        if (model.Ok && _rig is { } skeleton && ModelRigInfo.Of(model, skeleton) is { Rigged: true } info)
+        {
+            row.Rig = info;
+            row.RigLine = new Label { Name = "rig", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            fields.AddChild(row.RigLine);
+            row.Warnings = new VBoxContainer { Name = "warnings", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            row.WarningArea = row.Warnings;
+            // more warnings than a list's rows are a long list: it scrolls inside itself, as every long list does
+            if (model.Warnings.Count > FloaterFrame.ListRows)
+            {
+                var list = new ScrollContainer { Name = "warning_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+                list.AddChild(row.Warnings);
+                FloaterFrame.MakeLongList(list, row.Warnings);
+                row.WarningArea = list;
+            }
+            fields.AddChild(row.WarningArea);
         }
         fields.AddChild(row.Info); fields.AddChild(row.Fee); fields.AddChild(row.State);
         if (model.Ok)
         {
             ReadTextures(row);
-            row.Preview = new ModelPreview(model, _single ? 220 : 96, _ => null);
-            box.AddChild(row.Preview);
-            box.MoveChild(row.Preview, 0);
+            bool onAvatar = _single && row.Rig is not null && _body?.Invoke() is not null;
+            row.Preview = new ModelPreview(model, onAvatar ? 190 : _single ? 220 : 96, _ => null);
+            if (!onAvatar)
+            {
+                box.AddChild(row.Preview);
+                box.MoveChild(row.Preview, 0);
+            }
+            else
+            {
+                // the two views side by side, beside the fields
+                var views = new HBoxContainer { Name = "model_views", Alignment = BoxContainer.AlignmentMode.Center };
+                row.Avatar = new ModelAvatarPreview(model, _body!.Invoke()!, 190);
+                views.AddChild(row.Preview);
+                var worn = new VBoxContainer { Name = "worn" };
+                worn.AddChild(row.Avatar);
+                var bent = new CheckBox { Name = "bent_pose", Text = _strings.Get("model.rig.bent") };
+                bent.AccessibilityName = bent.Text;
+                var avatar = row.Avatar;
+                bent.Toggled += on => avatar.Bent = on;
+                avatar.Unavailable += () =>
+                {
+                    avatar.Visible = false;
+                    bent.Visible = false;
+                    worn.AddChild(new Label { Name = "no_avatar", Text = _strings.Get("model.rig.no_avatar"), AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(190, 0) });
+                };
+                worn.AddChild(bent);
+                views.AddChild(worn);
+                box.AddChild(views);
+                box.MoveChild(views, 0);
+            }
         }
         whole.AddChild(row.TextureList);
         _rows.AddChild(whole);
         return row;
+    }
+
+    private string RefusalText(ImportedModel model)
+    {
+        string text = _strings.Get(model.Refusal!);
+        if (model.UnknownJoints.Count > 0)
+        {
+            var (shown, more) = ModelRigInfo.FirstNames(model.UnknownJoints);
+            return text + "\n" + (more > 0 ? _strings.Get("model.rig.unknown_more", shown, more) : _strings.Get("model.rig.unknown", shown));
+        }
+        return model.Refusal!.StartsWith("model.refused.skin_", StringComparison.Ordinal) && model.Detail is { } detail ? text + "\n" + detail : text;
+    }
+
+    /// <summary>What each rigged model says about its skin; its skin warnings only while the skin weights go with it.</summary>
+    private void ShowRig()
+    {
+        bool include = _includeSkin.ButtonPressed;
+        foreach (var r in _list)
+        {
+            if (r.Rig is not { } rig) continue;
+            var lines = new List<string> { _strings.Get("model.rig", rig.Joints) };
+            if (!include) lines.Add(_strings.Get("model.rig.off"));
+            else if (rig.HasJointPositions) lines.Add(_strings.Get("model.rig.positions"));
+            r.RigLine!.Text = string.Join("\n", lines);
+            var (shown, more) = ModelRigInfo.WarningLines(include ? r.Model.Warnings : []);
+            var warnings = shown.Select(w => _strings.Get(w.Key, w.Detail)).ToList();
+            if (more > 0) warnings.Add(_strings.Get("model.rig.more_warnings", more));
+            foreach (var old in r.Warnings!.GetChildren()) { r.Warnings.RemoveChild(old); old.QueueFree(); }
+            foreach (var line in warnings)
+                r.Warnings.AddChild(new Label { Text = line, AutowrapMode = TextServer.AutowrapMode.WordSmart });
+            r.WarningArea!.Visible = warnings.Count > 0;
+            if (r.Avatar is { } a) a.GetParent<Control>().Visible = include;
+        }
     }
 
     /// <summary>Decodes the model's images and works out what happens to each. Images the core's PNG reader does not take are read by the
@@ -375,6 +512,9 @@ public partial class ModelUploadPanel : VBoxContainer
             lines.AddRange(report.NotUploading.Select(t => _strings.Get("model.textures.line", t.Name, _strings.Get(t.Reason))));
             lines.AddRange(report.PlainMaterials.Select(m => _strings.Get("model.textures.plain", m)));
             if (report.FacesWithoutMaterial) lines.Add(_strings.Get("model.textures.no_material"));
+            // a file may name thousands of materials: the rest are counted, not laid out
+            if (lines.Count > ModelRigInfo.WarningsShown)
+                lines = [.. lines.Take(ModelRigInfo.WarningsShown), _strings.Get("model.textures.more", lines.Count - ModelRigInfo.WarningsShown)];
             r.TextureList.Text = string.Join("\n", lines);
             r.Preview?.Textures(i => report.Uploading.Contains(i) ? r.Images.GetValueOrDefault(i) : null);
         }
@@ -445,6 +585,16 @@ public partial class ModelUploadPanel : VBoxContainer
         Refresh();
     }
 
+    // Upload is off while there is a reason, and says it when pointed at; a single refused file gives its own
+    private void SetOff(string? reason)
+    {
+        Upload.Disabled = reason is not null;
+        Upload.TooltipText = reason is null ? ""
+            : reason == "model.none" && _list is [{ Model.Ok: false } only] ? RefusalText(only.Model)
+            : _strings.Get(reason);
+        Upload.AccessibilityDescription = Upload.TooltipText;
+    }
+
     private void Refresh(bool noService = false)
     {
         var states = _batch?.States;
@@ -482,15 +632,17 @@ public partial class ModelUploadPanel : VBoxContainer
         }
         int? total = _batch?.TotalFee;
         _total.Text = _list.All(r => !r.Model.Ok) ? (_list.Count == 0 ? "" : _strings.Get("model.none"))
+            : states is not null && states.Any(s => s.Error == ModelRefusals.NoPermission) ? _strings.Get(ModelRefusals.NoPermission)
             : noService ? _strings.Get("upload.cost.no_service")
             : total is not { } tf ? _strings.Get("model.fee.checking")
             : tf > 0 ? _strings.Get("model.fee.amount", tf) : _strings.Get("model.fee.none");
         var (key, amount) = UploadCost.Button(total, 1);
         Upload.Text = amount is { } a ? _strings.Get(key, a.ToString(CultureInfo.InvariantCulture)) : _strings.Get(key);
         Upload.AccessibilityName = Upload.Text;
-        Upload.Disabled = _running || _ran || total is null || going == 0;
+        SetOff(ModelUploadButton.OffReason(_list.Count, _list.Count(r => r.Model.Ok), _running, _ran, noService,
+            states is not null && states.Any(s => s.Error == ModelRefusals.NoPermission), total is not null, going));
         _summary.Text = _ran && states is not null ? _strings.Get("upload.summary", states.Count(s => s.State == UploadItemState.Done), states.Count) : "";
-        _autoLods.Disabled = _includeTextures.Disabled = _running || _ran;
+        _autoLods.Disabled = _includeTextures.Disabled = _includeSkin.Disabled = _running || _ran;
         _physics.Disabled = _running || _ran;
         _scale.Editable = !_running && !_ran;
     }

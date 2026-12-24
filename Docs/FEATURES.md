@@ -81,7 +81,7 @@ Press **Ctrl+Shift+K** to search every window, command and setting by name, also
 - **Ctrl+W** closes the window in front.
 - Selecting several objects (Edit or Move tool): Shift-click adds an object to the selection or takes it out again, also when it lies under a handle of the selection; drag a box on the world to select the objects inside it, Shift held adds them. **Build > Options > Select By Surrounding** (on, as in the official viewer) takes only objects the box surrounds; off takes any object the box touches. Objects more than 64 m away are passed over. A rectangle shows on the screen while the box is dragged. The Build window always shows how many linksets and parts are selected.
 - Delete (Delete key in build mode, or Delete in the right-click menu of a selected object) removes every selected object you own or may modify, with one question when any is locked, not copyable or not yours; worn objects are left alone.
-- Upload an image (Ctrl+U), a static mesh model (Ctrl+Alt+U), or many at once: **Build > Upload**. A model's color textures upload with it, and the window names any that will not.
+- Upload an image (Ctrl+U), a mesh model, static or rigged (Ctrl+Alt+U), or many at once: **Build > Upload**. A model's color textures upload with it, and the window names any that will not.
 - Touch, sit on, open, buy and pay objects; answer script dialogs: right-click an object.
 
 ## The world and land
@@ -176,6 +176,6 @@ Things people coming from other viewers look for. They are not in this preview:
 - Voice; media other than video, on a prim or a parcel (a web page or picture is not shown); a script's play, pause and stop commands for parcel media; ribbon particles, and the glow of particles in neighbouring regions.
 - The camera controls window's rotate, zoom and move controls; a key binding editor.
 - Statistics and the debug settings window.
-- Advanced graphics settings (shadows, anti-aliasing and the like); rigged mesh upload.
+- Advanced graphics settings (shadows, anti-aliasing and the like); joint positions in a rigged upload.
 - Full RLV: only part of its commands work.
 - Buying L$ and the Marketplace.

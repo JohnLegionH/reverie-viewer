@@ -29,6 +29,9 @@ public sealed record ModelMaterial(string Name, Vector4 BaseColor, int BaseColor
 /// going up as the viewer's textures do, triangle indices, and the material's index.</summary>
 public sealed record ModelFace(float[] Positions, float[] Normals, float[] Uvs, int[] Indices, int Material)
 {
+    /// <summary>Each vertex's joint weights, for a face of a rigged mesh; null without a skin.</summary>
+    public ModelWeights? Weights { get; init; }
+
     public int Vertices => Positions.Length / 3;
     public int Triangles => Indices.Length / 3;
 }
@@ -36,6 +39,9 @@ public sealed record ModelFace(float[] Positions, float[] Normals, float[] Uvs, 
 /// <summary>One mesh of a model file, its node's whole transform already applied to its positions; it becomes one prim of the linkset.</summary>
 public sealed record ModelMesh(string Name, IReadOnlyList<ModelFace> Faces)
 {
+    /// <summary>The skin of a rigged mesh, its matrices applying to the positions as the faces hold them; null when unrigged.</summary>
+    public ModelSkin? Skin { get; init; }
+
     public int Triangles => Faces.Sum(f => f.Triangles);
 
     /// <summary>The smallest and largest corner of the mesh's positions.</summary>
@@ -57,17 +63,33 @@ public sealed record ImportedModel(IReadOnlyList<ModelMesh> Meshes, IReadOnlyLis
     string? Refusal = null, string? Detail = null)
 {
     public bool Ok => Refusal is null;
+    /// <summary>For a file refused for joints the avatar skeleton lacks: their names, over every mesh, as the file has them.</summary>
+    public IReadOnlyList<string> UnknownJoints { get; init; } = [];
+    /// <summary>What the user should know about a model that is read all the same: a string-table key (<see cref="ModelWarnings"/>) and a detail.</summary>
+    public IReadOnlyList<(string Key, string? Detail)> Warnings { get; init; } = [];
+    /// <summary>How many skins the reader started to read, whether or not the file was then refused (for measuring the damaged-file tests).</summary>
+    internal int SkinsReached { get; init; }
     public int Triangles => Meshes.Sum(m => m.Triangles);
 
-    public static ImportedModel Refused(string key, string? detail = null) => new([], [], [], key, detail);
+    public static ImportedModel Refused(string key, string? detail = null) => new([], [], [], key, detail is null ? null : ModelRigInfo.Cut(detail));
 }
 
 /// <summary>Why a model file cannot be uploaded (keys of the string table).</summary>
 public static class ModelRefusals
 {
     public const string Format = "model.refused.format", Unreadable = "model.refused.unreadable", Rigged = "model.refused.rigged",
+        SkinUnknownJoints = "model.refused.skin_unknown_joints", SkinTooManyJoints = "model.refused.skin_too_many_joints",
+        SkinUnweighted = "model.refused.skin_unweighted", SkinInvalid = "model.refused.skin_invalid",
         NoGeometry = "model.refused.no_geometry", TooManyFaces = "model.refused.too_many_faces", TooManyVertices = "model.refused.too_many_vertices",
-        MissingFile = "model.refused.missing_file", TooLarge = "model.refused.too_large";
+        MissingFile = "model.refused.missing_file", TooLarge = "model.refused.too_large",
+        NoPermission = "model.refused.no_permission";
+}
+
+/// <summary>What a model that is read all the same is warned about (keys of the string table).</summary>
+public static class ModelWarnings
+{
+    public const string SkinUnweightedFirstJoint = "model.warn.skin_unweighted_first_joint", SkinUnweightedNearest = "model.warn.skin_unweighted_nearest",
+        SkinWornLarge = "model.warn.skin_worn_large", SkinWornSmall = "model.warn.skin_worn_small";
 }
 
 /// <summary>Reads a model file by its extension: .glb and .gltf (glTF 2.0) or .dae (COLLADA 1.4).</summary>
@@ -110,18 +132,20 @@ public static class ModelImport
     }
 
     /// <summary>Reads <paramref name="bytes"/> as the file at <paramref name="path"/>; <paramref name="sibling"/> reads a file the model names
-    /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none.</summary>
-    public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling)
+    /// beside it (a .gltf's buffers and images, a .dae's images), or null when there is none. A rigged model is read only when the avatar skeleton
+    /// <paramref name="rig"/> is given; without it, it is refused as rigged.</summary>
+    public static ImportedModel Read(string path, byte[] bytes, Func<string, byte[]?> sibling, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         if (!IsSupportedFile(path))
             return ImportedModel.Refused(ModelRefusals.Format);
         if (bytes.Length > MaxFileBytes)
             return ImportedModel.Refused(ModelRefusals.TooLarge);
         string ext = path[path.LastIndexOf('.')..].ToLowerInvariant();
+        sibling = ModelFiles.Once(sibling);
         ImportedModel model;
         try
         {
-            model = ext == ".dae" ? DaeReader.Read(bytes, sibling) : GltfReader.Read(bytes, sibling);
+            model = ext == ".dae" ? DaeReader.Read(bytes, sibling, rig) : GltfReader.Read(bytes, sibling, rig);
         }
         catch (ModelFileTooLargeException)
         {
@@ -131,11 +155,12 @@ public static class ModelImport
         {
             return ImportedModel.Refused(ModelRefusals.Unreadable, e.GetType().Name);
         }
-        return model.Ok ? Validate(model) : model;
+        return model.Ok ? Validate(model, rig) : model;
     }
 
-    /// <summary>The limits every model meets, whatever file it came from.</summary>
-    public static ImportedModel Validate(ImportedModel m)
+    /// <summary>The limits every model meets, whatever file it came from. A rigged mesh needs the avatar skeleton: its joint names are checked
+    /// against it and written as its own; without one a rigged mesh is refused.</summary>
+    public static ImportedModel Validate(ImportedModel m, Viewer.Core.Avatars.AvatarRig? rig = null)
     {
         var meshes = m.Meshes.Where(x => x.Triangles > 0).ToArray();
         if (meshes.Length == 0)
@@ -149,8 +174,21 @@ public static class ModelImport
             foreach (var f in mesh.Faces)
                 if (!f.Positions.All(float.IsFinite) || !f.Uvs.All(float.IsFinite) || f.Indices.Any(i => i < 0 || i >= f.Vertices) || f.Indices.Length % 3 != 0)
                     return ImportedModel.Refused(ModelRefusals.Unreadable, mesh.Name);
+            if (ModelSkins.Check(mesh, rig) is { } skin)
+            {
+                var refused = ImportedModel.Refused(skin.Key, skin.Detail);
+                if (skin.Key != ModelRefusals.SkinUnknownJoints) return refused;
+                var unknown = meshes.Where(x => x.Skin is not null).SelectMany(x => ModelSkins.Match(x.Skin!, rig!).Unknown);
+                return refused with { UnknownJoints = unknown.Distinct(StringComparer.Ordinal).ToArray() };
+            }
+            if (mesh.Skin is not null && rig is null)
+                return ImportedModel.Refused(ModelRefusals.SkinInvalid, mesh.Name);   // its joint names cannot be checked: never passed on
         }
-        return m with { Meshes = meshes };
+        // a skin leaves with the skeleton's own joint names
+        if (rig is null)
+            return m with { Meshes = meshes };
+        meshes = meshes.Select(x => x.Skin is { } s ? x with { Skin = ModelSkins.Match(s, rig).Skin } : x).ToArray();
+        return m with { Meshes = meshes, Warnings = [.. m.Warnings, .. ModelSkins.Warnings(meshes, rig)] };
     }
 }
 
@@ -175,6 +213,26 @@ public static class ModelFiles
             if (new FileInfo(file).Length > maxBytes)
                 throw new ModelFileTooLargeException();
             return File.ReadAllBytes(file);
+        };
+    }
+
+    /// <summary>The most bytes of files beside it one model is given, all told.</summary>
+    private const long MaxBesideBytes = 4L * ModelImport.MaxFileBytes;
+
+    /// <summary><paramref name="sibling"/> with each file read once however the model spells its name, and no more once it has been given
+    /// <see cref="MaxBesideBytes"/>: a model may name one large file thousands of times.</summary>
+    public static Func<string, byte[]?> Once(Func<string, byte[]?> sibling)
+    {
+        var read = new Dictionary<string, byte[]?>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        long given = 0;
+        return name =>
+        {
+            string key = string.Join('/', name.Split('/', '\\').Where(part => part is not ("" or ".")));
+            if (read.TryGetValue(key, out var bytes)) return bytes;
+            if (given >= MaxBesideBytes) throw new ModelFileTooLargeException();
+            bytes = sibling(name);
+            given += bytes?.Length ?? 0;
+            return read[key] = bytes;
         };
     }
 

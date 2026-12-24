@@ -16,7 +16,7 @@ namespace Viewer.Core.Protocol;
 /// A model upload in the grid's format, written from the official viewer's behaviour (llmodel.cpp writeModel, llmeshrepository.cpp
 /// wholeModelToLLSD and the two-step upload; read as behaviour, no code copied).
 /// <para>The mesh asset: a binary LLSD header (no "LLSD/Binary" line) mapping each block's name to its offset after the header and its size,
-/// then the blocks in the order physics_convex, lowest_lod, low_lod, medium_lod, high_lod, physics_mesh, each a binary LLSD value compressed
+/// then the blocks in the order skin (rigged meshes only, with each face's Weights in the LOD blocks), physics_convex, lowest_lod, low_lod, medium_lod, high_lod, physics_mesh, each a binary LLSD value compressed
 /// as a zlib stream. A LOD block is an array of faces; a face has its positions as unsigned 16-bit numbers over the LOD's position domain,
 /// its normals mapped from -1..1, its UVs over the face's own UV domain, and its triangles as 16-bit indices, all little-endian. A face
 /// without triangles is written as NoGeometry. With no physics model, physics_convex holds one hull (Min, Max, BoundingVerts) and the prim's
@@ -33,21 +33,23 @@ public static class LmvModelUpload
     /// <summary>The prim material of an uploaded model (wood, as official).</summary>
     public const int MaterialWood = 3;
 
-    public const string Lowest = "lowest_lod", Low = "low_lod", Medium = "medium_lod", High = "high_lod", PhysicsMesh = "physics_mesh", PhysicsConvex = "physics_convex";
+    public const string Lowest = "lowest_lod", Low = "low_lod", Medium = "medium_lod", High = "high_lod", PhysicsMesh = "physics_mesh", PhysicsConvex = "physics_convex", Skin = "skin";
 
     private static readonly System.Collections.Immutable.ImmutableArray<string> LodNames = [Lowest, Low, Medium, High];
 
     // ---------------- the mesh asset ----------------
 
     /// <summary>The mesh asset of one prim: four LODs (index 0 lowest .. 3 high; positions already within -0.5..0.5) and the physics choice.</summary>
-    public static byte[] WriteMeshAsset(IReadOnlyList<ModelFace>[] lods, PhysicsSource physics)
+    public static byte[] WriteMeshAsset(IReadOnlyList<ModelFace>[] lods, PhysicsSource physics, ModelSkin? skin = null)
     {
         var blocks = new List<(string Name, byte[] Data)>();
+        if (skin is not null)
+            blocks.Add((Skin, Zip(SkinBlock(skin))));
         var lowest = lods[0];
         var (min, max) = Bounds(lowest.Any(f => f.Triangles > 0) ? lowest : lods[^1]);
         blocks.Add((PhysicsConvex, Zip(HullBlock(min, max))));
         for (int i = 0; i < LodNames.Length; i++)
-            blocks.Add((LodNames[i], Zip(LodBlock(lods[i]))));
+            blocks.Add((LodNames[i], Zip(LodBlock(lods[i], skin is not null))));
         if (physics == PhysicsSource.LowestLod)
             blocks.Add((PhysicsMesh, Zip(LodBlock(lowest))));
         var header = new OSDMap();
@@ -81,7 +83,7 @@ public static class LmvModelUpload
     private static ushort Q(float v, float min, float range) => (ushort)Math.Clamp(Math.Round((v - min) / range * 65535.0), 0, 65535);
 
     /// <summary>A LOD's faces: positions over the LOD's whole domain, UVs over each face's own.</summary>
-    public static OSDArray LodBlock(IReadOnlyList<ModelFace> faces)
+    public static OSDArray LodBlock(IReadOnlyList<ModelFace> faces, bool weighted = false)
     {
         var (min, max) = Bounds(faces);
         var range = Vector3.Max(max - min, new Vector3(1e-6f));
@@ -116,7 +118,7 @@ public static class LmvModelUpload
             var tris = new byte[f.Indices.Length * 2];
             for (int i = 0; i < f.Indices.Length; i++)
                 BitConverter.TryWriteBytes(tris.AsSpan(i * 2), (ushort)f.Indices[i]);
-            array.Add(new OSDMap
+            var face = new OSDMap
             {
                 ["PositionDomain"] = new OSDMap { ["Min"] = V(min), ["Max"] = V(max) },
                 ["Position"] = OSD.FromBinary(pos),
@@ -124,9 +126,69 @@ public static class LmvModelUpload
                 ["TexCoord0Domain"] = new OSDMap { ["Min"] = new OSDArray { OSD.FromReal(uvMin.X), OSD.FromReal(uvMin.Y) }, ["Max"] = new OSDArray { OSD.FromReal(uvMax.X), OSD.FromReal(uvMax.Y) } },
                 ["TexCoord0"] = OSD.FromBinary(uv),
                 ["TriangleList"] = OSD.FromBinary(tris),
-            });
+            };
+            if (weighted)
+                face["Weights"] = OSD.FromBinary(WeightBytes(f));
+            array.Add(face);
         }
         return array;
+    }
+
+    /// <summary>Per vertex, up to four (joint byte, 16-bit little-endian weight) pairs, ended by 0xFF when fewer than four (the SL mesh format,
+    /// SL wiki "Mesh"). A vertex without a weight is an empty list, the 0xFF alone, as the official viewer writes it (llmodel.cpp writeModel).</summary>
+    private static byte[] WeightBytes(ModelFace f)
+    {
+        if (f.Weights is not { } w || w.Vertices != f.Vertices)
+            throw new InvalidOperationException("a face of a rigged mesh has no weights");
+        var bytes = new List<byte>(f.Vertices * 13);
+        for (int v = 0; v < f.Vertices; v++)
+        {
+            int n = 0;
+            for (int k = 0; k < ModelWeights.PerVertex; k++)
+            {
+                float weight = w.Weights[v * 4 + k];
+                if (!(weight > 0)) continue;
+                var value = (ushort)Math.Clamp(Math.Round(weight * 65535.0), 1, 65535);
+                bytes.Add(w.Joints[v * 4 + k]);
+                bytes.Add((byte)value);
+                bytes.Add((byte)(value >> 8));
+                n++;
+            }
+            if (n < ModelWeights.PerVertex)
+                bytes.Add(0xFF);
+        }
+        return bytes.ToArray();
+    }
+
+    /// <summary>The skin block, with the keys and the row-major 16-number matrices the official viewer writes (llmodel.cpp
+    /// LLMeshSkinInfo::asLLSD; behaviour only).</summary>
+    private static OSDMap SkinBlock(ModelSkin skin)
+    {
+        static OSDArray M(System.Numerics.Matrix4x4 m)
+        {
+            var a = new OSDArray(16);
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++)
+                    a.Add(OSD.FromReal(m[r, c]));
+            return a;
+        }
+        static OSDArray All(IReadOnlyList<System.Numerics.Matrix4x4> list)
+        {
+            var a = new OSDArray(list.Count);
+            foreach (var m in list) a.Add(M(m));
+            return a;
+        }
+        var names = new OSDArray(skin.JointNames.Count);
+        foreach (var n in skin.JointNames) names.Add(OSD.FromString(n));
+        var map = new OSDMap { ["joint_names"] = names, ["inverse_bind_matrix"] = All(skin.InverseBind), ["bind_shape_matrix"] = M(skin.BindShape) };
+        if (skin.AlternateInverseBind.Count > 0)
+        {
+            map["alt_inverse_bind_matrix"] = All(skin.AlternateInverseBind);
+            map["pelvis_offset"] = OSD.FromReal(skin.PelvisOffset);
+            if (skin.LockScaleIfJointPosition)
+                map["lock_scale_if_joint_position"] = OSD.FromBoolean(true);
+        }
+        return map;
     }
 
     /// <summary>The single hull uploaded when no physics model is given: the corners of the lowest LOD's bounds, over those bounds.</summary>
@@ -167,8 +229,9 @@ public static class LmvModelUpload
         var textures = new List<byte[]>();
         var textureOf = new Dictionary<int, int>();
         int triangles = 0;
-        foreach (var mesh in model.Meshes)
+        foreach (var read in model.Meshes)
         {
+            var mesh = settings.IncludeSkin ? read : ModelSkins.Unrigged(read);
             var (bmin, bmax) = mesh.Bounds();
             bmin *= scale; bmax *= scale;
             var centre = (bmin + bmax) / 2;
@@ -179,11 +242,11 @@ public static class LmvModelUpload
                 for (int i = 0; i + 2 < p.Length; i += 3)
                     for (int c = 0; c < 3; c++)
                         p[i + c] = (f.Positions[i + c] * scale - centre[c]) / size[c];
-                return f with { Positions = p };
+                return f with { Positions = p, Normals = Stretched(f.Normals, size) };
             }).ToArray();
             var lods = ModelLods.Build(new ModelMesh(mesh.Name, faces), settings.AutoLods);
             triangles += faces.Sum(f => f.Triangles);
-            meshes.Add(WriteMeshAsset(lods, settings.Physics));
+            meshes.Add(WriteMeshAsset(lods, settings.Physics, mesh.Skin is { } s ? ModelSkins.Normalised(s, size, centre, scale) : null));
             var planned = new List<PlannedFace>();
             foreach (var f in faces)
             {
@@ -205,6 +268,25 @@ public static class LmvModelUpload
                 settings.Physics == PhysicsSource.LowestLod ? PhysicsShapePrim : PhysicsShapeConvexHull, planned));
         }
         return new ModelUploadPlan(name, description, folderId, textureFolderId, meshes, textures, instances) { Triangles = triangles };
+    }
+
+    /// <summary>
+    /// Normals for positions divided by <paramref name="size"/>: each is multiplied by it and made a unit again, so that it still stands across
+    /// its surface and comes out right when the prim's scale stretches the mesh back. The official viewer does the same (llmodel.cpp
+    /// LLModel::normalizeVolumeFaces with its default settings; behaviour only). A zero normal stays zero.
+    /// </summary>
+    private static float[] Stretched(float[] normals, Vector3 size)
+    {
+        var result = new float[normals.Length];
+        for (int i = 0; i + 2 < normals.Length; i += 3)
+        {
+            var n = new Vector3(normals[i] * size.X, normals[i + 1] * size.Y, normals[i + 2] * size.Z);
+            float length = n.Length();
+            if (length > 0 && float.IsFinite(length)) n /= length;
+            else n = Vector3.Zero;
+            result[i] = n.X; result[i + 1] = n.Y; result[i + 2] = n.Z;
+        }
+        return result;
     }
 
     /// <summary>An image's J2C bytes at the size an upload arrives at: PNG read here, anything else by <paramref name="decode"/> (the engine's

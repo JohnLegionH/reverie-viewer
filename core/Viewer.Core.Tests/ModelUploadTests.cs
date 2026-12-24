@@ -241,7 +241,7 @@ public class ModelUploadTests
         var dae = ModelImport.Read("rig.dae", Encoding.UTF8.GetBytes(TestModels.Dae().Replace("<library_visual_scenes>",
             "<library_controllers><controller id=\"c\"><skin source=\"#geo\"/></controller></library_controllers><library_visual_scenes>")), NoSibling);
         Assert.Equal(ModelRefusals.Rigged, dae.Refusal);
-        Assert.Equal("Rigged mesh isn't supported yet.", StringTable.English().Get(ModelRefusals.Rigged));
+        Assert.Equal("This file is rigged, and the avatar data needed to check it could not be read.", StringTable.English().Get(ModelRefusals.Rigged));
     }
 
     [Fact]

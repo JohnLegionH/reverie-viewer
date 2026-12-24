@@ -73,7 +73,9 @@ public static class ModelTextures
                 : model.Materials.Any(m => m.EmissiveImage == i) ? TextureReasons.GlowMap : TextureReasons.NotColour;
             refused.Add(new TextureRefusal(model.Images[i].Name, reason));
         }
-        return new TextureReport(uploading, refused, plain, noMaterial);
+        // names come from the file, with no length limit of their own
+        return new TextureReport(uploading, refused.Select(r => r with { Name = ModelRigInfo.Cut(r.Name) }).ToArray(),
+            plain.Select(n => ModelRigInfo.Cut(n)).ToArray(), noMaterial);
     }
 
     /// <summary>Why an image cannot be encoded for upload, or null.</summary>

@@ -121,7 +121,7 @@
 ^host/Viewer\.Shell/(Avatar[A-Za-z.]*|SkinnedSurfaceData|SharedBodyFrame|RiggedMeshPreparation|AnimationSource|PoseSweep|ArrivalFeeds?|HandoffLedger|CrossingFrameTrace)\.cs$	avatars
 ^core/Viewer\.Core/(Avatars|Appearance)/	avatars,smoke
 ^core/Viewer\.(Baking|Motion|Overrider)/	avatars
-^fixtures/(avatars|nametags)/	avatars
+^fixtures/(avatars|nametags|rigged-upload)/	avatars
 # Land and regions.
 ^host/Viewer\.Godot/(Main\.(PlainGround|Neighbours)|TestRender\.(Neighbours|Teardown|BanLines|Trees)|Presentation/(NodeTerrainView|TerrainView|NeighbourStack|BanWallLayer))\.cs$	terrain
 ^host/Viewer\.Shell/(Terrain[A-Za-z]*|RegionGround|CellMerge)\.cs$	terrain
@@ -153,6 +153,7 @@
 ^host/Viewer\.Godot/(CameraControlsWindow|CameraPositionWindow|Main\.CameraControls)\.cs$|^host/Viewer\.Shell/CameraPresets\.cs$	ui
 ^host/Viewer\.Godot/(HoverHeightWindow|Main\.HoverHeight|TestRender\.UiHover)\.cs$	ui,avatars,smoke
 ^host/Viewer\.Godot/(NearbyTab|Main\.Nearby)\.cs$	ui,smoke
+^host/Viewer\.Godot/ModelAvatarPreview\.cs$	ui,avatars
 ^host/Viewer\.Godot/(SnapshotWindow|Main\.Snapshot)\.cs$|^host/Viewer\.Shell/Ui/Snapshots/	ui,smoke
 # The soak run (test only) cycles the object scenes.
 ^host/Viewer\.Shell/SoakTools\.cs$	objects
