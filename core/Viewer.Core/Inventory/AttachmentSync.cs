@@ -7,7 +7,7 @@ namespace Viewer.Core.Inventory;
 /// <param name="Unlink">Linked in the current outfit but no longer attached: the link goes.</param>
 /// <param name="Link">Attached but not linked: the link is made.</param>
 /// <param name="Reattach">Linked at arrival but not attached by the region: ask for it again.</param>
-/// <param name="NotAttached">Asked for and never confirmed (also in <paramref name="Unlink"/> when it was linked).</param>
+/// <param name="NotAttached">Asked for and never confirmed (also in <paramref name="Unlink"/> when the request itself made the link).</param>
 /// <param name="NotDetached">Asked to come off and still attached after the wait.</param>
 public sealed record AttachmentDecision(IReadOnlyList<Guid> Unlink, IReadOnlyList<Guid> Link, IReadOnlyList<Guid> Reattach,
     IReadOnlyList<Guid> NotAttached, IReadOnlyList<Guid> NotDetached)
@@ -21,7 +21,8 @@ public sealed record AttachmentDecision(IReadOnlyList<Guid> Unlink, IReadOnlyLis
 /// behaviour: the link of an object that leaves the avatar is removed, whatever took it off (a replacement on its point, a
 /// script, the region: LLVOAvatarSelf::detachObject, LLAppearanceMgr::unregisterAttachment); an object that is attached and has
 /// no link gets one (LLAttachmentsMgr::linkRecentlyArrivedAttachments); and a linked object the region did not attach is asked
-/// for again, keeping what is on its point (LLAppearanceMgr::updateAppearanceFromCOF at login). Safe to call from any thread.
+/// for again, keeping what is on its point (LLAppearanceMgr::updateAppearanceFromCOF at login). A link that was there before the
+/// viewer asked stays when the region does not confirm: nothing took the object off, it only has not arrived. Safe to call from any thread.
 /// </summary>
 public sealed class AttachmentSync
 {
@@ -42,6 +43,10 @@ public sealed class AttachmentSync
     private HashSet<Guid>? _missing;   // linked and not attached once arriving stopped: what is asked for again, once
     private readonly HashSet<Guid> _seen = new();   // attached at some time since the agent arrived here
     private DateTime? _arrived;
+    private HashSet<Guid> _listed = new();            // linked at the last look
+    private readonly HashSet<Guid> _keep = new();     // asked for while already linked: the link stays whatever the answer
+    private readonly HashSet<Guid> _own = new();     // re-attaches this class asked for that the adapter has not announced yet
+    private readonly HashSet<Guid> _said = new();     // reported as not attached; said once until it attaches or the user acts
 
     /// <summary>The viewer has just asked the region to attach and to detach these items.</summary>
     public void Asked(IEnumerable<Guid> attach, IEnumerable<Guid> detach, DateTime now)
@@ -50,8 +55,11 @@ public sealed class AttachmentSync
         {
             foreach (var id in attach)
             {
+                bool own = _own.Remove(id), said = _said.Contains(id);
                 Forget(id);
-                _attaching[id] = now + Confirm;
+                _attaching[id] = now + (own ? ArrivalConfirm : Confirm);   // our own re-attach keeps the arrival's longer wait
+                if (own && said) _said.Add(id);                            // and is not the user trying again
+                if (_listed.Contains(id)) _keep.Add(id);
             }
             foreach (var id in detach)
             {
@@ -69,6 +77,8 @@ public sealed class AttachmentSync
         _unlinkedSince.Remove(id);
         _tried.Remove(id);
         _missing?.Remove(id);
+        _keep.Remove(id);
+        _said.Remove(id);
     }
 
     /// <summary>A request this class asked for was not sent (a restraint or an add-on refused it here).</summary>
@@ -78,6 +88,7 @@ public sealed class AttachmentSync
             foreach (var id in items)
             {
                 _attaching.Remove(id);
+                _own.Remove(id);
                 _tried.Add(id);
             }
     }
@@ -112,6 +123,9 @@ public sealed class AttachmentSync
             else if (_missing is null && !attached.IsSubsetOf(_seen))
                 _arrived = now;   // objects are still arriving
             List<Guid> unlink = [], link = [], reattach = [], notAttached = [], notDetached = [];
+            _listed = linked.ToHashSet();
+            _keep.ExceptWith(attached);
+            _said.ExceptWith(attached);
             foreach (var (id, by) in _attaching.ToArray())
             {
                 if (attached.Contains(id))
@@ -119,10 +133,12 @@ public sealed class AttachmentSync
                 else if (now >= by)
                 {
                     _attaching.Remove(id);
-                    notAttached.Add(id);
+                    if (_said.Add(id))
+                        notAttached.Add(id);
                     if (linked.Contains(id))
                     {
-                        unlink.Add(id);
+                        if (!_keep.Contains(id))
+                            unlink.Add(id);
                         _tried.Add(id);
                     }
                 }
@@ -166,6 +182,8 @@ public sealed class AttachmentSync
                 {
                     _missing!.Remove(id);
                     reattach.Add(id);
+                    _own.Add(id);
+                    _keep.Add(id);
                     _attaching[id] = now + ArrivalConfirm;
                 }
             }

@@ -63,7 +63,44 @@ public class AttachmentSyncTests
         Assert.True(s.Look(At(25), Set(), Set(1), Known).IsEmpty);          // a region just arrived in gets longer than a click does
         var d = s.Look(At(31), Set(), Set(1), Known);
         Assert.Equal(new[] { Id(1) }, d.NotAttached);
-        Assert.Equal(new[] { Id(1) }, d.Unlink);
+        Assert.Empty(d.Unlink);   // nobody took it off: what the folder listed before stays listed
+    }
+
+    [Fact]
+    public void A_linked_object_that_shows_after_it_was_given_up_stays_listed()
+    {
+        var s = new AttachmentSync();
+        var linked = Set(1);
+        foreach (var t in new[] { 0, 11, 32, 40 })
+            linked.ExceptWith(s.Look(At(t), Set(), linked, Known).Unlink);
+        foreach (var t in new[] { 41, 50, 90 })
+            linked.ExceptWith(s.Look(At(t), Set(1), linked, Known).Unlink);
+        Assert.Equal(Set(1), linked);
+    }
+
+    [Fact]
+    public void Wearing_a_listed_object_the_region_will_not_attach_leaves_it_listed()
+    {
+        var s = new AttachmentSync();
+        s.Look(At(0), Set(), Set(1), Known);
+        s.Asked([Id(1)], [], At(1));
+        var d = s.Look(At(10), Set(), Set(1), Known);
+        Assert.Equal(new[] { Id(1) }, d.NotAttached);
+        Assert.Empty(d.Unlink);
+    }
+
+    [Fact]
+    public void An_object_that_never_arrives_is_reported_once_however_many_regions_are_entered()
+    {
+        var s = new AttachmentSync();
+        var reports = 0;
+        for (int region = 0; region < 3; region++)
+        {
+            s.Away();
+            for (int t = 0; t <= 40; t++)
+                reports += s.Look(At(region * 100 + t), Set(), Set(1), Known).NotAttached.Count;
+        }
+        Assert.Equal(1, reports);
     }
 
     [Fact]

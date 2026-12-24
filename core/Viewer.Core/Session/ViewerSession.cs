@@ -1292,12 +1292,9 @@ public sealed class ViewerSession : IDisposable
             Inventory.Invalidate(cof);
             return;
         }
-        // refused here (a restraint or an add-on says why itself): nothing was sent, so what was not attached is not listed
+        // refused here (a restraint or an add-on says why itself): nothing was sent. The links stay, so the outfit is still there when it may
         _log.Warn("outfit.attachment-change-refused", CoreLog.F("reason", sent.Code ?? ""));
         _attachments.NotSent(decision.Reattach);
-        var unworn = decision.Reattach.Where(links.ContainsKey).Select(id => links[id].Id).ToList();
-        if (unworn.Count > 0 && Actions.Submit(new Viewer.Core.Actions.OutfitChangeIntent(new(cof, [], unworn, [], []))).Status == Viewer.Core.Actions.ActionStatus.Sent)
-            Inventory.Invalidate(cof);
     }
 
     /// <summary>The newest wearable save's outcome (null until one has finished).</summary>

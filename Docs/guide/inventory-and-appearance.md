@@ -130,9 +130,9 @@ Select an item, then use the buttons under the tree. A button is greyed when it 
 
 Double-click a clothing item or an object to wear it, replacing what it replaces; double-click it again to take it off.
 
-**Wear** and **Attach to** replace what is on that place of your avatar; the object that comes off is no longer listed as worn. **Add** keeps both.
+**Wear** and **Attach to** replace what is on that place of your avatar; the object that comes off is no longer listed as worn. **Add** keeps both. **Attach to** asks first when something is already on the place you choose; **OK** replaces it, **Cancel** leaves things as they are. This is so in the inventory and on an object's own menu in the world.
 
-The list of what you wear follows what the region really has on your avatar. If the region takes an object off, it leaves the list. If the region does not confirm an object you put on or took off, a message says so. When you log in, an object listed as worn that the region did not put on is attached again.
+The list of what you wear follows what the region really has on your avatar. If the region takes an object off, it leaves the list. If the region does not confirm an object you put on or took off, a message says so. When you log in, an object listed as worn that the region did not put on is attached again. If the region does not put it on, a message says so once and it stays listed, so a slow or failed arrival never changes your outfit.
 
 The grid rebuilds your look after a change. The Outfits window says "Your look was updated" when it is done.
 

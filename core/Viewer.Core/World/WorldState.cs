@@ -416,7 +416,7 @@ public sealed class WorldState : IDisposable
             Raise(c);
     }
 
-    private readonly Dictionary<uint, Guid> _huds = new();   // local id -> inventory item; a region sends HUDs to their wearer only
+    private readonly Dictionary<uint, (Guid Item, int Point)> _huds = new();   // local id -> inventory item and place; a region sends HUDs to their wearer only
 
     /// <summary>The inventory items of the objects the session's own agent <paramref name="self"/> wears (each worn root states the
     /// item it came from), HUDs included.</summary>
@@ -426,9 +426,18 @@ public sealed class WorldState : IDisposable
         {
             var items = _objects.Values.Where(o => o.WearerAgentId == self && o.AttachmentPoint is not null && o.AttachItemId is { } id && id != Guid.Empty)
                 .Select(o => o.AttachItemId!.Value).ToHashSet();
-            items.UnionWith(_huds.Values);
+            items.UnionWith(_huds.Values.Select(h => h.Item));
             return items;
         }
+    }
+
+    /// <summary>Whether the session's own agent <paramref name="self"/> wears something on attachment point <paramref name="point"/>
+    /// (HUD places included), other than the item <paramref name="except"/>.</summary>
+    public bool AttachmentPointInUse(Guid self, int point, Guid except = default)
+    {
+        lock (_lock)
+            return _objects.Values.Any(o => o.WearerAgentId == self && o.AttachmentPoint == point && (except == Guid.Empty || o.AttachItemId != except))
+                || _huds.Values.Any(h => h.Point == point && (except == Guid.Empty || h.Item != except));
     }
 
     /// <summary>The objects <paramref name="wearer"/> wears: the attachment roots and the prims linked below them.</summary>
@@ -613,7 +622,7 @@ public sealed class WorldState : IDisposable
             if (isAttachment && Interest.IsHudPoint(point))
             {
                 if (prim.AttachItemId != Guid.Empty)
-                    _huds[prim.LocalId] = prim.AttachItemId;   // not drawn or held, but it is worn
+                    _huds[prim.LocalId] = (prim.AttachItemId, point);   // not drawn or held, but it is worn
                 Drop(WorldDrop.Hud);
                 return;
             }

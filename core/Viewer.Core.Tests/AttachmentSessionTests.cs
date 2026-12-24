@@ -29,6 +29,7 @@ public class AttachmentSessionTests
         public readonly Dictionary<Guid, int> Attached = new();          // item -> point
         public readonly Dictionary<Guid, Guid> Links = new();            // link -> item
         public Func<bool> RefuseAttach = () => false, RefuseDetach = () => false;
+        public readonly HashSet<Guid> Broken = new();   // items this region never attaches, and never says so
         public int Version = 1, NextLink = 1;
         public static int SavedPoint(Guid item) => item == Id(5) ? 2 : 6;
     }
@@ -45,12 +46,22 @@ public class AttachmentSessionTests
         private SimRef _here = Here;
         public readonly ViewerSession Session;
         public readonly List<AttachmentNotConfirmed> Problems = new();
+        public bool RefusedHere;   // a restraint or an add-on refuses every attach in the viewer itself
 
         public Client(Region region, DateTime now)
         {
             _region = region;
             _now = now;
-            _fake.OnCommand = c => { if (c is ChangeOutfitCommand change) _commands.Enqueue(change); return CommandDispatch.Handed; };
+            _fake.OnCommand = c =>
+            {
+                if (c is ChangeOutfitCommand change)
+                {
+                    if (RefusedHere && change.Change.Attach.Count > 0)
+                        return CommandDispatch.NotSent("test.refused");
+                    _commands.Enqueue(change);
+                }
+                return CommandDispatch.Handed;
+            };
             Session = new ViewerSession(new SessionOptions { LoginUri = "http://grid.invalid/" }, _fake, new CoreLog(new ListSink(), "test"))
             {
                 AttachmentTimer = false,
@@ -126,7 +137,7 @@ public class AttachmentSessionTests
                 _region.Links[Id(10000 + _region.NextLink++)] = made.TargetId;
             foreach (var a in change.Attach)
             {
-                if (_region.Attached.ContainsKey(a.ItemId) || _region.RefuseAttach())
+                if (_region.Attached.ContainsKey(a.ItemId) || _region.Broken.Contains(a.ItemId) || _region.RefuseAttach())
                     continue;
                 int point = a.Point == 0 ? Region.SavedPoint(a.ItemId) : a.Point;
                 if (!a.Add)
@@ -175,14 +186,17 @@ public class AttachmentSessionTests
             Answer();
         }
 
-        public void AssertAgrees(string what)
+        /// <param name="kept">Items that may be listed without being attached: the region did not confirm them.</param>
+        public void AssertAgrees(string what, IReadOnlySet<Guid>? kept = null)
         {
             Read();
             var server = _region.Attached.Keys.Order().ToArray();
-            Assert.True(server.SequenceEqual(_region.Links.Values.Order()), $"{what}: folder {Names(_region.Links.Values)} attached {Names(server)}");
+            var listed = _region.Links.Values.Where(id => _region.Attached.ContainsKey(id) || kept?.Contains(id) != true).Order().ToArray();
+            Assert.True(server.SequenceEqual(listed), $"{what}: folder {Names(_region.Links.Values)} attached {Names(server)}");
             Assert.True(server.SequenceEqual(Attached().Order()), $"{what}: viewer sees {Names(Attached())} attached {Names(server)}");
             var shown = WornList.Items(Session.Inventory, Attached());
-            Assert.True(server.SequenceEqual(shown.Order()), $"{what}: listed {Names(shown)} attached {Names(server)}");
+            var expected = server.Union(_region.Links.Values).Order().ToArray();
+            Assert.True(expected.SequenceEqual(shown.Order()), $"{what}: listed {Names(shown)} want {Names(expected)}");
         }
 
         public static string Names(IEnumerable<Guid> ids) => "[" + string.Join(",", ids.Select(g => g.ToString()[^2..]).Order()) + "]";
@@ -263,6 +277,69 @@ public class AttachmentSessionTests
         Assert.Equal(new[] { Id(1), Id(2) }, region.Attached.Keys.Order().ToArray());   // both, on one point: added, not replaced
     }
 
+    private static Region TwoListedOnOnePoint()
+    {
+        var region = new Region();
+        region.Links[Id(10001)] = Id(1);
+        region.Links[Id(10002)] = Id(2);
+        region.NextLink = 3;
+        return region;
+    }
+
+    private static Guid[] Listed(Region region) => region.Links.Values.Order().ToArray();
+
+    [Fact]
+    public void A_login_where_one_attachment_never_arrives_keeps_it_listed_and_says_so_once()
+    {
+        var region = TwoListedOnOnePoint();
+        region.Broken.Add(Id(2));
+        var c = new Client(region, T0);
+        c.Run(60);
+        c.CrossTo(new SimRef(1099511628032512UL, "Other Region"), after: 2);
+        c.Run(60);
+        Assert.Equal(new[] { Id(1), Id(2) }, Listed(region));
+        Assert.Equal(new[] { Id(1) }, region.Attached.Keys.ToArray());
+        Assert.Equal(Id(2), Assert.Single(c.Problems).ItemId);
+    }
+
+    [Fact]
+    public void A_login_where_attachments_arrive_after_they_were_given_up_keeps_them_listed()
+    {
+        var region = TwoListedOnOnePoint();
+        region.Broken.Add(Id(2));
+        var c = new Client(region, T0);
+        c.Run(60);
+        region.Attached[Id(2)] = 6;
+        c.Show(Id(2));
+        c.Run(20);
+        Assert.Equal(new[] { Id(1), Id(2) }, Listed(region));
+        c.AssertAgrees("after the late arrival");
+    }
+
+    [Fact]
+    public void A_login_in_a_restrained_viewer_that_may_not_attach_keeps_the_outfit_listed()
+    {
+        var region = TwoListedOnOnePoint();
+        var c = new Client(region, T0) { RefusedHere = true };
+        c.Run(60);
+        Assert.Equal(new[] { Id(1), Id(2) }, Listed(region));
+    }
+
+    [Fact]
+    public void A_point_with_something_on_it_is_known_to_be_in_use_HUD_places_included()
+    {
+        var region = new Region();
+        var c = new Client(region, T0);
+        c.Outfit().Wear(Id(1));
+        c.Outfit().Attach(Id(2), 35, add: false);
+        c.Run(8);
+        var self = c.Session.AgentId;
+        Assert.True(c.Session.World.AttachmentPointInUse(self, 6));
+        Assert.True(c.Session.World.AttachmentPointInUse(self, 35));
+        Assert.False(c.Session.World.AttachmentPointInUse(self, 2));
+        Assert.False(c.Session.World.AttachmentPointInUse(self, 6, except: Id(1)));
+    }
+
     [Fact]
     public void Double_click_wears_an_object_and_a_second_one_takes_it_off()
     {
@@ -330,6 +407,7 @@ public class AttachmentSessionTests
         var c = new Client(region, T0);
         var now = T0;
         var steps = new List<string>();
+        var unconfirmed = new HashSet<Guid>();
         for (int step = 0; step < 30; step++)
         {
             var item = Id(1 + random.Next(Items));
@@ -356,7 +434,8 @@ public class AttachmentSessionTests
                 default: steps.Add("wait"); break;
             }
             now = c.Run();
-            c.AssertAgrees($"seed {seed}, after: {string.Join("; ", steps)}");
+            unconfirmed.UnionWith(c.Problems.Where(p => !p.Detach).Select(p => p.ItemId));
+            c.AssertAgrees($"seed {seed}, after: {string.Join("; ", steps)}", unconfirmed);
         }
     }
 }
