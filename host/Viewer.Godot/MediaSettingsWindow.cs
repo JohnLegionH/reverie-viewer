@@ -16,14 +16,14 @@ namespace Viewer.Godot;
 /// The media settings window of a face (the official viewer's floater_media_settings.xml and its three panels, read as behaviour): the
 /// home address, the current address, auto play, auto loop, auto zoom, first click interacts, auto scale with its size in pixels, the
 /// controls kind, who may interact and who may control, and the allowed-sites list. Laid out in the Build window's own style: four
-/// sections, each with a one-line summary, no tabs. OK and Apply are enabled only where the media may be changed and a field has changed
+/// sections, each with a one-line summary, in two columns (one under the other where the window is narrow), no tabs. OK and Apply are enabled only where the media may be changed and a field has changed
 /// (llfloatermediasettings.cpp draw: haveValuesChanged); a field the person did not touch is not sent, so several faces with different
 /// media keep what they differ in. Main thread only; it changes nothing until OK or Apply.
 /// </summary>
 public sealed partial class MediaSettingsWindow : VBoxContainer
 {
     public const string FloaterId = "media_settings";
-    private const float LabelColumn = 150;
+    private const float LabelColumn = 110, ColumnWidth = 310;
 
     private readonly StringTable _s;
     private readonly Func<EditController?> _edit;
@@ -53,8 +53,17 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         _limit = new Label { Name = "limit_notice", AutowrapMode = TextServer.AutowrapMode.WordSmart, Visible = false };
         AddChild(_limit);
 
+        // address and playing on the left, who may use it and the allowed sites on the right
+        var columns = new HFlowContainer { Name = "columns", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        columns.AddThemeConstantOverride("h_separation", 12);
+        var left = new VBoxContainer { Name = "col_left", CustomMinimumSize = new Vector2(ColumnWidth, 0), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var right = new VBoxContainer { Name = "col_right", CustomMinimumSize = new Vector2(ColumnWidth, 0), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        columns.AddChild(left);
+        columns.AddChild(right);
+        AddChild(columns);
+
         // ---- address and size ----
-        var address = Section("address", "edit.media.s.address", out _sumAddress);
+        var address = Section(left, "address", "edit.media.s.address", out _sumAddress);
         _home = new LineEdit { Name = "home_url", AccessibilityName = strings.Get("edit.media.home") };
         _home.PlaceholderText = strings.Get("edit.media.home_hint");
         _home.TextChanged += _ => Touch("home");
@@ -66,14 +75,14 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         _height = Spin(address, "height", "edit.media.height", "height");
 
         // ---- playing ----
-        var play = Section("play", "edit.media.s.play", out _sumPlay);
+        var play = Section(left, "play", "edit.media.s.play", out _sumPlay);
         _autoPlay = Check(play, "auto_play", "edit.media.auto_play", "auto_play");
         _autoLoop = Check(play, "auto_loop", "edit.media.auto_loop", "auto_loop");
         _autoZoom = Check(play, "auto_zoom", "edit.media.auto_zoom", "auto_zoom");
         _firstClick = Check(play, "first_click", "edit.media.first_click", "first_click");
 
         // ---- who can use it ----
-        var who = Section("who", "edit.media.s.who", out _sumWho);
+        var who = Section(right, "who", "edit.media.s.who", out _sumWho);
         _controls = new OptionButton { Name = "controls", AccessibilityName = strings.Get("edit.media.controls") };
         _controls.AddItem(strings.Get("edit.media.controls.standard"), MediaControlsKind.Standard);
         _controls.AddItem(strings.Get("edit.media.controls.mini"), MediaControlsKind.Mini);
@@ -83,7 +92,7 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
         BuildWho(who, "control", "edit.media.control", _control);
 
         // ---- allowed sites ----
-        var sites = Section("sites", "edit.media.s.sites", out _sumSites);
+        var sites = Section(right, "sites", "edit.media.s.sites", out _sumSites);
         _whitelistOn = Check(sites, "whitelist_on", "edit.media.whitelist", "whitelist_on");
         _sites = new ItemList { Name = "sites", CustomMinimumSize = new Vector2(0, 90), SizeFlagsHorizontal = SizeFlags.ExpandFill, AccessibilityName = strings.Get("edit.media.s.sites") };
         _sites.ItemSelected += _ => UpdateEnabled();
@@ -115,14 +124,14 @@ public sealed partial class MediaSettingsWindow : VBoxContainer
 
     // ---- building blocks ----
 
-    private VBoxContainer Section(string name, string titleKey, out Label summary)
+    private VBoxContainer Section(VBoxContainer column, string name, string titleKey, out Label summary)
     {
-        AddChild(new HSeparator());
+        column.AddChild(new HSeparator());
         var box = new VBoxContainer { Name = name + "_section" };
         box.AddChild(new Label { Name = name + "_title", Text = _s.Get(titleKey) });
         summary = new Label { Name = name + "_summary", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         box.AddChild(summary);
-        AddChild(box);
+        column.AddChild(box);
         return box;
     }
 
