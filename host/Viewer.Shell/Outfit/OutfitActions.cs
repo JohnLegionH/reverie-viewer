@@ -42,7 +42,7 @@ public sealed class OutfitActions
 
     // ---------------- what the menus offer ----------------
 
-    public bool CanWear(Guid id) => OutfitPlanner.Wear(_model, id, add: false).Ok;
+    public bool CanWear(Guid id) => OutfitPlanner.Wear(_model, id, add: false, Known()).Ok;
 
     /// <summary>Add stacks a clothing layer or an object; a body part has no layers, so it is not offered (the official viewer's rule).</summary>
     public bool CanAdd(Guid id)
@@ -50,21 +50,42 @@ public sealed class OutfitActions
         var item = _model.Item(id);
         if (item?.LinkedId is { } t && item.Kind == ItemKind.Link)
             item = _model.Item(t);
-        return item is { Kind: not ItemKind.Bodypart } && OutfitPlanner.Wear(_model, id, add: true).Ok;
+        return item is { Kind: not ItemKind.Bodypart } && OutfitPlanner.Wear(_model, id, add: true, Known()).Ok;
     }
 
     public bool CanTakeOff(Guid id) => OutfitPlanner.TakeOff(_model, id).Ok;
 
-    public bool CanAttach(Guid id) => OutfitPlanner.Attach(_model, id, 0, add: false).Ok;
+    public bool CanAttach(Guid id) => OutfitPlanner.Attach(_model, id, 0, add: false, Known()).Ok;
 
-    public bool CanWearOutfit(Guid folderId) => OutfitPlanner.WearOutfit(_model, folderId).Ok;
+    public bool CanWearOutfit(Guid folderId) => OutfitPlanner.WearOutfit(_model, folderId, Known()).Ok;
+
+    /// <summary>What is on the avatar, when the window can tell (null: the current outfit folder is all there is to go by).</summary>
+    private IReadOnlySet<Guid>? Known() => _attached?.Invoke();
 
     // ---------------- the changes ----------------
 
-    public OutfitActionResult Wear(Guid id) => Run(OutfitPlanner.Wear(_model, id, add: false));
+    /// <summary>A double-click on a clothing item, body part or object, as the official viewer handles one (attachOrDetach and the
+    /// wearable double-click in llinventorybridge.cpp): worn, it comes off; not worn, it is worn, replacing. Null when the item is
+    /// none of those.</summary>
+    public OutfitActionResult? DoubleClick(Guid id)
+    {
+        var item = _model.Item(id);
+        if (item?.LinkedId is { } t && item.Kind == ItemKind.Link)
+            item = _model.Item(t);
+        if (item is not { Kind: ItemKind.Clothing or ItemKind.Bodypart or ItemKind.Object })
+            return null;
+        if (item.Kind == ItemKind.Object)
+            return IsWornNow(item.Id) ? Detach(item.Id) : Wear(item.Id);
+        return OutfitPlanner.IsWorn(_model, item.Id) ? TakeOff(item.Id) : Wear(item.Id);
+    }
+
+    /// <summary>On the avatar when the window can tell, else linked in the current outfit.</summary>
+    private bool IsWornNow(Guid itemId) => Known()?.Contains(itemId) ?? OutfitPlanner.IsWorn(_model, itemId);
+
+    public OutfitActionResult Wear(Guid id) => Run(OutfitPlanner.Wear(_model, id, add: false, Known()));
 
     public OutfitActionResult Add(Guid id) =>
-        CanAddKind(id) ? Run(OutfitPlanner.Wear(_model, id, add: true)) : new(false, "outfit.not_wearable");
+        CanAddKind(id) ? Run(OutfitPlanner.Wear(_model, id, add: true, Known())) : new(false, "outfit.not_wearable");
 
     private bool CanAddKind(Guid id)
     {
@@ -98,11 +119,11 @@ public sealed class OutfitActions
 
     public OutfitActionResult TakeOffAllClothes() => Run(OutfitPlanner.TakeOffAllClothes(_model));
 
-    public OutfitActionResult Attach(Guid id, int point, bool add) => Run(OutfitPlanner.Attach(_model, id, point, add));
+    public OutfitActionResult Attach(Guid id, int point, bool add) => Run(OutfitPlanner.Attach(_model, id, point, add, Known()));
 
     public OutfitActionResult WearOutfit(Guid folderId)
     {
-        var plan = OutfitPlanner.WearOutfit(_model, folderId);
+        var plan = OutfitPlanner.WearOutfit(_model, folderId, Known());
         if (plan.Refusal == "outfit.not_loaded")
             if (!_model.EnsureLoaded(folderId))
                 _model.Retry(folderId);   // ask for it (again); the user tries once more when it has arrived

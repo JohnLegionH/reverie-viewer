@@ -76,6 +76,14 @@ public sealed record OutfitEntry(Guid LinkId, Guid TargetId, string Name, int Se
 /// <param name="Touched">Folders of the account's inventory the command put something in (where Library copies landed); they are read again.</param>
 public sealed record OutfitCommandFinished(bool Save, bool Ok, string Reason, int CofVersion, Guid Folder = default, IReadOnlyList<Guid>? Touched = null) : TransportEvent;
 
+/// <summary>The viewer is about to ask the region to attach and to detach these inventory items (the items actually sent: a
+/// Library item by its copy). What the region then does is watched by <see cref="AttachmentSync"/>.</summary>
+public sealed record AttachmentsAsked(IReadOnlyList<Guid> Attach, IReadOnlyList<Guid> Detach) : TransportEvent;
+
+/// <summary>The region did not confirm an attachment within the wait (<paramref name="Detach"/> false), or did not take an
+/// object off (true). The current outfit folder has been set to what is really worn.</summary>
+public sealed record AttachmentNotConfirmed(Guid ItemId, string Name, bool Detach);
+
 /// <summary>The rebuild of the look asked for at login has run its course: the region's server-side baking was asked to rebuild the
 /// look from the current outfit folder at <paramref name="CofVersion"/>.</summary>
 /// <param name="Reason">A short code when <paramref name="Ok"/> is false, as for <see cref="OutfitCommandFinished"/>.</param>

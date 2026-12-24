@@ -129,6 +129,9 @@ internal sealed partial class LmvTransport
                 toAttach.Add((item, a));
             }
 
+            if (toAttach.Count > 0 || change.Detach.Count > 0)
+                Raise(new AttachmentsAsked(toAttach.Select(a => a.Item.UUID.Guid).ToList(), change.Detach));
+
             foreach (var linkId in change.RemoveLinks)
                 await RemoveLinkAsync(linkId).ConfigureAwait(false);
             foreach (var d in change.Renumbered)

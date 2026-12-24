@@ -129,13 +129,15 @@ public static class OutfitPlanner
 
     // ---------------- wear and add ----------------
 
-    public static OutfitPlan Wear(InventoryModel model, Guid itemId, bool add)
+    /// <summary>With <paramref name="attached"/> (the items the avatar wears now) an object that is linked but not on the avatar
+    /// can be put on again; without it a linked object counts as worn.</summary>
+    public static OutfitPlan Wear(InventoryModel model, Guid itemId, bool add, IReadOnlySet<Guid>? attached = null)
     {
         var target = Resolve(model, itemId);
         if (Unwearable(model, target) is { } refusal)
             return OutfitPlan.Refuse(refusal);
         if (target!.Kind == ItemKind.Object)
-            return Attach(model, target.Id, 0, add);   // wearing an object puts it on its saved point
+            return Attach(model, target.Id, 0, add, attached);   // wearing an object puts it on its saved point
         if (!CofKnown(model, out var cof))
             return OutfitPlan.Refuse("outfit.cof_unknown");
         var links = Links(model, cof);
@@ -280,7 +282,7 @@ public static class OutfitPlanner
 
     // ---------------- attach ----------------
 
-    public static OutfitPlan Attach(InventoryModel model, Guid itemId, int point, bool add)
+    public static OutfitPlan Attach(InventoryModel model, Guid itemId, int point, bool add, IReadOnlySet<Guid>? attached = null)
     {
         var target = Resolve(model, itemId);
         if (Unwearable(model, target) is { } refusal)
@@ -291,8 +293,12 @@ public static class OutfitPlanner
             return OutfitPlan.Refuse("outfit.bad_point");
         if (!CofKnown(model, out var cof))
             return OutfitPlan.Refuse("outfit.cof_unknown");
-        if (model.ChildItems(cof).Any(l => l.LinkedId == target.Id))
+        // as the official viewer does (rez_attachment): a request for an object already on the avatar is not sent
+        bool linked = model.ChildItems(cof).Any(l => l.LinkedId == target.Id);
+        if (attached?.Contains(target.Id) ?? linked)
             return OutfitPlan.Refuse("outfit.already_worn");
+        if (linked)
+            return Plan(model, cof, [], [], [new AttachRequest(target.Id, point, add)]);
         if (model.AttachmentLimit >= 0 && WornObjects(model, cof) + 1 > model.AttachmentLimit)
             return OutfitPlan.Refuse("outfit.attach_limit");
         return Plan(model, cof, [new NewOutfitLink(target.Id, target.Name, "")], [], [new AttachRequest(target.Id, point, add)]);
@@ -305,7 +311,7 @@ public static class OutfitPlanner
 
     // ---------------- wear an outfit ----------------
 
-    public static OutfitPlan WearOutfit(InventoryModel model, Guid outfitFolderId)
+    public static OutfitPlan WearOutfit(InventoryModel model, Guid outfitFolderId, IReadOnlySet<Guid>? attached = null)
     {
         var folder = model.Folder(outfitFolderId);
         if (folder is null || folder.Kind is not (FolderKind.Outfit or FolderKind.None) || model.IsSystemFolder(folder.Id) || model.IsInLibrary(folder.Id))
@@ -387,8 +393,11 @@ public static class OutfitPlanner
         foreach (var t in objects.Where(t => !alreadyLinked.Contains(t.Id)))
         {
             create.Add(new NewOutfitLink(t.Id, t.Name, ""));
-            attach.Add(new AttachRequest(t.Id, 0, false));
+            attach.Add(new AttachRequest(t.Id, 0, true));   // added, so two objects of the outfit on one point both stay (userAttachMultipleAttachments)
         }
+        if (attached is not null)
+            foreach (var t in objects.Where(t => alreadyLinked.Contains(t.Id) && !attached.Contains(t.Id)))
+                attach.Add(new AttachRequest(t.Id, 0, true));
         if (sameBase is null)
             create.Add(new NewOutfitLink(folder.Id, folder.Name, "", IsFolder: true));
         return Plan(model, cof, create, remove, attach, detach);

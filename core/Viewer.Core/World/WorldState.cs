@@ -416,6 +416,21 @@ public sealed class WorldState : IDisposable
             Raise(c);
     }
 
+    private readonly Dictionary<uint, Guid> _huds = new();   // local id -> inventory item; a region sends HUDs to their wearer only
+
+    /// <summary>The inventory items of the objects the session's own agent <paramref name="self"/> wears (each worn root states the
+    /// item it came from), HUDs included.</summary>
+    public HashSet<Guid> AttachedItems(Guid self)
+    {
+        lock (_lock)
+        {
+            var items = _objects.Values.Where(o => o.WearerAgentId == self && o.AttachmentPoint is not null && o.AttachItemId is { } id && id != Guid.Empty)
+                .Select(o => o.AttachItemId!.Value).ToHashSet();
+            items.UnionWith(_huds.Values);
+            return items;
+        }
+    }
+
     /// <summary>The objects <paramref name="wearer"/> wears: the attachment roots and the prims linked below them.</summary>
     private List<ObjectState> WornByLocked(Guid wearer)
     {
@@ -541,6 +556,7 @@ public sealed class WorldState : IDisposable
         _provisional.Clear();
         _treeParts.Clear();
         _epoch++;
+        _huds.Clear();
         _objects.Clear();
         _avatars.Clear();
         _tombstones.Clear();
@@ -596,6 +612,8 @@ public sealed class WorldState : IDisposable
             bool isAttachment = eventIsAttachment || point != 0;
             if (isAttachment && Interest.IsHudPoint(point))
             {
+                if (prim.AttachItemId != Guid.Empty)
+                    _huds[prim.LocalId] = prim.AttachItemId;   // not drawn or held, but it is worn
                 Drop(WorldDrop.Hud);
                 return;
             }
@@ -753,6 +771,8 @@ public sealed class WorldState : IDisposable
         {
             if (!AcceptLocked(sim))
                 return;
+            foreach (var local in localIds)
+                _huds.Remove(local);
             foreach (var id in localIds)
             {
                 // The object under this local id moved to another region's world: the official viewer looks the object up by region and local id

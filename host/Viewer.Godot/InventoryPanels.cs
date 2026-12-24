@@ -1110,6 +1110,8 @@ public partial class InventoryPanel : VBoxContainer
         }
         if (CanOpen(id))
             OpenRequested?.Invoke(id);
+        else if (_outfit?.DoubleClick(id) is { } result)
+            ShowOutfit(result);
     }
 
     /// <summary>Toggles a folder in the view as a double-click does (the automation's check).</summary>
