@@ -668,9 +668,11 @@ public sealed class InteractionController
                     }
                     case var attach when attach.StartsWith("attach/", StringComparison.Ordinal) && int.TryParse(attach["attach/".Length..], out int point):
                     {
-                        var attachIt = new AttachWorldObjectIntent(root.Id.LocalId, point);
+                        var chosen = root.Id;
+                        var attachIt = new AttachWorldObjectIntent(chosen.LocalId, point);
                         if (PointInUse?.Invoke(point) == true)
-                            Ask(Confirmations.ReplaceAttachment(() => _submit(attachIt)));
+                            // the question can outlast the region: there the same local number is another object
+                            Ask(Confirmations.ReplaceAttachment(() => { if (_world.Object(chosen) is not null) _submit(attachIt); }));
                         else
                             _submit(attachIt);
                     }

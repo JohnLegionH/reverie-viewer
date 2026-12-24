@@ -4,6 +4,7 @@
 using System.Numerics;
 using Viewer.Core.Actions;
 using Viewer.Core.Interaction;
+using Viewer.Core.Session;
 using Viewer.Core.World;
 using Viewer.Shell;
 using Xunit;
@@ -84,6 +85,22 @@ public class AttachAndSelfMenuTests
         var question = Assert.Single(asked);
         question.Responder!(new Viewer.Shell.Notifications.NotificationAnswer(Viewer.Shell.Notifications.Confirmations.Yes, ""));
         Assert.Equal(new AttachWorldObjectIntent(1, 6), Assert.Single(r.Sent));
+    }
+
+    [Fact]
+    public void A_replace_question_answered_after_the_region_changed_attaches_nothing()
+    {
+        var r = new WireRig();
+        r.Prim(1, new Vector3(50, 50, 30), Mine);
+        r.C.PointInUse = _ => true;
+        var asked = new List<Viewer.Shell.Notifications.Notification>();
+        r.C.ConfirmationRequested += asked.Add;
+        r.C.RightClick(r.Down(50, 50));
+        r.Sent.Clear();
+        Assert.True(r.C.Choose("attach/6"));
+        r.World.BeginRegion(new SimRef(257000UL << 32 | 256000UL, "There"), WireRig.Region);   // the same local number means another object there
+        Assert.Single(asked).Responder!(new Viewer.Shell.Notifications.NotificationAnswer(Viewer.Shell.Notifications.Confirmations.Yes, ""));
+        Assert.Empty(r.Sent);
     }
 
     // ---------------- the own avatar's menu ----------------
