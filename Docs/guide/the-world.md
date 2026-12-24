@@ -176,7 +176,7 @@ Personal Lighting lets you change the sky yourself.
 
 1. Choose **World > Environment > Personal Lighting...**.
 2. Click a colour box to change a colour: **Ambient**, **Blue Horizon**, **Blue Density**, **Sun Color** and **Cloud Color**.
-3. Move a slider: **Haze Horizon**, **Haze Density**, **Cloud Coverage**, **Cloud Scale**, **Brightness**, **Glow Size** and **Glow Focus**. The window scrolls to reach all of them.
+3. Move a slider: **Haze Horizon**, **Haze Density**, **Cloud Coverage**, **Cloud Scale**, **Brightness**, **Glow Size** and **Glow Focus**. The window has three columns: the colours and **Reset**, the sky sliders, and the two glow sliders.
 4. Every change shows at once, and only you see it.
 5. Press **Reset** to put the region's environment back.
 

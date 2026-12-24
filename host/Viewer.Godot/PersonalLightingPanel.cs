@@ -27,7 +27,7 @@ public static class PersonalLightingFeature
         var scroll = new ScrollContainer { Name = "personal_scroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         panel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         scroll.AddChild(panel);
-        shell.AddFloater(new FloaterSpec(FloaterId, "personal.title", new UiSize(420, 560), new UiSize(320, 280)), scroll);
+        shell.AddFloater(new FloaterSpec(FloaterId, "personal.title", new UiSize(660, 300), new UiSize(320, 280), OpensAtDefault: true), scroll);
         // what the window shows is read again each time it opens
         bool wasOpen = false;
         s.Floaters.Changed += () =>
@@ -40,7 +40,7 @@ public static class PersonalLightingFeature
     }
 }
 
-public sealed partial class PersonalLightingPanel : VBoxContainer
+public sealed partial class PersonalLightingPanel : HFlowContainer
 {
     private static readonly (PersonalField Field, string Key)[] Swatches =
     [
@@ -73,7 +73,11 @@ public sealed partial class PersonalLightingPanel : VBoxContainer
         _frame = frame;
         Name = "personal_lighting";
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        AddThemeConstantOverride("separation", 6);
+        AddThemeConstantOverride("h_separation", 12);
+        // three columns as in the official window: the colours and Reset, the sky, the sun's glow; one under another where narrow
+        var colours = Column("col_colours");
+        var sky = Column("col_sky");
+        var sun = Column("col_sun");
         foreach (var (field, key) in Swatches)
         {
             var row = new HBoxContainer { Name = "row_" + field };
@@ -85,7 +89,7 @@ public sealed partial class PersonalLightingPanel : VBoxContainer
             picker.ColorChanged += c => { if (!_syncing) _model.SetColour(f, new System.Numerics.Vector3(c.R, c.G, c.B)); };
             row.AddChild(label);
             row.AddChild(picker);
-            AddChild(row);
+            colours.AddChild(row);
             _pickers[field] = picker;
         }
         foreach (var (field, key) in Sliders)
@@ -95,7 +99,7 @@ public sealed partial class PersonalLightingPanel : VBoxContainer
             var label = new Label { Name = "label_" + field, Text = strings.Get(key) };
             label.AccessibilityName = label.Text;
             var line = new HBoxContainer();
-            var slider = new HSlider { Name = "slider_" + field, MinValue = min, MaxValue = max, Step = step, CustomMinimumSize = new Vector2(220, 24), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var slider = new HSlider { Name = "slider_" + field, MinValue = min, MaxValue = max, Step = step, CustomMinimumSize = new Vector2(150, 24), SizeFlagsHorizontal = SizeFlags.ExpandFill };
             slider.AccessibilityName = label.Text;
             var value = new Label { Name = "value_" + field, CustomMinimumSize = new Vector2(52, 0), HorizontalAlignment = HorizontalAlignment.Right };
             value.AccessibilityName = label.Text;
@@ -105,14 +109,22 @@ public sealed partial class PersonalLightingPanel : VBoxContainer
             line.AddChild(value);
             box.AddChild(label);
             box.AddChild(line);
-            AddChild(box);
+            (field is PersonalField.GlowSize or PersonalField.GlowFocus ? sun : sky).AddChild(box);
             _sliders[field] = (slider, value);
         }
         ResetButton = new Button { Name = "reset", Text = strings.Get("personal.reset") };
         ResetButton.AccessibilityName = ResetButton.Text;
         ResetButton.Pressed += () => { _model.Reset(); Refresh(); };
-        AddChild(ResetButton);
+        colours.AddChild(ResetButton);
         Refresh();
+    }
+
+    private VBoxContainer Column(string name)
+    {
+        var column = new VBoxContainer { Name = name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        column.AddThemeConstantOverride("separation", 6);
+        AddChild(column);
+        return column;
     }
 
     /// <summary>Shows what is in force: what the window has set, else what the sky frame in use has.</summary>
