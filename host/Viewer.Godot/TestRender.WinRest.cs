@@ -63,6 +63,17 @@ public partial class TestRender
             foreach (var name in controls)
                 if (all.Count(c => c.Name == name) is var n && n != 1)
                     _failures.Add($"{id}: the control '{name}' is there {n} times");
+            if (id == AddonsPanel.FloaterId)
+            {
+                // each job's list and each add-on's switch, details and permissions, once
+                foreach (var (holder, parts) in new[] { ("job_ao", new[] { "choice" }), ("job_rlv", new[] { "choice" }),
+                             ("addon_ao", new[] { "on", "details", "permissions" }), ("addon_rlv", new[] { "on", "details", "permissions" }) })
+                    foreach (var part in parts)
+                        if (all.FirstOrDefault(c => c.Name == holder)?.FindChildren("*", "Control", true, false).Count(c => c.Name == part) is var n && n != 1)
+                            _failures.Add($"{id}: '{holder}' has '{part}' {n ?? 0} times");
+            }
+            foreach (var name in sideBySide.Where(name => all.All(c => c.Name != name)))
+                _failures.Add($"{id}: the group '{name}' is not there");
             var groups = sideBySide.Select(n => all.FirstOrDefault(c => c.Name == n)).OfType<Control>().Select(c => c.GetGlobalRect()).ToList();
             for (int i = 1; i < groups.Count; i++)
                 if (groups[i].Position.X < groups[i - 1].End.X)
