@@ -9,6 +9,7 @@ using LibreMetaverse.Packets;
 using OpenSimNGC.Appearance.Baking;
 using Viewer.Core.Appearance;
 using Viewer.Core.Diagnostics;
+using Viewer.Core.Session;
 using BakeKind = OpenSimNGC.Appearance.Baking.WearableKind;
 using TextureSlot = OpenSimNGC.Appearance.Baking.TextureSlot;
 
@@ -179,9 +180,9 @@ internal sealed partial class LmvTransport
     }
 
     /// <summary>Puts one AgentSetAppearance on the wire for <paramref name="look"/>. Only called through the controller's TrySend.</summary>
-    private bool SendLook(PreparedLook look)
+    internal bool SendLook(PreparedLook look)
     {
-        if (_disposed || !_client.Network.Connected)
+        if (_disposed || (LookProbe is null && !_client.Network.Connected))
             return false;
         _lastLook = look;
         var m = SetAppearanceBuilder.Build(look, ++_appearanceSerial, SelfReportedHeight());
@@ -196,10 +197,27 @@ internal sealed partial class LmvTransport
             te.CreateFace((uint)face).TextureID = new UUID(id);
         set.ObjectData.TextureEntry = te.GetBytes();
         set.WearableData = m.Cache.Select(c => new AgentSetAppearancePacket.WearableDataBlock { TextureIndex = c.TextureIndex, CacheID = new UUID(c.CacheId) }).ToArray();
-        _client.Network.SendPacket(set);
+        if (LookProbe is { } probe)
+            probe(set);
+        else
+            _client.Network.SendPacket(set);
         _log.Info("bake.sent", CoreLog.F("serial", m.Serial), CoreLog.F("bakes", m.Faces.Count), CoreLog.F("params", m.VisualParams.Length));
+        ShowOwnLook(te, m.VisualParams);
         return true;
     }
+
+    /// <summary>A region that does not bake relays the look to everyone but its sender, so what was just sent is taken here as our own
+    /// appearance; without this the viewer draws itself from whatever the region stored before this login.</summary>
+    private void ShowOwnLook(Primitive.TextureEntry te, byte[] visualParams)
+    {
+        var faces = te.FaceTextures.Select(f => f?.TextureID ?? UUID.Zero)
+            .Select(id => id == UUID.Zero || id == AppearanceManager.DEFAULT_AVATAR_TEXTURE ? Guid.Empty : id.Guid);
+        var own = new Viewer.Core.World.AvatarAppearanceData(_client.Self.AgentID.Guid, [.. faces], new Viewer.Core.World.VisualParamSet(visualParams, _wireOrder), 0, 0);
+        Raise(new AvatarAppearanceReceived(MapOrNull(_client.Network.CurrentSim), own));
+    }
+
+    /// <summary>For tests: takes the message in place of the wire (and in place of being connected).</summary>
+    internal Action<AgentSetAppearancePacket>? LookProbe;
 
     /// <summary>The height the region reports for our own avatar (its object's Z scale), when it has told us.</summary>
     private float? SelfReportedHeight()
