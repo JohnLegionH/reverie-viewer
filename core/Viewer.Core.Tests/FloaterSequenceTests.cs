@@ -64,6 +64,13 @@ public class FloaterSequenceTests
         // where a move or resize left a window, which it shows until something places it again (the person's place may be larger:
         // a size the view was squeezing when they moved it is still theirs)
         private readonly Dictionary<string, UiRect> _left = new();
+        // what each window's content last measured (in this run of the viewer)
+        private readonly Dictionary<string, UiSize> _needs = new();
+        // whether this step placed the open windows again, and the one it restored from its title bar
+        private bool _placedAll;
+        // the size each moved window was last judged right at: it keeps it until something places it again
+        private readonly Dictionary<string, UiRect> _judged = new();
+        private string? _restored;
         private SettingsFloaterPlaces _places = null!;
         private FloaterManager _m = null!;
         private UiRect _view = Views[0];
@@ -89,6 +96,7 @@ public class FloaterSequenceTests
                 _m.Register(spec);
             _grown.Clear();
             _left.Clear();
+            _needs.Clear();
             Dock();
         }
 
@@ -105,9 +113,13 @@ public class FloaterSequenceTests
             for (_step = 1; _step <= Steps; _step++)
             {
                 var (view, dock) = (_view, _dock);
+                _restored = null;
+                var bars = Specs.Select(s => s.Id).Where(_m.IsMinimized).ToArray();
                 Step();
+                _restored = bars.FirstOrDefault(id => _m.IsOpen(id) && !_m.IsMinimized(id));
                 // a view or a dock that changed has placed every window again: none still shows where a move left it
-                if (view != _view || dock != _dock)
+                _placedAll = view != _view || dock != _dock;
+                if (_placedAll)
                     _left.Clear();
                 Check();
             }
@@ -139,7 +151,10 @@ public class FloaterSequenceTests
                 case 7: _m.SavePlaces(); Load(); break;
                 case 8: _m.Toggle(id); break;
                 case 12:
-                    bool grew = _m.FitToContent(id, _random.Next(100, 1400), _random.Next(100, 1400));
+                    var need = new UiSize(_random.Next(100, 1400), _random.Next(100, 1400));
+                    if (_m.IsOpen(id))
+                        _needs[id] = need;
+                    bool grew = _m.FitToContent(id, need.W, need.H);
                     Assert.False(grew && _sized.Contains(id), $"seed {_seed} step {_step}: contents grew {id}, whose size was dragged");
                     if (grew && _dragged.ContainsKey(id))
                         _grown[id] = _m.RectOf(id)!.Value;
@@ -210,7 +225,17 @@ public class FloaterSequenceTests
                         {
                             _grown.Remove(id);
                             _left.Remove(id);
-                            Assert.True(r == own, $"{at}: shown {r}, dragged {place}");
+                            // the person's place, grown to what the content last measured as far as the view and the dock allow
+                            var full = own;
+                            if (_needs.TryGetValue(id, out var need))
+                                full = own with { W = Math.Max(own.W, Math.Min(need.W, _view.W)), H = Math.Max(own.H, Math.Min(need.H, _m.FitHeight)) };
+                            bool grownNow = r.W == full.W && r.H == full.H && (r.H > own.H || r.Y == own.Y) && (r.W > own.W || r.X == own.X);
+                            // one that was only moved shows everything whenever it has just been placed again or restored
+                            if (!_sized.Contains(id) && (_placedAll || _restored == id))
+                                Assert.True(grownNow, $"{at}: shown {r}, moved to {place}, content needs {full.W}x{full.H}");
+                            else
+                                Assert.True(r == own || grownNow || (_judged.TryGetValue(id, out var was) && r == was), $"{at}: shown {r}, dragged {place}");
+                            _judged[id] = r;
                         }
                     }
                     if (!_m.IsOpen(id))

@@ -134,7 +134,7 @@ public partial class ShellRoot : Control
             AddFrame(spec);
         shell.Floaters.Changed += SyncFloaters;
         // a window is made large enough for its content each time it opens, so a closed one is measured again at its next opening
-        shell.Floaters.Closed += id => { _fitted.Remove(id); _fitDue.Remove(id); _resizeEnded.Remove(id); };
+        shell.Floaters.Closed += id => { _fitted.Remove(id); _fits.Cancel(id); _resizeEnded.Remove(id); };
 
         ModalLayer = new Control { Name = "modal_layer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 200 };
         ModalLayer.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -757,13 +757,13 @@ public partial class ShellRoot : Control
         }
         _frames[spec.Id] = frame;
         // contents that arrive after a window was sized for them size it again, a few frames on
-        frame.ContentGrew += () => { if (Shell.Floaters.IsOpen(spec.Id)) _fitDue.TryAdd(spec.Id, Engine.GetProcessFrames() + FitAfterFrames); };
+        frame.ContentGrew += () => { if (Shell.Floaters.IsOpen(spec.Id)) _fits.ScheduleUnlessWaiting(spec.Id, Engine.GetProcessFrames()); };
         frame.EdgeDragEnded += () =>
         {
             if (!Shell.Floaters.IsOpen(spec.Id))
                 return;
             _resizeEnded.Add(spec.Id);
-            _fitDue[spec.Id] = Engine.GetProcessFrames() + FitAfterFrames;
+            _fits.Schedule(spec.Id, Engine.GetProcessFrames());
         };
         _floaterLayer.AddChild(frame);
     }
@@ -839,28 +839,17 @@ public partial class ShellRoot : Control
 
     // windows opened this run that are measured for their content a few frames after they first show: on the first frame wrapped
     // text has no width yet and asks for far more height than it will take
-    private readonly Dictionary<string, ulong> _fitDue = new();
+    private readonly WindowFitQueue _fits = new();
     // of those, the ones whose edge the person has just let go of
     private readonly HashSet<string> _resizeEnded = new();
-    private const ulong FitAfterFrames = 3;
 
     private void FitOpenedWindows()
     {
-        if (_fitDue.Count == 0)
-            return;
-        ulong now = Engine.GetProcessFrames();
-        foreach (var (id, due) in _fitDue.ToArray())
+        // measuring shows each page of a tabbed window in turn: not while a button is down on one
+        foreach (var id in _fits.Take(Engine.GetProcessFrames(), id => _frames.TryGetValue(id, out var pressed) && pressed.Held, Shell.Floaters.IsMinimized))
         {
-            if (now < due)
-                continue;
-            // measuring shows each page of a tabbed window in turn: not while a button is down on one
-            if (_frames.TryGetValue(id, out var pressed) && pressed.Held)
-                continue;
-            _fitDue.Remove(id);
             if (Shell.Floaters.IsOpen(id) && _frames.TryGetValue(id, out var frame))
             {
-                if (Shell.Floaters.IsMinimized(id))
-                    continue;
                 float least = frame.NeededSize(shortLists: true).Y;
                 var need = frame.NeededSize();
                 if (_resizeEnded.Remove(id))
@@ -887,7 +876,7 @@ public partial class ShellRoot : Control
             // a window opens big enough for its content when the main view has room (every time it opens, measured once it has laid out);
             // where it has not, or after a drag made it smaller, the content scrolls and the window says so
             if (_fitted.Add(open[i].Id))
-                _fitDue[open[i].Id] = Engine.GetProcessFrames() + FitAfterFrames;
+                _fits.Schedule(open[i].Id, Engine.GetProcessFrames());
             f.ShowMinimized();
             f.Position = new Vector2(open[i].Rect.X, open[i].Rect.Y);
             f.Size = new Vector2(open[i].Rect.W, f.Minimized ? FloaterFrame.TitleBarHeight : open[i].Rect.H);

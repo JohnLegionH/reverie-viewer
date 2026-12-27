@@ -415,10 +415,9 @@ public sealed class FloaterManager
             var (id, now) = _open[i];
             var wanted = _wanted.GetValueOrDefault(id, now);
             var rect = IsMinimized(id) ? Clamp(_specs[id], wanted) : Shown(id, wanted);
-            // a window the viewer placed is grown again to its contents, where the view has come to have more room; one the
-            // person placed goes back to their place
-            if (!_dragged.Contains(id))
-                rect = Grown(id, rect);
+            // grown again to its contents, where the view has come to have more room: from the person's place, when they moved it
+            // (one whose size they set while something did not show is left as they made it)
+            rect = Grown(id, rect);
             changed |= rect != now;
             _open[i] = (id, rect);
         }
@@ -627,9 +626,8 @@ public sealed class FloaterManager
         {
             bool unchanged = before.Bounds == _bounds && before.DockTop == _restingTop;
             var rect = unchanged ? before.Shown : Shown(id, before.Wanted);
-            // placed again as an open window is: one the viewer placed grows to its contents where there is more room now
-            if (!unchanged && !_dragged.Contains(id))
-                rect = Grown(id, rect);
+            // placed again as an open window is: grown to its contents, which may have grown while it was a title bar
+            rect = Grown(id, rect);
             _open[at] = (id, rect);
             _wanted[id] = before.Wanted;
         }
