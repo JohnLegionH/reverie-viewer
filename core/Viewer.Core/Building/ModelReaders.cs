@@ -159,7 +159,10 @@ public static class GltfReader
         // what a node, a mesh and an accessor say is read once: finding a property walks the object, and each may be used many times
         private sealed record NodeInfo(Matrix4x4 Local, string Name, int? Mesh, int? Skin, int[] Children);
 
-        private sealed record Primitive(int Mode, int? Position, int? Normal, int? Uv, int? Joints, int? Weights, int? Indices, int Material);
+        private sealed record Primitive(int Mode, int? Position, int? Normal, int? Uv, (int Joints, int Weights)[] Sets, bool Skinned, int? Indices, int Material);
+
+        /// <summary>The most joint and weight sets (four influences each) a vertex is read with.</summary>
+        private const int MaxInfluenceSets = 16;
 
         private sealed record MeshInfo(string Name, Primitive[] Primitives);
 
@@ -187,10 +190,13 @@ public static class GltfReader
             {
                 _work.Spend(1);
                 int mode = Int(p, "mode") ?? 4;
-                if (mode != 4) { primitives.Add(new(mode, null, null, null, null, null, null, -1)); continue; }
+                if (mode != 4) { primitives.Add(new(mode, null, null, null, [], false, null, -1)); continue; }
                 var a = p.GetProperty("attributes");
-                primitives.Add(new(mode, Int(a, "POSITION"), Int(a, "NORMAL"), Int(a, "TEXCOORD_0"), Int(a, "JOINTS_0"), Int(a, "WEIGHTS_0"),
-                    Int(p, "indices"), Int(p, "material") ?? -1));
+                var sets = new List<(int, int)>();
+                while (sets.Count < MaxInfluenceSets && Int(a, $"JOINTS_{sets.Count}") is { } j && Int(a, $"WEIGHTS_{sets.Count}") is { } w)
+                    sets.Add((j, w));
+                primitives.Add(new(mode, Int(a, "POSITION"), Int(a, "NORMAL"), Int(a, "TEXCOORD_0"), [.. sets],
+                    Int(a, "JOINTS_0") is not null || Int(a, "WEIGHTS_0") is not null, Int(p, "indices"), Int(p, "material") ?? -1));
             }
             return _meshInfos[index] = new MeshInfo(Name(mesh), [.. primitives]);
         }
@@ -235,8 +241,7 @@ public static class GltfReader
                 _work.Spend(1);
                 if (prim.Mode != 4)
                     continue;   // points, lines and strips carry no triangles a prim can use
-                bool hasJoints = prim.Joints is not null, hasWeights = prim.Weights is not null;
-                if (rig is null && (hasJoints || hasWeights)) { _refusal = ModelRefusals.Rigged; return null; }
+                if (rig is null && prim.Skinned) { _refusal = ModelRefusals.Rigged; return null; }
                 if (prim.Position is not { } pa)
                     continue;
                 var pos = Floats(pa, 3);
@@ -256,13 +261,15 @@ public static class GltfReader
                 }
                 int baseVertex = acc.P.Count / 3;
                 _work.Spend((long)nv + idx.Length);
-                float[]? joints = null, weights = null;
-                if (skin is not null && hasJoints && hasWeights)
+                var sets = new List<(float[] Joints, float[] Weights)>();
+                foreach (var (joints, weights) in skin is null ? [] : prim.Sets)
                 {
-                    joints = Joints(prim.Joints!.Value);
-                    weights = Floats(prim.Weights!.Value, 4);
+                    var j = Joints(joints);
+                    var w = Floats(weights, 4);
                     if (_refusal is not null) return null;
-                    if (joints!.Length < nv * 4L || weights!.Length < nv * 4L) { _refusal = ModelRefusals.SkinInvalid; _detail = name; return null; }
+                    if (j!.Length < nv * 4L || w!.Length < nv * 4L) { _refusal = ModelRefusals.SkinInvalid; _detail = name; return null; }
+                    _work.Spend(nv);
+                    sets.Add((j, w));
                 }
                 for (int v = 0; v < nv; v++)
                 {
@@ -275,14 +282,19 @@ public static class GltfReader
                     else { acc.U.Add(0); acc.U.Add(0); }
                     if (skin is null) continue;
                     var influences = new List<(int, float)>(4);
-                    for (int k = 0; joints is not null && k < 4; k++)
-                    {
-                        float joint = joints[v * 4 + k], weight = weights![v * 4 + k];
-                        if (!(weight > 0) || !float.IsFinite(weight)) continue;
-                        if (joint >= skin.Names.Length) { _refusal = ModelRefusals.SkinInvalid; _detail = name; return null; }
-                        influences.Add(((int)joint, weight));
-                    }
-                    acc.W.Add([.. influences]);
+                    foreach (var (joints, weights) in sets)
+                        for (int k = 0; k < 4; k++)
+                        {
+                            float joint = joints[v * 4 + k], weight = weights[v * 4 + k];
+                            if (!(weight > 0) || !float.IsFinite(weight)) continue;
+                            if (joint >= skin.Names.Length) { _refusal = ModelRefusals.SkinInvalid; _detail = name; return null; }
+                            int same = influences.FindIndex(i => i.Item1 == (int)joint);
+                            if (same < 0) influences.Add(((int)joint, weight));
+                            else influences[same] = ((int)joint, influences[same].Item2 + weight);
+                        }
+                    // the four strongest of all the sets; only their joints count as used
+                    acc.W.Add(influences.Count > ModelWeights.PerVertex
+                        ? influences.OrderByDescending(i => i.Item2).Take(ModelWeights.PerVertex).ToArray() : [.. influences]);
                 }
                 for (int t = 0; t + 2 < idx.Length; t += 3)
                 {
