@@ -237,10 +237,18 @@ public sealed partial class EditController
         Changed?.Invoke();
     }
 
-    /// <summary>The agent is in another region: the selection and what still waits to be sent name objects by the old region's local
-    /// numbers, so both are dropped. Nothing is sent: a deselect would reach the new region.</summary>
+    /// <summary>The agent is in another region: the selection, what still waits to be sent, a handle drag under way and the copies still
+    /// awaited belong to the old region's local numbers and places, so all are dropped. Nothing is sent: a deselect would reach the
+    /// new region.</summary>
     public void RegionLeft()
     {
+        _manip = null;
+        _turned = null;
+        _held = null;
+        _snapScene = null;
+        _snapLines = [];
+        _copiesAt.Clear();
+        _mirrorCopy = null;
         _faceSelection.Clear();
         _takes.Clear();
         _drops.Clear();

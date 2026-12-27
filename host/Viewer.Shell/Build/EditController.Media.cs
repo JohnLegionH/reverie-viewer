@@ -95,7 +95,7 @@ public sealed partial class EditController
     private string _removeKey = "";
 
     /// <summary>The selected faces as text, to tell whether the selection is still the one a question or a pending Remove was about.</summary>
-    public string MediaSelectionKey() => string.Join(";", FaceTargets().Select(t => $"{t.Prim.Id.Epoch}.{t.Prim.Id.LocalId}:{string.Join(",", t.Faces.OrderBy(f => f))}"));
+    public string MediaSelectionKey() => string.Join(";", FaceTargets().Select(t => $"{t.Prim.Id.Epoch}.{t.Prim.FullId}:{string.Join(",", t.Faces.OrderBy(f => f))}"));
     private long _removeDeadline;
 
     /// <summary>Checks the pending Remove against what the region now holds. Done and Failed are reported once, then the state is None.</summary>

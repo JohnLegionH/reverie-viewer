@@ -839,6 +839,8 @@ public sealed class InteractionController
     public void RegionLeft()
     {
         _grab = null;
+        _pendingBuy = null;   // the details asked for are of an object in the region left
+        _pendingPay = null;
         _menuPick = null;
         _menuChoiceKeepsSelection = false;
         if (_selected is null && Properties is null && Menu == MenuKind.None)

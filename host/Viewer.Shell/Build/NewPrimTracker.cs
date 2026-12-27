@@ -30,6 +30,9 @@ public sealed class NewPrimTracker
     /// <summary>Creates sent and not yet seen.</summary>
     public int Waiting { get; private set; }
 
+    /// <summary>The agent has left the region the boxes were asked of: none of them is waited for.</summary>
+    public void Forget() => Waiting = 0;
+
     /// <summary>A create was sent.</summary>
     public void Expect() => Waiting++;
 

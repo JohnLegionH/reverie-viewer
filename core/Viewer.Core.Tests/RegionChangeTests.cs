@@ -224,6 +224,96 @@ public class RegionChangeTests
         Assert.DoesNotContain("ic.Deselect()", host);   // that would tell the region entered about an object of the region left
     }
 
+    private const uint Movable = Mine | ObjectFlagBits.Move;
+
+    /// <summary>Local number 1 selected in Build at home, with the same number standing for another object next door.</summary>
+    private static async Task<Rig> SelectedInBuild()
+    {
+        var r = await Rig.Start();
+        r.Prim(Home, Movable);
+        r.Prim(East, Movable);
+        r.Edit.SelectMany([1u], shift: false);
+        Assert.Equal([1u], r.Edit.Selection);
+        return r;
+    }
+
+    private static void Leave(Rig r)
+    {
+        r.Walk();
+        r.Edit.RegionLeft();
+        r.C.RegionLeft();
+        r.Sent.Clear();
+    }
+
+    [Fact]
+    public async Task A_handle_held_across_a_border_moves_nothing_in_the_region_entered()
+    {
+        using var r = await SelectedInBuild();
+        Assert.True(r.Edit.BeginManip());
+        Assert.True(r.Edit.ManipMove(new Vector3(1, 0, 0)));
+        Leave(r);
+        Assert.False(r.Edit.ManipMove(new Vector3(2, 0, 0)));
+        Assert.Empty(r.Sent);
+    }
+
+    [Fact]
+    public async Task A_copy_still_awaited_is_not_looked_for_in_the_region_entered()
+    {
+        using var r = await SelectedInBuild();
+        r.Edit.ToggleBuild();   // copies are only looked for while building
+        r.Edit.Duplicate();
+        Assert.NotEmpty(r.Sent);
+        Leave(r);
+        r.Prim(East, Movable | ObjectFlagBits.CreateSelected);
+        r.Edit.CopyArrived(r.S.World.Snapshot().Objects.Values.Single());
+        Assert.Empty(r.Edit.Selection);
+    }
+
+    [Fact]
+    public async Task A_removal_question_about_media_tells_the_two_regions_objects_apart()
+    {
+        using var r = await SelectedInBuild();
+        string asked = r.Edit.MediaSelectionKey();
+        Assert.NotEqual("", asked);
+        Leave(r);
+        r.Edit.SelectMany([1u], shift: false);
+        Assert.NotEqual(asked, r.Edit.MediaSelectionKey());
+    }
+
+    [Fact]
+    public async Task A_purchase_still_waiting_for_its_details_opens_no_window_in_the_region_entered()
+    {
+        using var r = await Rig.Start();
+        r.T.Raise(new ObjectUpdated(Home, new PrimData(1, G(1), 0, 0, new Vector3(50, 50, 30), Quaternion.Identity, new Vector3(2, 2, 2),
+            Interaction: new PrimInteraction(ClickAction.Buy, 0)), false, null));
+        r.Prim(East, Mine);
+        r.C.LeftDown(r.Down());
+        Leave(r);
+        r.C.RightClick(r.Down());
+        r.C.Receive(new ObjectPropertiesReceived(G(2), "Box", "", G(9), G(9), Guid.Empty, null,
+            PermissionBits.Transfer | PermissionBits.Copy | PermissionBits.Modify, 0, 0, 5, true, SaleTypes.Original));
+        Assert.Null(r.C.Offer);
+    }
+
+    [Fact]
+    public void A_box_asked_for_before_leaving_is_not_waited_for_after()
+    {
+        var tracker = new NewPrimTracker(_ => new ActionResult(ActionStatus.Sent, 1), () => Viewer.Core.Building.NewPrimDefaults.Default);
+        tracker.Expect();
+        tracker.Forget();
+        Assert.Equal(0, tracker.Waiting);
+    }
+
+    [Fact]
+    public void The_viewer_lets_go_of_the_drag_the_menu_and_the_awaited_box_on_leaving()
+    {
+        string host = Host("Main.Interact.cs");
+        int from = host.IndexOf("private void RegionLeft(", StringComparison.Ordinal);
+        string left = host[from..host.IndexOf("private void TrackText(", from, StringComparison.Ordinal)];
+        foreach (var line in new[] { "_handleDrag = null;", "_heldHandleStep = null;", "_heldMoveCopyFrom = null;", "_newPrims?.Forget();", "_interactUi?.Menu.Close();" })
+            Assert.Contains(line, left);
+    }
+
     [Fact]
     public async Task Picking_and_build_use_the_region_entered_after_a_walk()
     {

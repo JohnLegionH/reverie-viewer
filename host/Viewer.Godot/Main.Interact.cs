@@ -244,9 +244,14 @@ public partial class Main
     private void RegionLeft(ViewerSession? session)
     {
         _edit?.RegionLeft();
+        _handleDrag = null;   // a drag, and its step held for a copy, would move what has the same number here
+        _heldHandleStep = null;
+        _heldMoveCopyFrom = null;
+        _newPrims?.Forget();
         if (session is null || _interact is not { } ic || _interactFor != session)
             return;
         ic.RegionLeft();
+        _interactUi?.Menu.Close();
         var world = session.World;
         if (ReferenceEquals(world, _interactWorld))
             return;   // the same world begun anew (a teleport) says so itself, and the texts go with that
