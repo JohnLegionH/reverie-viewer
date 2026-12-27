@@ -31,9 +31,11 @@ public sealed class EditMediaControllerTests
         public bool Service = true;
     }
 
-    private static Rig Make(uint flags = Own, bool service = true)
+    private static Rig Make(uint flags = Own, bool service = true, int visits = 1)
     {
         var world = new WorldState(new CoreLog(new ListSink(), "test"));
+        for (int i = 1; i < visits; i++)
+            world.BeginRegion(new SimRef(257000UL << 32 | 256000UL, "There"), new RegionInfo("There", 1001, 1000, 256, 256, false));
         world.BeginRegion(Sim, new RegionInfo("Here", 1000, 1000, 256, 256, false));
         world.ApplyObject(Sim, new PrimData(7, BoxId, 0, 0, new Vector3(10, 10, 30), Quaternion.Identity, new Vector3(1, 1, 1), Interaction: new PrimInteraction(0, flags)));
         var rig = new Rig { C = null!, Service = service };
@@ -46,6 +48,17 @@ public sealed class EditMediaControllerTests
         rig.C.SelectMany([7u], shift: false);
         rig.Sent.Clear();
         return rig;
+    }
+
+    [Fact]
+    public void The_same_local_number_in_another_region_is_not_the_selection_a_question_was_about()
+    {
+        var here = Make();
+        var there = Make(visits: 2);   // the next region: the same local number, another object
+        here.C.SelectFaceIndexes([1]);
+        there.C.SelectFaceIndexes([1]);
+        Assert.NotEqual("", here.C.MediaSelectionKey());
+        Assert.NotEqual(here.C.MediaSelectionKey(), there.C.MediaSelectionKey());
     }
 
     [Fact]

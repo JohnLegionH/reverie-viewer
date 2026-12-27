@@ -333,6 +333,30 @@ public class ObjectTradeTests
     }
 
     [Fact]
+    public void A_buy_confirmed_after_the_region_changed_buys_nothing()
+    {
+        var r = new Rig();
+        r.Prim(1, new Vector3(10, 10, 30), new PrimInteraction(ClickAction.Buy, 0));
+        r.C.LeftDown(r.Down(10, 10));
+        r.C.Receive(Props(1, "Hat", Seller, All, SaleTypes.Original, 5));
+        r.World.BeginRegion(new SimRef(257000UL << 32 | 256000UL, "There"), Region);   // the same local number is another object there
+        Assert.False(r.C.ConfirmBuy());
+        Assert.DoesNotContain(r.Sent, i => i is BuyObjectIntent);
+    }
+
+    [Fact]
+    public void Contents_copied_after_the_region_changed_copy_nothing()
+    {
+        var r = new Rig();
+        r.ClickOpenable();
+        r.C.Receive(new TaskInventoryReceived(G(1), [Item("a", Me, All)]));
+        r.C.Receive(Props(1, "Script Shop", Me, All, 0, 0));
+        r.World.BeginRegion(new SimRef(257000UL << 32 | 256000UL, "There"), Region);
+        Assert.False(r.C.CopyContents(wear: false));
+        Assert.DoesNotContain(r.Sent, i => i is CopyContentsIntent);
+    }
+
+    [Fact]
     public void Cancelling_drops_the_offer()
     {
         var r = new Rig();

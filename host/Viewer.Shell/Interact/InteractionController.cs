@@ -186,13 +186,13 @@ public sealed class InteractionController
     /// else the inventory root; the items are worn once they arrive). False when nothing was sent: not ready, or the items may not be copied.</summary>
     public bool CopyContents(bool wear)
     {
-        if (!CanCopyContents || Contents is not { } c || Properties is not { } p)
-            return false;
+        if (!CanCopyContents || Contents is not { } c || Properties is not { } p || ObjectByFullId(c.ObjectId) is not { } now)
+            return false;   // the object is not here any more (another region, or gone): its local number is not to be used
         var items = c.Items!;
-        bool owned = ObjectByFullId(c.ObjectId) is { Interaction: { } i } && (i.Flags & ObjectFlagBits.YouOwner) != 0;
+        bool owned = now is { Interaction: { } i } && (i.Flags & ObjectFlagBits.YouOwner) != 0;
         if (!ObjectContents.Plan(items, _self, owned).Accepted)
             return false;
-        return _submit(new CopyContentsIntent(c.LocalId, c.ObjectId, p.Name, wear, items.Select(x => x.ItemId).ToArray())).Status == ActionStatus.Sent;
+        return _submit(new CopyContentsIntent(now.Id.LocalId, c.ObjectId, p.Name, wear, items.Select(x => x.ItemId).ToArray())).Status == ActionStatus.Sent;
     }
 
     private ObjectState? ObjectByFullId(Guid id) => _world.Snapshot().Objects.Values.FirstOrDefault(o => o.FullId == id);
@@ -204,6 +204,11 @@ public sealed class InteractionController
             return false;
         Offer = null;
         _pendingBuy = null;
+        if (_world.Object(_offered) is null)
+        {
+            Changed?.Invoke();
+            return false;   // confirmed in another region: the local number there is another object, and buying it would cost money
+        }
         bool sent = _submit(new BuyObjectIntent(offer.LocalId, offer.SaleType, offer.Price)).Status == ActionStatus.Sent;
         Changed?.Invoke();
         return sent;
@@ -263,6 +268,8 @@ public sealed class InteractionController
         ResolveBuy();
     }
 
+    private ObjectId _offered;
+
     private void ResolveBuy()
     {
         if (_pendingBuy is not { } id || Properties is not { } p || _world.Object(id) is not { } root || root.FullId != p.ObjectId)
@@ -274,6 +281,7 @@ public sealed class InteractionController
             return;
         }
         byte type = ObjectSale.TypeOf(p);
+        _offered = id;
         Offer = new BuyOffer(p.ObjectId, id.LocalId, p.Name, type, p.SalePrice, true);
         if (type == SaleTypes.Contents)
         {
@@ -348,8 +356,11 @@ public sealed class InteractionController
         if (set.Count == 0)
             return;
         var roots = set.Select(s => s.Root).Distinct().ToArray();
+        int visit = _world.Epoch;
         void Go()
         {
+            if (_world.Epoch != visit)
+                return;   // answered in another region: there the same local numbers are other objects
             foreach (var root in roots)
                 _submit(new DeleteObjectIntent(root));
             ObjectsDeleted?.Invoke(roots);
@@ -654,16 +665,17 @@ public sealed class InteractionController
                         break;
                     case "drop" when root.AttachmentPoint is not null && root.WearerAgentId == _self:
                     {
-                        uint rootId = root.Id.LocalId;
-                        Ask(Confirmations.Drop(() => _submit(new DropAttachmentIntent(rootId))));
+                        var asked = root.Id;
+                        // the question can outlast the region (here and below): there the same local number is another object
+                        Ask(Confirmations.Drop(() => { if (_world.Object(asked) is not null) _submit(new DropAttachmentIntent(asked.LocalId)); }));
                         break;
                     }
                     case "block": _social.Block?.Invoke(MuteKind.Object, root.FullId); break;
                     case "unblock": _social.Unblock?.Invoke(MuteKind.Object, root.FullId); break;
                     case "return" when Viewer.Core.Building.BuildRules.CanReturn(root.AttachmentPoint is not null):
                     {
-                        uint rootId = root.Id.LocalId;
-                        Ask(Confirmations.Return(() => _submit(new ReturnObjectsIntent([rootId]))));
+                        var asked = root.Id;
+                        Ask(Confirmations.Return(() => { if (_world.Object(asked) is not null) _submit(new ReturnObjectsIntent([asked.LocalId])); }));
                         break;
                     }
                     case var attach when attach.StartsWith("attach/", StringComparison.Ordinal) && int.TryParse(attach["attach/".Length..], out int point):
@@ -671,7 +683,6 @@ public sealed class InteractionController
                         var chosen = root.Id;
                         var attachIt = new AttachWorldObjectIntent(chosen.LocalId, point);
                         if (PointInUse?.Invoke(point) == true)
-                            // the question can outlast the region: there the same local number is another object
                             Ask(Confirmations.ReplaceAttachment(() => { if (_world.Object(chosen) is not null) _submit(attachIt); }));
                         else
                             _submit(attachIt);

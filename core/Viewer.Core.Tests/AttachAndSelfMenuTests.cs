@@ -103,6 +103,65 @@ public class AttachAndSelfMenuTests
         Assert.Empty(r.Sent);
     }
 
+    // The other questions that name an object: each is answered in another region, where the same local number is another object.
+
+    private static readonly SimRef There = new(257000UL << 32 | 256000UL, "There");
+
+    private static Viewer.Shell.Notifications.Notification AskedOnTheGround(WireRig r, string entry)
+    {
+        r.Prim(1, new Vector3(50, 50, 30), new PrimInteraction(0, 0));
+        Viewer.Shell.Notifications.Notification? asked = null;
+        r.C.ConfirmationRequested += n => asked = n;
+        r.C.RightClick(r.Down(50, 50));
+        r.Sent.Clear();
+        Assert.True(r.C.Choose(entry));
+        return asked!;
+    }
+
+    private static void Yes(Viewer.Shell.Notifications.Notification question) =>
+        question.Responder!(new Viewer.Shell.Notifications.NotificationAnswer(Viewer.Shell.Notifications.Confirmations.Yes, ""));
+
+    [Fact]
+    public void A_return_question_answered_after_the_region_changed_returns_nothing()
+    {
+        var r = new WireRig();
+        var question = AskedOnTheGround(r, "return");
+        r.World.BeginRegion(There, WireRig.Region);
+        Yes(question);
+        Assert.Empty(r.Sent);
+    }
+
+    [Fact]
+    public void A_delete_question_answered_after_the_region_changed_deletes_nothing()
+    {
+        var r = new WireRig();
+        var asked = new List<Viewer.Shell.Notifications.Notification>();
+        var deleted = 0;
+        r.C.ConfirmationRequested += asked.Add;
+        r.C.ObjectsDeleted += _ => deleted++;
+        r.C.DeleteObjects([(1, ObjectFlagBits.YouOwner | ObjectFlagBits.Modify), (2, ObjectFlagBits.YouOwner | ObjectFlagBits.Modify)]);
+        r.World.BeginRegion(There, WireRig.Region);
+        Yes(Assert.Single(asked));
+        Assert.Empty(r.Sent);
+        Assert.Equal(0, deleted);
+    }
+
+    [Fact]
+    public void A_drop_question_answered_after_the_region_changed_drops_nothing()
+    {
+        var r = new WireRig();
+        r.C.SelfHooks = new SelfHooks(() => { }, () => { }, () => [], _ => { }, () => false, () => { }, Detach: _ => { });
+        r.Worn(10, 6, Guid.Parse("0a1b2c3d-0000-4000-8000-0000000000d3"), i: Mine);
+        r.C.RightClick(r.DownAtWorn());
+        r.Sent.Clear();
+        Viewer.Shell.Notifications.Notification? asked = null;
+        r.C.ConfirmationRequested += n => asked = n;
+        Assert.True(r.C.Choose("drop"));
+        r.World.BeginRegion(There, WireRig.Region);
+        Yes(asked!);
+        Assert.Empty(r.Sent);
+    }
+
     // ---------------- the own avatar's menu ----------------
 
     private static readonly WornEntry Shirt = new(Guid.Parse("0a1b2c3d-0000-4000-8000-0000000000d1"), "Example Shirt");
