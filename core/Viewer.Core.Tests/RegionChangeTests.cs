@@ -207,13 +207,18 @@ public class RegionChangeTests
         Assert.False(watch.Moved(r.S.World));
     }
 
-    [Fact]
-    public void The_viewer_drops_what_both_windows_hold_on_one_path()
+    private static string Host(string file)
     {
         string root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "Viewer.sln")))
             root = Path.GetDirectoryName(root)!;
-        string host = File.ReadAllText(Path.Combine(root, "host", "Viewer.Godot", "Main.Interact.cs"));
+        return File.ReadAllText(Path.Combine(root, "host", "Viewer.Godot", file));
+    }
+
+    [Fact]
+    public void The_viewer_drops_what_both_windows_hold_on_one_path()
+    {
+        string host = Host("Main.Interact.cs");
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, @"_edit\?\.RegionLeft\(\)"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, @"\.Moved\("));
         Assert.DoesNotContain("ic.Deselect()", host);   // that would tell the region entered about an object of the region left
@@ -232,5 +237,9 @@ public class RegionChangeTests
         Assert.Equal(MenuKind.Object, r.C.Menu);
         r.Edit.SelectMany([1u], shift: false);
         Assert.Equal([1u], r.Edit.Selection);
+        // the viewer makes both controllers, and picks, with the region the agent is in
+        Assert.Contains("new InteractionController(() => s.World,", Host("Main.Interact.cs"));
+        Assert.Contains("new EditController(() => s.World,", Host("Main.Edit.cs"));
+        Assert.Contains("var world = s.World;", Host("Main.Interact.cs"));
     }
 }

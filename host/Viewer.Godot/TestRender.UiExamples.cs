@@ -199,7 +199,9 @@ public partial class TestRender
     private static ModelUploadPanel? ExampleUploads(ShellRoot shell, string scene = "")
     {
         BuildFeature.Install(shell, () => null, () => Guid.Empty);
-        bool textured = scene is "upload-model-textures" or "upload-model-refused";
+        // the two messages a readable file can carry: pictures past the total the window holds, and points or lines left out
+        bool overTotal = scene.StartsWith("upload-model-pictures-over", StringComparison.Ordinal), partsOut = scene.StartsWith("upload-model-parts", StringComparison.Ordinal);
+        bool textured = scene is "upload-model-textures" or "upload-model-refused" || overTotal || partsOut;
         bool rigged = scene.StartsWith("upload-model-rig-", StringComparison.Ordinal);
         // the repository's own avatar data and, two folders up from it, its rigged test files (an exported build knows neither)
         string character = OS.GetCmdlineUserArgs().FirstOrDefault(x => x.StartsWith("--tr-character=", StringComparison.Ordinal))?["--tr-character=".Length..]
@@ -218,7 +220,12 @@ public partial class TestRender
         }
         if (textured)
         {
-            models.Model.Show([("house.glb", ExampleTexturedModel(scene == "upload-model-refused"))]);
+            var model = ExampleTexturedModel(scene == "upload-model-refused" || overTotal);
+            if (overTotal)   // the third side's picture is the one there was no room left for
+                model = model with { Images = [.. model.Images.Select((image, i) => i == 2 ? new ModelImage(image.Name, []) { Problem = TextureReasons.OverTotal } : image)] };
+            if (partsOut)
+                model = model with { Warnings = [(ModelWarnings.PartsLeftOut, "house")] };
+            models.Model.Show([("house.glb", model)]);
             foreach (var preview in models.Model.FindChildren("*", "", true, false).OfType<ModelPreview>())
                 preview.Held = 0.7f;   // two of the box's sides in view, both with textures that upload
         }

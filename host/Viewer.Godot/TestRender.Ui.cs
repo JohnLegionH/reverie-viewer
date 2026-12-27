@@ -76,7 +76,7 @@ public partial class TestRender
         "notecard", "notecard-readonly", "gesture", "gestures", "newmenu", "scriptqueue",
         "texturepicker", "build-contents", "takefolder", "gridoptions", "objectcontents", "buy", "objectinfo",
         "gestures-used", "addons", "addons-150", "addons-200", "addon-ao", "addon-ao-150", "addon-ao-200", "addon-ao-sets", "addon-ao-sets-150", "addon-ao-sets-200", "addon-rlv",
-        "upload-image", "upload-bulk", "upload-model", "upload-model-textures", "upload-model-textures-150", "upload-model-textures-200", "upload-model-refused", "upload-model-refused-150", "upload-model-refused-200", "upload-model-rig-ok", "upload-model-rig-ok-150", "upload-model-rig-ok-200", "upload-model-rig-warn", "upload-model-rig-warn-150", "upload-model-rig-warn-200", "upload-model-rig-refused", "upload-model-rig-refused-150", "upload-model-rig-refused-200", "upload-model-rig-avatar", "upload-model-rig-avatar-150", "upload-model-rig-avatar-200", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
+        "upload-image", "upload-bulk", "upload-model", "upload-model-textures", "upload-model-textures-150", "upload-model-textures-200", "upload-model-refused", "upload-model-refused-150", "upload-model-refused-200", "upload-model-pictures-over", "upload-model-pictures-over-200", "upload-model-parts", "upload-model-parts-200", "upload-model-rig-ok", "upload-model-rig-ok-150", "upload-model-rig-ok-200", "upload-model-rig-warn", "upload-model-rig-warn-150", "upload-model-rig-warn-200", "upload-model-rig-refused", "upload-model-rig-refused-150", "upload-model-rig-refused-200", "upload-model-rig-avatar", "upload-model-rig-avatar-150", "upload-model-rig-avatar-200", "upload-bulk-models", "snapshot", "snapshot-150", "snapshot-200", "about", "licences", "login-dialog",
         "update-ask", "update-ask-150", "update-ask-200", "update-notice", "update-notice-150", "update-notice-200", 
         "music-ask", "music-ask-150", "music-ask-200", "media-ask", "media-ask-150", "media-ask-200", "media-refused", "media-refused-150", "media-refused-200", "media-refused-downgrade", "media-refused-notvideo", "media-refused-erroranswer", "media-refused-localaddress", "media-refused-localaddress-150", "media-refused-localaddress-200", "media-refused-localstopped", "media-refused-localstopped-150", "media-refused-localstopped-200", "music-refused-localaddress", "music-refused-localaddress-150", "music-refused-localaddress-200", "music-refused-localstopped", "music-refused-localstopped-150", "music-refused-localstopped-200", "music-refused-broken", "music-refused-broken-150", "music-refused-broken-200", "music-refused-format", "music-refused-format-150", "music-refused-format-200", "media-note-noplayer", "media-note-noplayer-150", "media-note-noplayer-200", "media-note-refused", "media-note-refused-150", "media-note-refused-200", "media-hint", "media-hint-stop", "media-note-full", "media-note-off",
         "pack-ask", "pack-ask-150", "pack-ask-200", "pack-failed", "pack-failed-150", "pack-failed-200", "pack-mismatch", "pack-mismatch-150", "pack-mismatch-200",
@@ -796,7 +796,7 @@ public partial class TestRender
                     _ when scene.StartsWith("addon-ao", StringComparison.Ordinal) => "",
                     "upload-image" => BuildFeature.ImageFloaterId,
                     "upload-bulk" => BuildFeature.BulkFloaterId,
-                    "upload-model" or "upload-model-textures" or "upload-model-refused" => ModelFeature.ModelFloaterId,
+                    "upload-model" or "upload-model-textures" or "upload-model-refused" or "upload-model-pictures-over" or "upload-model-parts" => ModelFeature.ModelFloaterId,
                     "upload-model-rig-ok" or "upload-model-rig-warn" or "upload-model-rig-refused" or "upload-model-rig-avatar" => ModelFeature.ModelFloaterId,
                     "upload-bulk-models" => ModelFeature.BulkModelsFloaterId,
                     "about" => ShellController.AboutFloaterId,
@@ -931,8 +931,16 @@ public partial class TestRender
             CheckQuestionFits(askShown, $"{scene}@{pct}");
         if (scene == "pack-ask" && askShown is ConfirmationDialog download && !download.GetCancelButton().HasFocus())
             _failures.Add($"{scene}@{pct}: Enter must not start a download: the refusing button does not have the focus");
-        if (scene is "upload-model-textures" or "upload-model-refused" || riggedShown is not null)
+        if (scene is "upload-model-textures" or "upload-model-refused" or "upload-model-pictures-over" or "upload-model-parts" || riggedShown is not null)
             UploadWindowShowsAll(shell, $"{scene}@{pct}");
+        if (scene is "upload-model-pictures-over" or "upload-model-parts")
+        {
+            string key = scene == "upload-model-parts" ? Viewer.Core.Building.ModelWarnings.PartsLeftOut : Viewer.Core.Building.TextureReasons.OverTotal;
+            string words = strings.Get(key).Split('(')[0].TrimEnd();
+            string said = string.Join(" / ", shell.FindChildren("*", "", true, false).OfType<ModelUploadPanel>().SelectMany(p => p.Texts()));
+            if (!said.Contains(words))
+                _failures.Add($"{scene}@{pct}: the window does not say '{words}': {said}");
+        }
         if (scene == "upload-model-textures" && shell.FindChild("include_skin", true, false) is CheckBox { Visible: true })
             _failures.Add("upload-model-textures: an unrigged file offers skin weights");
         if (scene == "preferences-building-surface")
