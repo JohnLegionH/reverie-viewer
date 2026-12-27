@@ -118,7 +118,9 @@ A teleport inside your own region shows no panel.
 
 After you set your home, the region answers with a notice: "Your home is set to here." If it does not allow it, you see "You are not allowed to set your home on this parcel."
 
-The **Back** button in the top bar takes you to the place you teleported from.
+The **Back** button in the top bar takes you to the place you teleported from. Its list ends when you log out, and a teleport that is refused leaves it as it was.
+
+When you teleport, or walk into the next region, anything still waiting on an object in the region you left is dropped: a question answered afterwards does nothing, and the right-click menu and the Build window's selection are let go.
 
 ## Places: landmarks and history
 
@@ -140,7 +142,7 @@ A landmark that leads to another grid has that grid's address after its name. Wh
 
 The **History** tab lists where you have arrived, newest first, by day: every teleport, however it started, and each login. Walking or flying into the next region is not listed, nor is a teleport that failed. Pick a place (or right-click it) to **Teleport** back to it or **Show on map**. **Clear history** asks first and empties the list.
 
-The history is a file on your computer, one for each account and login grid, holding up to 500 places.
+The history is a file on your computer, one for each account and login grid, holding up to 500 places. A file that cannot be read is left as it is and read again later; a damaged one is kept aside and a new one begun.
 
 ## Snapshots
 

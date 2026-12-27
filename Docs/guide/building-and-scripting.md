@@ -381,7 +381,9 @@ The image goes into your Textures folder. A notice with **Show in inventory** ap
 
 The model goes into your Objects folder. **Bulk models...** loads several at once.
 
-A model with more than 8 materials, or a material with more than 65,535 vertices, is refused. If the region does not allow mesh upload, the window says so and nothing is sent.
+A model with more than 8 materials, or a material with more than 65,535 vertices, is refused. So is a file far too large to read safely.
+
+Only the pictures the model uses are opened, and together they may add up to 1 GB; the window says which it leaves out. In a glTF file, triangle strips and fans upload as triangles; points and lines are left out, and the window says so. If the region does not allow mesh upload, the window says so and nothing is sent.
 
 #### Rigged models
 
@@ -398,7 +400,7 @@ Whenever **Upload** is off, pointing at it says why.
 
 The joint names must be the avatar skeleton's: bone names such as `mShoulderLeft` or their aliases, collision volume names such as `L_UPPER_LEG` (fitted mesh), or attachment point names. The names are case sensitive.
 
-Not supported yet: joint positions (the window says when a file has them, and they are not uploaded), a second set of four weights per vertex (`JOINTS_1`) and glTF sparse accessors.
+Not supported yet: joint positions (the window says when a file has them, and they are not uploaded) and glTF sparse accessors. A vertex keeps its four strongest joint weights, from however many sets the file gives.
 
 ## Not in Reverie yet
 

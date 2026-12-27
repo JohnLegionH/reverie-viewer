@@ -134,6 +134,10 @@ Double-click a clothing item or an object to wear it, replacing what it replaces
 
 The list of what you wear follows what the region really has on your avatar. If the region takes an object off, it leaves the list. If the region does not confirm an object you put on or took off, a message says so. When you log in, an object listed as worn that the region did not put on is attached again. If the region does not put it on, a message says so once and it stays listed, so a slow or failed arrival never changes your outfit.
 
+An object your outfit lists that is not on your avatar shows **(not attached)** instead of **(worn)**; you can wear it again.
+
+On a grid that does not bake avatars on the server, the look the viewer has just sent is not replaced by an older one the region had stored.
+
 The grid rebuilds your look after a change. The Outfits window says "Your look was updated" when it is done.
 
 If you wear as many attachments as the grid allows, wearing another one is refused. Take one off first.
@@ -304,7 +308,7 @@ The window has the switch and the set list at the top, and two tabs below them. 
 
 ## Not in Reverie yet
 
-- Emptying the Trash, copy and paste in the inventory, item properties and a Worn tab (the cheat sheet lists more).
+- Emptying the Trash, and copy and paste in the inventory (the cheat sheet lists more).
 - An editor for Alpha, Tattoo and Universal items.
 
 See also [Keyboard shortcuts](keyboard-shortcuts.md) and [Fixing problems](fixing-problems.md).
