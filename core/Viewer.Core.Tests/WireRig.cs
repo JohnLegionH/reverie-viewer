@@ -25,6 +25,8 @@ internal sealed class WireRig
     public readonly List<string> Calls = new();
     public readonly HashSet<(MuteKind, Guid)> Blocked = new();
     public readonly InteractionController C;
+    /// <summary>The world the agent has walked into; null while it stands in <see cref="World"/>.</summary>
+    public WorldState? Walked;
 
     public WireRig(Func<ActionIntent, ActionResult>? submit = null)
     {
@@ -35,7 +37,7 @@ internal sealed class WireRig
             Block: (k, id) => { Calls.Add($"block:{k}:{id}"); Blocked.Add((k, id)); },
             Unblock: (k, id) => { Calls.Add($"unblock:{k}:{id}"); Blocked.Remove((k, id)); },
             IsBlocked: (k, id) => Blocked.Contains((k, id)));
-        C = new InteractionController(World, submit ?? (i => { Sent.Add(i); return new ActionResult(ActionStatus.Sent, Sent.Count); }), Me, hooks, _ => false);
+        C = new InteractionController(() => Walked ?? World, submit ?? (i => { Sent.Add(i); return new ActionResult(ActionStatus.Sent, Sent.Count); }), Me, hooks, _ => false);
     }
 
     public void Prim(uint local, Vector3 pos, PrimInteraction? i = null, uint parent = 0) =>

@@ -166,11 +166,8 @@ public class AttachAndSelfMenuTests
     public void A_return_question_answered_after_walking_into_the_next_region_returns_nothing()
     {
         var r = new WireRig();
-        var here = r.World;
-        var standing = here;
-        r.C.Standing = () => standing;
         var question = AskedOnTheGround(r, "return");
-        standing = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new ListSink(), "test"));   // a crossing: the old world is kept as it was, another is current
+        r.Walked = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new ListSink(), "test"));   // a crossing: the old world is kept as it was, another is current
         Yes(question);
         Assert.Empty(r.Sent);
     }
@@ -179,12 +176,10 @@ public class AttachAndSelfMenuTests
     public void A_delete_question_answered_after_walking_into_the_next_region_deletes_nothing()
     {
         var r = new WireRig();
-        var standing = r.World;
-        r.C.Standing = () => standing;
         var asked = new List<Viewer.Shell.Notifications.Notification>();
         r.C.ConfirmationRequested += asked.Add;
         r.C.DeleteObjects([(1, ObjectFlagBits.YouOwner | ObjectFlagBits.Modify), (2, ObjectFlagBits.YouOwner | ObjectFlagBits.Modify)]);
-        standing = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new ListSink(), "test"));
+        r.Walked = new WorldState(new Viewer.Core.Diagnostics.CoreLog(new ListSink(), "test"));
         Yes(Assert.Single(asked));
         Assert.Empty(r.Sent);
     }

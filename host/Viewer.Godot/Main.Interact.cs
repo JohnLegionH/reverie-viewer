@@ -66,18 +66,13 @@ public partial class Main
         _interactUi.StopFlying.Pressed += () => _interact?.StopFlying();
     }
 
-    private (Viewer.Core.World.WorldState? World, int Epoch) _editRegion;
+    private readonly Viewer.Shell.RegionWatch _regionWatch = new();
 
     private void UpdateInteract()
     {
         var session = Model?.Session;
-        // a teleport or a walk across a border: what the Build window has selected is named by the old region's local numbers
-        var region = session?.World is { } now ? (now, now.Epoch) : default;
-        if (region != _editRegion)
-        {
-            _editRegion = region;
-            _edit?.RegionLeft();
-        }
+        if (_regionWatch.Moved(session?.World))
+            RegionLeft(session);
         bool attach = session is not null && session != _interactFor && !session.IsEnded && session.AgentId != Guid.Empty && _shell is not null;
         bool drop = _interactFor is not null && (_interactFor != session || _interactFor.IsEnded);
         if (attach || drop)
@@ -120,7 +115,6 @@ public partial class Main
                 _interact.NoMoney = () => s.GridFeatures.NoCurrency;   // no Pay on a grid with no money
                 _interact.ConfirmationRequested += question => _notes?.Model.Post(question);   // Return, Delete and Drop ask in the one shared dialog
                 var seen = s;
-                _interact.Standing = () => seen.World;   // a question answered after a walk across a border acts on nothing
                 _interact.PointInUse = point => seen.World.AttachmentPointInUse(seen.AgentId, point);
                 // the camera when a click is made, in the pick ray's frame: a sit request's offset is taken from it as the official viewer does
                 _interact.Camera = () =>
@@ -173,7 +167,6 @@ public partial class Main
         }
         if (_interact is not { } ic || _interactFor is not { } sess)
             return;
-        FollowInteractWorld(sess, ic);
         while (_interactEvents.TryDequeue(out var e))
         {
             if (e is ObjectPropertiesReceived named) _objectNames[named.ObjectId] = named.Name;   // (the development probe reads these)
@@ -246,13 +239,17 @@ public partial class Main
 
     private WorldState? _interactWorld;   // the region whose changes are listened to
 
-    /// <summary>The agent is in another region's world: its changes are the ones that count now, and what was selected or listed from
-    /// the region left goes.</summary>
-    private void FollowInteractWorld(ViewerSession s, InteractionController ic)
+    /// <summary>The agent is in another region, by teleport or by walking across a border: what both windows hold by the old region's
+    /// local numbers goes, and the changes listened to and the texts listed are those of the region entered.</summary>
+    private void RegionLeft(ViewerSession? session)
     {
-        var world = s.World;
-        if (ReferenceEquals(world, _interactWorld))
+        _edit?.RegionLeft();
+        if (session is null || _interact is not { } ic || _interactFor != session)
             return;
+        ic.RegionLeft();
+        var world = session.World;
+        if (ReferenceEquals(world, _interactWorld))
+            return;   // the same world begun anew (a teleport) says so itself, and the texts go with that
         if (_interactWorld is not null)
             _interactWorld.Changed -= OnInteractWorldChange;
         _interactWorld = world;
@@ -262,9 +259,6 @@ public partial class Main
         foreach (var o in world.Snapshot().Objects.Values)
             if (o.Interaction is { HoverText.Length: > 0 })
                 _textObjects[o.Id.LocalId] = o;
-        ic.CloseMenu();
-        ic.Deselect();
-        _edit?.RegionLeft();
     }
 
     private void TrackText(WorldState world, WorldChange c)

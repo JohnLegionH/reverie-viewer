@@ -52,6 +52,7 @@ public sealed class InteractionController
     private readonly SocialHooks _social;
     private readonly Func<Guid, bool> _isFriend;
     private PickResult? _menuPick;
+    private (WorldState World, int Epoch) _menuVisit, _grabVisit;
     private (Vector3 Origin, Vector3 At)? _menuCamera;   // the camera when the menu's pick was made (a sit's point is worked out from it)
     /// <summary>The ids of the own avatar's entries appended to an own worn object's menu (they are chosen as the own avatar's menu's).</summary>
     private HashSet<string> _selfPart = [];
@@ -190,7 +191,7 @@ public sealed class InteractionController
     /// else the inventory root; the items are worn once they arrive). False when nothing was sent: not ready, or the items may not be copied.</summary>
     public bool CopyContents(bool wear)
     {
-        if (!CanCopyContents || Contents is not { } c || Properties is not { } p || Visit().World != _world || ObjectByFullId(c.ObjectId) is not { } now)
+        if (!CanCopyContents || Contents is not { } c || Properties is not { } p || ObjectByFullId(c.ObjectId) is not { } now)
             return false;   // the object is not here any more (another region, or gone): its local number is not to be used
         var items = c.Items!;
         bool owned = now is { Interaction: { } i } && (i.Flags & ObjectFlagBits.YouOwner) != 0;
@@ -275,15 +276,11 @@ public sealed class InteractionController
     private ObjectId _offered;
     private (WorldState World, int Epoch) _offeredIn;
 
-    /// <summary>The world of the region the agent is in now. A walk across a border puts another world here and leaves the one this
-    /// controller reads as a neighbour; none given, the agent stays in that one.</summary>
-    public Func<WorldState>? Standing { get; set; }
-
-    /// <summary>Which region the agent is in: the world, and how often that world has been begun anew. A question keeps it and acts only
-    /// while it is the same, as the local numbers it names mean other objects anywhere else.</summary>
+    /// <summary>Which region the agent is in: the world, and how often that world has been begun anew. A question, a menu and a held
+    /// touch keep it and act only while it is the same, as the local numbers they name mean other objects anywhere else.</summary>
     private (WorldState World, int Epoch) Visit()
     {
-        var world = Standing?.Invoke() ?? _world;
+        var world = _world;
         return (world, world.Epoch);
     }
 
@@ -483,7 +480,10 @@ public sealed class InteractionController
                 if (root.Id != prim.Id && Pose(root, out var rootPos, out var rootRot) && Pose(prim, out var primPos, out _))
                     offset = Vector3.Transform(rootPos - primPos, Quaternion.Conjugate(rootRot));
                 if (_submit(new GrabIntent(prim.Id.LocalId, surface, offset)).Status == ActionStatus.Sent)
+                {
                     _grab = (prim.Id.LocalId, surface);
+                    _grabVisit = Visit();
+                }
                 break;
             case LeftClick.Sit:
                 Sit(prim, pick.Hit!, Camera?.Invoke());
@@ -549,6 +549,8 @@ public sealed class InteractionController
         if (_grab is not { } grab)
             return;
         _grab = null;
+        if (Visit() != _grabVisit)
+            return;   // held across a border: there the same local number is another object
         var surface = pick.Kind == PickKind.Object && pick.Hit is { } h && h.LocalId == grab.Local ? SurfaceOf(h) : grab.Surface;
         _submit(new ReleaseIntent(grab.Local, surface));
     }
@@ -556,6 +558,7 @@ public sealed class InteractionController
     public void RightClick(PickResult pick)
     {
         _menuPick = pick;
+        _menuVisit = Visit();
         _menuCamera = Camera?.Invoke();
         switch (pick.Kind)
         {
@@ -639,6 +642,8 @@ public sealed class InteractionController
         if (entry is not { Enabled: true } || _menuPick is not { } pick)
             return false;
         var kind = Menu;
+        if (kind is MenuKind.Object or MenuKind.Land && Visit() != _menuVisit)
+            return false;   // the object or spot clicked is in the region left
         _menuChoiceKeepsSelection = kind == MenuKind.Object && entryId is "inspect" or "open" or "buy" or "pay";
         if (kind == MenuKind.Object && _selfPart.Contains(entryId))
             kind = MenuKind.Self;   // an own avatar entry in an own worn object's menu
@@ -702,8 +707,9 @@ public sealed class InteractionController
                     {
                         var chosen = root.Id;
                         var attachIt = new AttachWorldObjectIntent(chosen.LocalId, point);
+                        var visit = Visit();
                         if (PointInUse?.Invoke(point) == true)
-                            Ask(Confirmations.ReplaceAttachment(() => { if (_world.Object(chosen) is not null) _submit(attachIt); }));
+                            Ask(Confirmations.ReplaceAttachment(() => { if (Visit() == visit && _world.Object(chosen) is not null) _submit(attachIt); }));
                         else
                             _submit(attachIt);
                     }
@@ -825,6 +831,22 @@ public sealed class InteractionController
     {
         _submit(new StandIntent());
         Seat = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The agent is in another region: the selection, the right-click menu and a held touch name objects by the old region's
+    /// local numbers, so they are dropped. Nothing is sent: a deselect or a release would reach the region entered.</summary>
+    public void RegionLeft()
+    {
+        _grab = null;
+        _menuPick = null;
+        _menuChoiceKeepsSelection = false;
+        if (_selected is null && Properties is null && Menu == MenuKind.None)
+            return;
+        _selected = null;   // past the setter, which would tell the region
+        Properties = null;
+        Menu = MenuKind.None;
+        Entries = [];
         Changed?.Invoke();
     }
 
