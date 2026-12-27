@@ -32,7 +32,7 @@ public partial class Main
     private void AttachEdit(ViewerSession s, InteractionController ic)
     {
         // a typed position must lie in a region the viewer knows: the agent's own and its connected neighbours
-        _edit = new EditController(s.World, s.Actions.Submit, () => s.EditLimits,
+        _edit = new EditController(() => s.World, s.Actions.Submit, () => s.EditLimits,
             regions: () => s.Worlds.Select(w => new RegionArea(w.Offset.X, w.Offset.Y, w.Region.SizeX, w.Region.SizeY)).ToList());
         _edit.Changed += () => _editPanel?.Refresh();
         _edit.HeldPress = _heldPress ??= WatchPresses(GetTree().Root);   // a held spinner or color drag is one undo step

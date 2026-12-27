@@ -75,7 +75,9 @@ public partial class Main
         {
             if (_interactFor is not null)
             {
-                _interactFor.World.Changed -= OnInteractWorldChange;
+                if (_interactWorld is not null)
+                    _interactWorld.Changed -= OnInteractWorldChange;
+                _interactWorld = null;
                 _interactFor.Communication -= _interactEvents.Enqueue;
             }
             _interact = null;
@@ -105,7 +107,7 @@ public partial class Main
                     Block: (kind, id) => s.Block(kind, id, BlockName(s, kind, id)),
                     Unblock: (kind, id) => s.Unblock(id, BlockName(s, kind, id)),
                     IsBlocked: (kind, id) => s.Mutes.Find(id) is not null);
-                _interact = new InteractionController(s.World, s.Actions.Submit, s.AgentId, hooks, a => Friends().Any(f => f.Id == a));
+                _interact = new InteractionController(() => s.World, s.Actions.Submit, s.AgentId, hooks, a => Friends().Any(f => f.Id == a));
                 _interact.NoMoney = () => s.GridFeatures.NoCurrency;   // no Pay on a grid with no money
                 _interact.ConfirmationRequested += question => _notes?.Model.Post(question);   // Return, Delete and Drop ask in the one shared dialog
                 var seen = s;
@@ -121,7 +123,7 @@ public partial class Main
                 // after a sit request the keyboard belongs to the world, so the arrow keys reach the avatar when it stands (lltoolpie.cpp)
                 _interact.SitSent += () => GetViewport().GuiReleaseFocus();
                 AttachBuild(s, _interact);
-                var wornObjects = new Viewer.Shell.Outfit.WornObjects(s.World, s.AgentId, () => System.Environment.TickCount64);
+                var wornObjects = new Viewer.Shell.Outfit.WornObjects(() => s.World, s.AgentId, () => System.Environment.TickCount64);
                 var outfitActions = new Viewer.Shell.Outfit.OutfitActions(s.Inventory, s.Actions.Submit, wornObjects.Items, RlvCanDetach);
                 _interact.SelfHooks = new SelfHooks(
                     () => _shell.Shell.Floaters.Open(AppearanceFeature.FloaterId),   // the Appearance window holds the outfit window's panel as its Outfit tab
@@ -153,13 +155,15 @@ public partial class Main
                 _interact.AboutLandRequested += () => { _shell.Shell.Floaters.Open(InteractFeature.LandId); RefreshInteractWindows(); };
                 _interact.BuildRequested += () => _shell.Shell.Commands.Execute(Viewer.Shell.BuildMenu.CreateCommand);
                 _interact.Changed += RefreshInteractWindows;
-                s.World.Changed += OnInteractWorldChange;
+                _interactWorld = s.World;
+                _interactWorld.Changed += OnInteractWorldChange;
                 s.Communication += _interactEvents.Enqueue;
                 _interactFor = s;
             }
         }
         if (_interact is not { } ic || _interactFor is not { } sess)
             return;
+        FollowInteractWorld(sess, ic);
         while (_interactEvents.TryDequeue(out var e))
         {
             if (e is ObjectPropertiesReceived named) _objectNames[named.ObjectId] = named.Name;   // (the development probe reads these)
@@ -228,6 +232,29 @@ public partial class Main
         if (_interact?.Properties is { } p && p.ObjectId == id && p.Name.Length > 0)
             return p.Name;
         return s.Mutes.Find(id)?.Name ?? "";
+    }
+
+    private WorldState? _interactWorld;   // the region whose changes are listened to
+
+    /// <summary>The agent is in another region's world: its changes are the ones that count now, and what was selected or listed from
+    /// the region left goes.</summary>
+    private void FollowInteractWorld(ViewerSession s, InteractionController ic)
+    {
+        var world = s.World;
+        if (ReferenceEquals(world, _interactWorld))
+            return;
+        if (_interactWorld is not null)
+            _interactWorld.Changed -= OnInteractWorldChange;
+        _interactWorld = world;
+        world.Changed += OnInteractWorldChange;
+        _textChanges.Clear();
+        _textObjects.Clear();
+        foreach (var o in world.Snapshot().Objects.Values)
+            if (o.Interaction is { HoverText.Length: > 0 })
+                _textObjects[o.Id.LocalId] = o;
+        ic.CloseMenu();
+        ic.Deselect();
+        _edit?.RegionLeft();
     }
 
     private void TrackText(WorldState world, WorldChange c)
