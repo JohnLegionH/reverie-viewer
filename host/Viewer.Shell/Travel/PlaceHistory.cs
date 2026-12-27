@@ -142,10 +142,15 @@ public sealed class ArrivalRecorder(PlaceHistory history, Func<PlacePoint?> here
     /// <summary>The agent has arrived somewhere.</summary>
     public void Expect()
     {
+        var early = here() is { Region.Length: > 0 } now ? now : _region?.Invoke();
+        // said twice before anything was read, and for one region: it is one arrival
+        if (_arrived is not null && _seen is null && early is not null && _early is not null && early.Region == _early.Region && early.Grid == _early.Grid
+            && Volatile.Read(ref _crossed) == 0)
+            return;
         Commit();   // one still being placed is kept as it was read
         _arrived = clock();
         _seen = null;
-        _early = here() is { Region.Length: > 0 } now ? now : _region?.Invoke();
+        _early = early;
         Interlocked.Exchange(ref _crossed, 0);
     }
 
