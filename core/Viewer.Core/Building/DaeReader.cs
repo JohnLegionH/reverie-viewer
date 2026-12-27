@@ -27,6 +27,7 @@ public static class DaeReader
 
     public static ImportedModel Read(byte[] file, Func<string, byte[]?> sibling, AvatarRig? rig = null)
     {
+        ModelMeasure.Xml(file);
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = ModelImport.MaxFileBytes };
         XDocument doc;
         using (var stream = new MemoryStream(file))
@@ -81,7 +82,7 @@ public static class DaeReader
             var effect = Ref((string?)mat?.Element(N("instance_effect"))?.Attribute("url"));
             var color = Vector4.One; int image = -1; string? missing = null;
             var diffuse = effect?.Descendants(N("diffuse")).FirstOrDefault();
-            if (diffuse?.Element(N("color")) is { } c && Floats(c.Value) is { Length: >= 3 } cv)
+            if (diffuse?.Element(N("color")) is { } c && Floats(c.Value, 16) is { Length: >= 3 } cv)
                 color = new Vector4(cv[0], cv[1], cv[2], cv.Length > 3 ? cv[3] : 1f);
             if (diffuse?.Element(N("texture")) is { } tex)
             {
@@ -222,8 +223,9 @@ public static class DaeReader
         public float[] FloatsOf(XElement e)
         {
             if (Floats.TryGetValue(e, out var v)) return v;
-            v = DaeReader.Floats(e.Value);
-            Work.Spend(v.Length);
+            string text = e.Value;
+            Work.Spend(Count(text));   // counted before anything is made of it
+            v = ParseFloats(text);
             return Floats[e] = v;
         }
 
@@ -231,25 +233,57 @@ public static class DaeReader
         {
             if (e is null) return [];
             if (Ints.TryGetValue(e, out var v)) return v;
-            v = DaeReader.Ints(e.Value);
-            Work.Spend(v.Length);
+            string text = e.Value;
+            Work.Spend(Count(text));
+            v = ParseInts(text);
             return Ints[e] = v;
         }
 
         public string[] WordsOf(XElement e)
         {
             if (Words.TryGetValue(e, out var v)) return v;
-            v = e.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            Work.Spend(v.Length);
+            string text = e.Value;
+            Work.Spend(Count(text));
+            v = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             return Words[e] = v;
         }
     }
 
-    private static float[] Floats(string text) =>
-        text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(s => float.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
+    /// <summary>The next word of <paramref name="text"/> from <paramref name="at"/>, without making a string of it.</summary>
+    private static bool Next(string text, ref int at, out ReadOnlySpan<char> word)
+    {
+        while (at < text.Length && char.IsWhiteSpace(text[at])) at++;
+        int from = at;
+        while (at < text.Length && !char.IsWhiteSpace(text[at])) at++;
+        word = text.AsSpan(from, at - from);
+        return word.Length > 0;
+    }
 
-    private static int[] Ints(string text) =>
-        text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(s => int.Parse(s, NumberStyles.Integer, CultureInfo.InvariantCulture)).ToArray();
+    private static int Count(string text)
+    {
+        int at = 0, n = 0;
+        while (Next(text, ref at, out _)) n++;
+        return n;
+    }
+
+    private static float[] ParseFloats(string text)
+    {
+        var values = new float[Count(text)];
+        for (int i = 0, at = 0; Next(text, ref at, out var word); i++)
+            values[i] = float.Parse(word, NumberStyles.Float, CultureInfo.InvariantCulture);
+        return values;
+    }
+
+    private static int[] ParseInts(string text)
+    {
+        var values = new int[Count(text)];
+        for (int i = 0, at = 0; Next(text, ref at, out var word); i++)
+            values[i] = int.Parse(word, NumberStyles.Integer, CultureInfo.InvariantCulture);
+        return values;
+    }
+
+    /// <summary>A short list of numbers (a colour, a matrix): none when it holds more than <paramref name="most"/>.</summary>
+    private static float[] Floats(string text, int most) => Count(text) > most ? [] : ParseFloats(text);
 
     /// <summary>A node's own transform: its elements applied in document order (COLLADA's column-vector matrices, read here as row vectors).</summary>
     private static Matrix4x4 Local(XElement node, XNamespace ns)
@@ -259,10 +293,10 @@ public static class DaeReader
         {
             Matrix4x4? step = e.Name.LocalName switch
             {
-                "matrix" when Floats(e.Value) is { Length: 16 } v => Matrix4x4.Transpose(new Matrix4x4(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15])),
-                "translate" when Floats(e.Value) is { Length: 3 } v => Matrix4x4.CreateTranslation(v[0], v[1], v[2]),
-                "scale" when Floats(e.Value) is { Length: 3 } v => Matrix4x4.CreateScale(v[0], v[1], v[2]),
-                "rotate" when Floats(e.Value) is { Length: 4 } v && new Vector3(v[0], v[1], v[2]).LengthSquared() > 0 =>
+                "matrix" when Floats(e.Value, 16) is { Length: 16 } v => Matrix4x4.Transpose(new Matrix4x4(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15])),
+                "translate" when Floats(e.Value, 16) is { Length: 3 } v => Matrix4x4.CreateTranslation(v[0], v[1], v[2]),
+                "scale" when Floats(e.Value, 16) is { Length: 3 } v => Matrix4x4.CreateScale(v[0], v[1], v[2]),
+                "rotate" when Floats(e.Value, 16) is { Length: 4 } v && new Vector3(v[0], v[1], v[2]).LengthSquared() > 0 =>
                     Matrix4x4.CreateFromAxisAngle(Vector3.Normalize(new Vector3(v[0], v[1], v[2])), v[3] * MathF.PI / 180f),
                 _ => null,
             };
@@ -317,7 +351,7 @@ public static class DaeReader
         var bindShape = Matrix4x4.Identity;
         if (skin.Element(N("bind_shape_matrix")) is { } shape)
         {
-            if (Floats(shape.Value) is not { Length: 16 } s) return null;
+            if (Floats(shape.Value, 16) is not { Length: 16 } s) return null;
             bindShape = Transposed(s, 0);
         }
 

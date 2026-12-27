@@ -44,6 +44,7 @@ public static class GltfReader
         }
         else
             json = file;
+        ModelMeasure.Json(json);
         using var doc = JsonDocument.Parse(json.ToArray());
         var reader = new Reader(doc.RootElement, glbBin, sibling, rig);
         try
