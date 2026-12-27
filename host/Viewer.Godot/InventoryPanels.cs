@@ -742,6 +742,11 @@ public partial class InventoryPanel : VBoxContainer
     /// <summary>Shows a session's inventory (null: no session; the window is empty and its buttons are off).</summary>
     public void Bind(InventoryModel? model, Func<ActionIntent, ActionResult>? submit, DateTimeOffset? recentSince = null, Func<IReadOnlySet<Guid>>? wornObjects = null)
     {
+        if (!ReferenceEquals(model, _model))
+        {
+            Search.Clear();   // another account does not see what this one searched for
+            ApplyRecentFilter(RecentFilter.Default);
+        }
         if (_model is not null)
             _model.Changed -= MarkDirty;
         _model = model;

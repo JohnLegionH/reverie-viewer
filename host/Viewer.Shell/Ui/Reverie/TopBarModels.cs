@@ -303,6 +303,36 @@ public sealed class TeleportHistory
     /// <summary>Raised when a place is added or taken.</summary>
     public event Action? Changed;
 
+    private object? _session;
+
+    /// <summary>The session the places belong to (null: none). The list ends with its session: another account, or another login, is
+    /// never offered where this one has been.</summary>
+    public void BelongsTo(object? session)
+    {
+        if (ReferenceEquals(session, _session))
+            return;
+        _session = session;
+        if (_places.Count == 0)
+            return;
+        _places.Clear();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Asks for a trip to <paramref name="to"/>; the place left, <paramref name="from"/>, is remembered only when the trip was
+    /// asked for (<paramref name="travel"/> returns false when it is refused).</summary>
+    public void Go(LocationAddress to, LocationAddress? from, Func<LocationAddress, bool> travel)
+    {
+        if (travel(to) && from is { } left)
+            Departed(left);
+    }
+
+    /// <summary>Asks for the trip back. A refused trip keeps its place.</summary>
+    public void GoBack(Func<LocationAddress, bool> travel)
+    {
+        if (Peek is { } back && travel(back))
+            Back();
+    }
+
     /// <summary>The avatar left <paramref name="from"/> by teleport.</summary>
     public void Departed(LocationAddress from)
     {

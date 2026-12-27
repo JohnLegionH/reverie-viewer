@@ -165,6 +165,8 @@ public partial class NearbyChatPanel : VBoxContainer
     {
         if (_hub is not null)
             _hub.Nearby.Changed -= MarkDirty;
+        if (!ReferenceEquals(hub, _hub))
+            Input.Clear();
         _hub = hub;
         if (hub is not null)
         {
@@ -311,6 +313,8 @@ public partial class ConversationsPanel : VBoxContainer
             _hub.Ims.Changed -= MarkDirty;
             _hub.Ims.Arrived -= OnArrived;
         }
+        if (!ReferenceEquals(hub, _hub))
+            Input.Clear();
         _hub = hub;
         _drafts.Clear();
         _shown = null;

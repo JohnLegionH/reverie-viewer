@@ -42,6 +42,8 @@ public partial class Main
         _edit.MediaServiceAvailable = () => s.RegionHas("ObjectMedia");
         _edit.KeepToolSelected = _settings?.Get(Viewer.Shell.Build.BuildSettings.KeepToolSelected) ?? false;
         DropEditDrag();
+        if (_editPanel is not null)
+            _editPanel.SearchText = "";   // the settings search of the session before
         // Create makes the box of the new-prim settings (Preferences, Building) and puts the rest of them on it when it arrives
         Viewer.Core.Building.NewPrimDefaults NewPrim() =>
             (_settings is { } st ? NewPrimSettings.Read(st) : Viewer.Core.Building.NewPrimDefaults.Default).Clamped(s.EditLimits);
