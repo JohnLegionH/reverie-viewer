@@ -16,7 +16,7 @@ namespace Viewer.Core.Tests;
 /// outfit folder and what the region has attached end up the same. Time is the test's own; every test builds its own region
 /// and session, so the class runs in parallel.
 /// </summary>
-public class AttachmentSessionTests
+public partial class AttachmentSessionTests
 {
     private static readonly SimRef Here = new(1099511628032256UL, "Example Region");
     private static Guid Id(int n) => Guid.Parse($"40000000-0000-4000-8000-{n:x12}");
@@ -47,6 +47,10 @@ public class AttachmentSessionTests
         public readonly ViewerSession Session;
         public readonly List<AttachmentNotConfirmed> Problems = new();
         public bool RefusedHere;   // a restraint or an add-on refuses every attach in the viewer itself
+        private readonly Dictionary<Guid, ObjectUpdated> _shown = new();
+
+        /// <summary>Delivers again, late, the last update the region sent for this item's object.</summary>
+        public void Replay(Guid item) => _fake.Raise(_shown[item]);
 
         public Client(Region region, DateTime now)
         {
@@ -96,8 +100,10 @@ public class AttachmentSessionTests
         public void Show(Guid item)
         {
             var local = _locals.TryGetValue(item, out var had) ? had : _locals[item] = _nextLocal++;
-            _fake.Raise(new ObjectUpdated(_here, new PrimData(local, Guid.NewGuid(), 1, _region.Attached[item], Vector3.Zero, Quaternion.Identity, Vector3.One,
-                AttachItemId: item), true, null));
+            var update = new ObjectUpdated(_here, new PrimData(local, Guid.NewGuid(), 1, _region.Attached[item], Vector3.Zero, Quaternion.Identity, Vector3.One,
+                AttachItemId: item), true, null);
+            _shown[item] = update;
+            _fake.Raise(update);
         }
 
         /// <summary>The same world is emptied for another region; its objects arrive <paramref name="after"/> seconds later.</summary>
@@ -130,7 +136,8 @@ public class AttachmentSessionTests
         {
             // what the adapter says before it sends anything
             if (change.Attach.Count > 0 || change.Detach.Count > 0)
-                _fake.Raise(new AttachmentsAsked(change.Attach.Select(a => a.ItemId).ToList(), change.Detach));
+                _fake.Raise(new AttachmentsAsked(change.Attach.Select(a => a.ItemId).ToList(), change.Detach,
+                    change.Attach.Select(a => a.ItemId).Except(change.Create.Where(l => !l.IsFolder).Select(l => l.TargetId)).ToList()));
             foreach (var link in change.RemoveLinks)
                 _region.Links.Remove(link);
             foreach (var made in change.Create)

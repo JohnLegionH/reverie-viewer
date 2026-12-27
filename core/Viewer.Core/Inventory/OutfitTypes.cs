@@ -32,6 +32,10 @@ public sealed record OutfitChange(Guid CofId, IReadOnlyList<NewOutfitLink> Creat
 {
     public bool IsEmpty => Create.Count == 0 && RemoveLinks.Count == 0 && Attach.Count == 0 && Detach.Count == 0 && Renumbered.Count == 0;
 
+    /// <summary>The items to attach that this change makes no link for: the current outfit folder links to them already.</summary>
+    public IReadOnlyList<Guid> LinkedBefore =>
+        Attach.Select(a => a.ItemId).Except(Create.Where(l => !l.IsFolder).Select(l => l.TargetId)).ToList();
+
     /// <summary>Layer notes of links that stay in the current outfit folder and are written again so each clothing type's layers run
     /// 0, 1, 2 and so on after a layer has gone.</summary>
     public IReadOnlyList<LinkDescription> Renumbered => NewDescriptions ?? Array.Empty<LinkDescription>();
@@ -78,7 +82,7 @@ public sealed record OutfitCommandFinished(bool Save, bool Ok, string Reason, in
 
 /// <summary>The viewer is about to ask the region to attach and to detach these inventory items (the items actually sent: a
 /// Library item by its copy). What the region then does is watched by <see cref="AttachmentSync"/>.</summary>
-public sealed record AttachmentsAsked(IReadOnlyList<Guid> Attach, IReadOnlyList<Guid> Detach) : TransportEvent;
+public sealed record AttachmentsAsked(IReadOnlyList<Guid> Attach, IReadOnlyList<Guid> Detach, IReadOnlyList<Guid>? LinkedBefore = null) : TransportEvent;
 
 /// <summary>The region did not confirm an attachment within the wait (<paramref name="Detach"/> false), or did not take an
 /// object off (true). The current outfit folder has been set to what is really worn.</summary>
