@@ -110,6 +110,15 @@ public partial class Main
                 _travel.Teleport.Arrived += () => EnvChoice.TeleportFinished();   // a finished teleport puts the region's own environment back when the setting asks for it
                 _travel.Teleport.Arrived += () => _addons?.TeleportArrived();   // add-ons that read the world hear of each teleport that ends
                 _travel.Teleport.HomeFailed += failure => OnHomeRefused(s, failure);
+                var trips = _travel.Teleport;
+                trips.Arrived += _teleportHistory.Settled;
+                trips.Changed += () =>
+                {
+                    if (trips.Stage == TeleportStage.Failed)
+                        _teleportHistory.Refused();   // the grid's refusal: Back is as before the trip
+                    else if (trips.Stage == TeleportStage.Idle)
+                        _teleportHistory.Settled();
+                };
                 _mapGrid = null;
                 _travelFor = s;
                 AttachPlaces(s, _travel);

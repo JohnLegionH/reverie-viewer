@@ -50,4 +50,18 @@ public class BackAcrossSessionsTests
         back.Go(Public, Private, _ => false);
         Assert.Equal(0, back.Count);
     }
+
+    [Fact]
+    public void A_trip_the_grid_refuses_afterwards_leaves_the_list_as_it_was()
+    {
+        var back = new TeleportHistory();
+        back.Go(Public, Private, Sent);
+        back.GoBack(Sent);
+        back.Refused();                    // the way back was refused
+        Assert.Equal(Private, back.Peek);
+        back.Go(Public, Public, Sent);
+        back.Refused();                    // and so was a trip from the location field
+        Assert.Equal(1, back.Count);
+        Assert.Equal(Private, back.Peek);
+    }
 }

@@ -226,6 +226,17 @@ public sealed partial class EditController
     public void BeforeLogout() => Deselect();
 
     /// <summary>Nothing stays selected, and the region is told (a selected physical object is held still until it is deselected).</summary>
+    public void Deselect()
+    {
+        _faceSelection.Clear();
+        if (_selection.Count == 0)
+            return;
+        SendDeselect(_selection);
+        _selection.Clear();
+        _clickAsked.Clear();
+        Changed?.Invoke();
+    }
+
     /// <summary>The agent has gone to another region: the selection's local ids mean nothing there, so it is dropped without a word
     /// to that region.</summary>
     public void RegionLeft()
@@ -235,17 +246,6 @@ public sealed partial class EditController
         if (_selection.Count == 0)
             return;
         _selection.Clear();
-        Changed?.Invoke();
-    }
-
-    public void Deselect()
-    {
-        _faceSelection.Clear();
-        if (_selection.Count == 0)
-            return;
-        SendDeselect(_selection);
-        _selection.Clear();
-        _clickAsked.Clear();
         Changed?.Invoke();
     }
 

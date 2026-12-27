@@ -365,7 +365,8 @@ public sealed class WorldState : IDisposable
     /// The agent walked out of <paramref name="from"/> into this region. The agent is one avatar that moves, so its look goes with it
     /// (the official viewer never destroys the agent's own avatar object, it re-homes it: llviewerobjectlist.cpp, <c>processObjectUpdate</c>, and takes a
     /// new look only from an appearance message that carries data: llvoavatar.cpp, <c>processAvatarAppearance</c>). What this region already holds for
-    /// the agent is left alone; only what it lacks is filled in. What the agent wears is the same objects: when this world already holds the agent's
+    /// the agent is left alone and only what it lacks is filled in, except that a look sent from here goes along: it is newer than what a
+    /// region walked back into still holds. What the agent wears is the same objects: when this world already holds the agent's
     /// avatar they are handed over to it at once (under ids of ours until the region sends them), and otherwise they move here by their full ids when
     /// this region sends them (<see cref="IdentityHub"/>).
     /// </summary>
@@ -375,9 +376,11 @@ public sealed class WorldState : IDisposable
             return;
         AvatarAppearance? look;
         List<ObjectState> worn;
+        bool sentHere;
         lock (from._lock)
         {
             from._appearances.TryGetValue(self, out look);
+            sentHere = from._lookSentHere;
             worn = from.WornByLocked(self);
         }
         if (look is null && worn.Count == 0)
@@ -389,7 +392,10 @@ public sealed class WorldState : IDisposable
             if (_disposed)
                 return;
             var wearer = _avatars.Values.FirstOrDefault(a => a.AgentId == self);
-            if (look is not null && !_appearances.ContainsKey(self))
+            bool newer = sentHere && _appearanceMode == AppearanceMode.Client;
+            if (newer && look is not null)
+                _lookSentHere = true;
+            if (look is not null && (newer || !_appearances.ContainsKey(self)))
             {
                 _appearances[self] = _hovers.TryGetValue(self, out var hover) ? look with { Hover = hover } : look;
                 changes.Add(new(WorldChangeKind.AppearanceChanged, new ObjectId(_epoch, wearer?.Id.LocalId ?? 0), self));

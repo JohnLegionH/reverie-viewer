@@ -4,6 +4,7 @@
 using System;
 using System.Globalization;
 using Godot;
+using Viewer.Core.Session;
 using Viewer.Shell;
 using Viewer.Shell.Grids;
 

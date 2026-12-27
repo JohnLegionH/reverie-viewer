@@ -808,11 +808,11 @@ public partial class InventoryPanel : VBoxContainer
     private long _wornPolledAt;
     private string _wornKey = "";
 
-    /// <summary>An object put on or taken off in the world need not change any inventory entry, so while the Worn tab is on screen
-    /// (and only then) what is worn is compared four times a second.</summary>
+    /// <summary>An object put on or taken off in the world need not change any inventory entry, and every tab's rows say what is worn,
+    /// so while the window is on screen what is worn is compared four times a second.</summary>
     private void PollWorn(long now)
     {
-        if (_view is not { Tab: InventoryTab.Worn, WornItems: { } worn } || now - _wornPolledAt < 250 || !IsVisibleInTree())
+        if (_view is not { WornItems: { } worn } || now - _wornPolledAt < 250 || !IsVisibleInTree())
             return;
         _wornPolledAt = now;
         string key = string.Join(",", worn().OrderBy(id => id));
