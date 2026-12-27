@@ -60,12 +60,14 @@ public sealed class VisualParamSet
 /// <summary>An AvatarAppearance as the protocol adapter reports it (no LibreMetaverse type).</summary>
 /// <param name="FaceTextures">Texture id per TextureEntry face index as sent; Guid.Empty where the face is unset or the library default.</param>
 /// <param name="AppearanceVersion">0 when the packet carried no AppearanceData block (the library leaves it 0).</param>
+/// <param name="SentHere">The viewer's own look as it has just sent it, not one the region delivered.</param>
 public sealed record AvatarAppearanceData(
     Guid AgentId,
     ImmutableArray<Guid> FaceTextures,
     VisualParamSet VisualParams,
     int AppearanceVersion,
-    int CofVersion);
+    int CofVersion,
+    bool SentHere = false);
 
 /// <summary>An avatar's appearance in the world state. <see cref="Bakes"/> is by slot name (the viewer's eleven).</summary>
 public sealed record AvatarAppearance(

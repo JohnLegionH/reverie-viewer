@@ -66,4 +66,26 @@ public class OwnLookTests
         Assert.Equal(head, world.Appearance(self)!.Bakes["head"]);
         Assert.Equal(lower, world.Appearance(self)!.Bakes["lower"]);
     }
+
+    [Fact]
+    public void A_stored_look_that_arrives_after_the_one_sent_here_does_not_replace_it()
+    {
+        var (transport, own) = Sending();
+        using var t = transport;
+        var self = Guid.NewGuid();
+        var sim = new object();
+        var world = new WorldState(new CoreLog(new ListSink(), "test"));
+        world.ChooseAppearanceMode("Stock", serverBaked: false);
+        Assert.True(t.SendLook(Look(Guid.NewGuid(), Guid.NewGuid())));
+        var stored = Assert.Single(own).Appearance with { AgentId = self, SentHere = false };   // what the region held at login
+        Guid head = Guid.NewGuid(), lower = Guid.NewGuid();
+
+        own.Clear();
+        Assert.True(t.SendLook(Look(head, lower)));
+        world.ApplyAppearance(sim, Assert.Single(own).Appearance with { AgentId = self }, self);
+        world.ApplyAppearance(sim, stored, self);   // and delivers late
+
+        Assert.Equal(head, world.Appearance(self)!.Bakes["head"]);
+        Assert.Equal(lower, world.Appearance(self)!.Bakes["lower"]);
+    }
 }

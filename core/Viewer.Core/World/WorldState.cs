@@ -67,6 +67,7 @@ public sealed class WorldState : IDisposable
     private readonly PositionGate _selfGate = new();
     private SelfMotionSample? _lastSelf;
     private AppearanceMode _appearanceMode;
+    private bool _lookSentHere;   // the viewer has sent its own look to this region (it does so only where the region does not bake)
     private (object? Sim, AvatarAppearanceData Data, Guid Self)? _heldSelfAppearance;   // the latest appearance for us refused in server mode (see ApplyAppearance)
     private object? _sim;
     private RegionInfo? _region;
@@ -573,6 +574,7 @@ public sealed class WorldState : IDisposable
         _pendingAttachRoots.Clear();
         _terrain.Clear();
         _appearances.Clear(); _hovers.Clear(); _previews.Clear();
+        _lookSentHere = false;
         _animations.Clear();
         _pendingOverrides.Clear();
         _renderMaterials.Clear();
@@ -1176,6 +1178,14 @@ public sealed class WorldState : IDisposable
             if (!AcceptLocked(sim))
                 return;
             bool isSelf = data.AgentId == selfAgentId && selfAgentId != Guid.Empty;
+            if (isSelf && data.SentHere)
+                _lookSentHere = true;
+            else if (isSelf && _lookSentHere && _appearanceMode == AppearanceMode.Client)
+            {
+                // the region stores a look and sends it to its wearer: once one was sent from here, what it stored before is older
+                _log.Info("appearance.self-stored-ignored", CoreLog.F("reason", "a newer look was sent from here"));
+                return;
+            }
             if (isSelf)
                 Self.RecordSimParams(data.VisualParams.Raw);   // the sim's stored blob for us, even from a refused message
             if (isSelf)
