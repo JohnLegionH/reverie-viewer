@@ -826,7 +826,7 @@ public partial class InventoryPanel : VBoxContainer
     public void Rebuild()
     {
         var rows = _view?.Rows() ?? (IReadOnlyList<InventoryRow>)Array.Empty<InventoryRow>();
-        string worn = string.Join(",", rows.Where(IsWornRow).Select(r => r.Id));   // shown in a row's text, not in its data
+        string worn = string.Join(",", rows.Where(IsWornRow).Select(r => r.Id)) + "|" + string.Join(",", rows.Where(IsMissingRow).Select(r => r.Id));   // shown in a row's text, not in its data
         if (worn != _wornDrawn)
         {
             _wornDrawn = worn;
@@ -897,8 +897,13 @@ public partial class InventoryPanel : VBoxContainer
     private bool IsWornRow(InventoryRow row) =>
         !row.IsFolder && _outfit is not null && (_outfit.IsWorn(row.Id) || _outfit.IsWorn(_model?.Item(row.Id)?.LinkedId ?? Guid.Empty));
 
+    /// <summary>An object of the outfit that is not on the avatar.</summary>
+    private bool IsMissingRow(InventoryRow row) =>
+        !row.IsFolder && _outfit is not null && (_outfit.IsMissing(row.Id) || _outfit.IsMissing(_model?.Item(row.Id)?.LinkedId ?? Guid.Empty));
+
     private string RowText(InventoryRow row) => IsWornRow(row)
         ? row.Name + "  " + _strings.Get("inventory.worn")
+        : IsMissingRow(row) ? row.Name + "  " + _strings.Get("inventory.not_attached")
         : row.Load switch
     {
         FolderLoad.Loading when row.IsFolder && row.Expanded => row.Name + "  " + _strings.Get("inventory.loading"),

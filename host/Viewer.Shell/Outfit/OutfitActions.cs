@@ -36,9 +36,16 @@ public sealed class OutfitActions
 
     private bool Unlocked(Guid id) => _canDetach?.Invoke(id) ?? true;
 
-    public bool IsWorn(Guid itemId) => OutfitPlanner.IsWorn(_model, itemId) || Attached().Contains(itemId);
+    /// <summary>Worn now: an object is when it is on the avatar (when the window can tell); anything else when the current outfit links
+    /// to it.</summary>
+    public bool IsWorn(Guid itemId) => _model.Item(itemId) is { Kind: ItemKind.Object } ? IsWornNow(itemId)
+        : OutfitPlanner.IsWorn(_model, itemId) || Attached().Contains(itemId);
 
     private IReadOnlySet<Guid> Attached() => _attached?.Invoke() ?? new HashSet<Guid>();
+
+    /// <summary>An object the current outfit links to that is not on the avatar.</summary>
+    public bool IsMissing(Guid itemId) =>
+        _model.Item(itemId) is { Kind: ItemKind.Object } && OutfitPlanner.IsWorn(_model, itemId) && !IsWornNow(itemId);
 
     // ---------------- what the menus offer ----------------
 

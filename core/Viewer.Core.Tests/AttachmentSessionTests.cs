@@ -202,7 +202,7 @@ public partial class AttachmentSessionTests
             Assert.True(server.SequenceEqual(listed), $"{what}: folder {Names(_region.Links.Values)} attached {Names(server)}");
             Assert.True(server.SequenceEqual(Attached().Order()), $"{what}: viewer sees {Names(Attached())} attached {Names(server)}");
             var shown = WornList.Items(Session.Inventory, Attached());
-            var expected = server.Union(_region.Links.Values).Order().ToArray();
+            var expected = server;   // an object the outfit links to that is not attached is not worn
             Assert.True(expected.SequenceEqual(shown.Order()), $"{what}: listed {Names(shown)} want {Names(expected)}");
         }
 
