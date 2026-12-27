@@ -416,7 +416,7 @@ public sealed class WorldState : IDisposable
             Raise(c);
     }
 
-    private readonly Dictionary<uint, (Guid Item, int Point)> _huds = new();   // local id -> inventory item and place; a region sends HUDs to their wearer only
+    private readonly Dictionary<uint, (Guid Item, int Point, Guid FullId)> _huds = new();   // local id -> inventory item, place and object; a region sends HUDs to their wearer only
 
     /// <summary>The inventory items of the objects the session's own agent <paramref name="self"/> wears (each worn root states the
     /// item it came from), HUDs included.</summary>
@@ -619,16 +619,16 @@ public sealed class WorldState : IDisposable
                 return;
             int point = Viewer.Core.Avatars.AttachmentPlacement.PointId(prim.AttachmentPoint);   // the add flag says how it is worn, not where
             bool isAttachment = eventIsAttachment || point != 0;
+            if (_killedUnseen.Contains(prim.LocalId) || _tombstones.Contains((prim.LocalId, prim.FullId)))
+            {
+                Drop(WorldDrop.Tombstoned);   // a HUD too: an update that arrives after the removal does not put it back
+                return;
+            }
             if (isAttachment && Interest.IsHudPoint(point))
             {
                 if (prim.AttachItemId != Guid.Empty)
-                    _huds[prim.LocalId] = (prim.AttachItemId, point);   // not drawn or held, but it is worn
+                    _huds[prim.LocalId] = (prim.AttachItemId, point, prim.FullId);   // not drawn or held, but it is worn
                 Drop(WorldDrop.Hud);
-                return;
-            }
-            if (_killedUnseen.Contains(prim.LocalId) || _tombstones.Contains((prim.LocalId, prim.FullId)))
-            {
-                Drop(WorldDrop.Tombstoned);
                 return;
             }
 
@@ -780,8 +780,13 @@ public sealed class WorldState : IDisposable
         {
             if (!AcceptLocked(sim))
                 return;
+            var huds = new HashSet<uint>();
             foreach (var local in localIds)
-                _huds.Remove(local);
+                if (_huds.Remove(local, out var hud))
+                {
+                    _tombstones.Add((local, hud.FullId));
+                    huds.Add(local);
+                }
             foreach (var id in localIds)
             {
                 // The object under this local id moved to another region's world: the official viewer looks the object up by region and local id
@@ -826,7 +831,7 @@ public sealed class WorldState : IDisposable
                         _hub?.Release(this, a.AgentId, id);
                         changes.Add(new(WorldChangeKind.AvatarRemoved, a.Id));
                     }
-                    else if (!wasPrim)
+                    else if (!wasPrim && !huds.Contains(id))
                         _killedUnseen.Add(id);   // a kill that beat its object's update: whatever arrives later stays dead
                 }
             }
