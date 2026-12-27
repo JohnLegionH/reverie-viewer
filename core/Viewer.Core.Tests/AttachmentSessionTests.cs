@@ -19,6 +19,7 @@ namespace Viewer.Core.Tests;
 public partial class AttachmentSessionTests
 {
     private static readonly SimRef Here = new(1099511628032256UL, "Example Region");
+    private static readonly SimRef There = new(1099511628032257UL, "Next Region");
     private static Guid Id(int n) => Guid.Parse($"40000000-0000-4000-8000-{n:x12}");
     private static readonly Guid Owner = Id(900), Root = Id(901), Cof = Id(902), Objects = Id(903), LibOwner = Id(904), LibRoot = Id(905);
     private const int Items = 5;
@@ -50,7 +51,15 @@ public partial class AttachmentSessionTests
         private readonly Dictionary<Guid, ObjectUpdated> _shown = new();
 
         /// <summary>Delivers again, late, the last update the region sent for this item's object.</summary>
-        public void Replay(Guid item) => _fake.Raise(_shown[item]);
+        public SimRef At => _here;
+
+        public bool Replay(Guid item)
+        {
+            if (!_shown.TryGetValue(item, out var update))
+                return false;
+            _fake.Raise(update);
+            return true;
+        }
 
         public Client(Region region, DateTime now)
         {
@@ -418,7 +427,7 @@ public partial class AttachmentSessionTests
         for (int step = 0; step < 30; step++)
         {
             var item = Id(1 + random.Next(Items));
-            switch (random.Next(7))
+            switch (random.Next(12))
             {
                 case 0: steps.Add($"wear {Client.Names([item])} {c.Outfit().Wear(item).Submitted}"); break;
                 case 1: steps.Add($"add {Client.Names([item])} {c.Outfit().Add(item).Submitted}"); break;
@@ -437,6 +446,31 @@ public partial class AttachmentSessionTests
                         region.Attached.Remove(gone);
                     c = new Client(region, now);
                     steps.Add("relog");
+                    break;
+                case 6:   // this object's rez is delayed past every wait, or comes through again
+                    if (!region.Broken.Remove(item))
+                        region.Broken.Add(item);
+                    steps.Add($"{(region.Broken.Contains(item) ? "delay" : "deliver")} {Client.Names([item])}");
+                    break;
+                case 7:   // a new login, and a double-click before the first look
+                    var listed = region.Links.Values.Contains(item) && !region.Attached.ContainsKey(item);
+                    c = new Client(region, now);
+                    var clicked = c.Outfit().DoubleClick(item)!.Submitted;
+                    now = c.Run();
+                    if (listed)
+                        Assert.Contains(item, region.Links.Values);   // a link there before the request is never removed
+                    steps.Add($"relog, double-click {Client.Names([item])} {clicked}");
+                    break;
+                case 8:
+                    steps.Add($"attach {Client.Names([item])} to a HUD point {c.Outfit().Attach(item, 31 + random.Next(3), false).Submitted}");
+                    break;
+                case 9:   // an update of an object that has left arrives late
+                    if (!region.Attached.ContainsKey(item))
+                        steps.Add($"late update {Client.Names([item])} {c.Replay(item)}");
+                    break;
+                case 10:
+                    c.CrossTo(c.At == Here ? There : Here, random.Next(5));
+                    steps.Add("change of region");
                     break;
                 default: steps.Add("wait"); break;
             }
