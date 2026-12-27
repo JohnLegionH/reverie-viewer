@@ -306,10 +306,21 @@ public static class DaeReader
         return m;
     }
 
-    private sealed class Source(float[] data, int stride)
+    /// <summary>A source's values as its accessor reads them: element <c>index</c> starts at the accessor's offset plus that many strides.</summary>
+    private sealed class Source(float[] data, int offset, int stride)
     {
-        public float At(int index, int component) => index * stride + component < data.Length ? data[index * stride + component] : 0f;
-        public int Count => stride == 0 ? 0 : data.Length / stride;
+        public float At(int index, int component)
+        {
+            long at = offset + (long)index * stride + component;
+            return index >= 0 && at >= 0 && at < data.Length ? data[at] : 0f;
+        }
+    }
+
+    /// <summary>A source's accessor offset and stride; <paramref name="stride"/> when it states none.</summary>
+    private static (int Offset, int Stride) Accessor(XElement source, XNamespace ns, int stride)
+    {
+        var accessor = source.Element(ns + "technique_common")?.Element(ns + "accessor");
+        return ((int?)accessor?.Attribute("offset") ?? 0, Math.Max(1, (int?)accessor?.Attribute("stride") ?? stride));
     }
 
     /// <summary>Which joint a skin's joint entry means. A file lists joints by sid or by node id, and names them either way: the entry itself,
@@ -359,25 +370,32 @@ public static class DaeReader
         var jointSource = SourceOf(Input(jointsElement, "JOINT"));
         bool idRef = jointSource?.Element(N("Name_array")) is null;
         var array = jointSource?.Element(N(idRef ? "IDREF_array" : "Name_array"));
-        var matrices = SourceOf(Input(jointsElement, "INV_BIND_MATRIX"))?.Element(N("float_array"));
+        var matrixSource = SourceOf(Input(jointsElement, "INV_BIND_MATRIX"));
+        var matrices = matrixSource?.Element(N("float_array"));
         if (array is null || matrices is null) return null;
         var entries = shared.WordsOf(array);
         var values = shared.FloatsOf(matrices);
-        if (entries.Length == 0 || values.Length != entries.Length * 16L) return null;
-        shared.Work.Spend(values.Length);
+        var (matrixAt, matrixStride) = Accessor(matrixSource!, ns, 16);
+        // one matrix for each joint, the last one whole, and no values past the last stride
+        if (entries.Length == 0 || matrixAt < 0 || matrixStride < 16 || matrixAt + (entries.Length - 1L) * matrixStride + 16 > values.Length
+            || values.Length > matrixAt + (long)entries.Length * matrixStride) return null;
+        shared.Work.Spend(entries.Length * 16L);
         var inverse = new Matrix4x4[entries.Length];
         for (int i = 0; i < inverse.Length; i++)
-            inverse[i] = Transposed(values, i * 16);
+            inverse[i] = Transposed(values, matrixAt + i * matrixStride);
 
         var lists = Scanned(skin.Element(N("vertex_weights")));
         var jointInput = Input(lists, "JOINT");
         var weightInput = Input(lists, "WEIGHT");
-        var weightArray = SourceOf(weightInput)?.Element(N("float_array"));
+        var weightSource = SourceOf(weightInput);
+        var weightArray = weightSource?.Element(N("float_array"));
         if (lists is null || jointInput is null || weightInput is null || weightArray is null) return null;
         int jointAt = (int?)jointInput.Attribute("offset") ?? 0, weightAt = (int?)weightInput.Attribute("offset") ?? 0;
         long width = lists.Elements(N("input")).Max(i => (long)((int?)i.Attribute("offset") ?? 0)) + 1;
         if (jointAt < 0 || weightAt < 0 || width > 16) return null;
         var weights = shared.FloatsOf(weightArray);
+        var (weightFrom, weightStride) = Accessor(weightSource!, ns, 1);
+        if (weightFrom < 0) return null;
         var counts = shared.IntsOf(lists.Element(N("vcount")));
         var v = shared.IntsOf(lists.Element(N("v")));
         // the counts must use the list exactly
@@ -398,8 +416,9 @@ public static class DaeReader
             {
                 int joint = v[at + jointAt], weight = v[at + weightAt];
                 // -1 binds to the bind shape, which is no joint; it is left out as the official viewer leaves it
-                if (joint < -1 || joint >= entries.Length || weight < 0 || weight >= weights.Length) return null;
-                float value = weights[weight];
+                long valueAt = weightFrom + (long)weight * weightStride;
+                if (joint < -1 || joint >= entries.Length || weight < 0 || valueAt >= weights.Length) return null;
+                float value = weights[valueAt];
                 if (joint >= 0 && value > 0 && float.IsFinite(value))
                     list.Add((joint, value));
             }
@@ -440,13 +459,13 @@ public static class DaeReader
                 s = reference((string?)s.Elements(N("input")).FirstOrDefault(i => (string?)i.Attribute("semantic") == "POSITION")?.Attribute("source"));
             var arr = s?.Element(N("float_array"));
             if (arr is null) return null;
-            int stride = (int?)s!.Element(N("technique_common"))?.Element(N("accessor"))?.Attribute("stride") ?? 3;
-            return new Source(shared.FloatsOf(arr), Math.Max(1, stride));
+            var (offset, stride) = Accessor(s!, ns, 3);
+            return new Source(shared.FloatsOf(arr), offset, stride);
         }
         Matrix4x4.Invert(world, out var inv);
         var normalMatrix = Matrix4x4.Transpose(inv);
         bool flip = world.GetDeterminant() < 0;
-        var groups = new Dictionary<int, (List<float> P, List<float> Nm, List<float> U, List<int> I, Dictionary<(int, int, int), int> Seen, List<int> From)>();
+        var groups = new Dictionary<int, (List<float> P, List<float> Nm, List<float> U, List<int> I, Dictionary<(Source, int, Source?, int, Source?, int), int> Seen, List<int> From)>();
         var order = new List<int>();
         shared.Scan(mesh);
         foreach (var prim in mesh.Elements().Where(e => e.Name.LocalName is "triangles" or "polylist" or "polygons"))
@@ -495,7 +514,9 @@ public static class DaeReader
                 int pi = poly[corner * width + vertex.Offset];
                 int ni = normalInput.Source is null ? -1 : poly[corner * width + normalInput.Offset];
                 int ti = uvInput.Source is null ? -1 : poly[corner * width + uvInput.Offset];
-                if (g.Seen.TryGetValue((pi, ni, ti), out var existing)) return existing;
+                // one vertex only for the same elements of the same sources: blocks may number their own normals and texture coordinates
+                var key = (positions, pi, normals, ni, uvs, ti);
+                if (g.Seen.TryGetValue(key, out var existing)) return existing;
                 var pos = (Vector3.Transform(new Vector3(positions.At(pi, 0), positions.At(pi, 1), positions.At(pi, 2)), world));
                 g.P.Add(pos.X); g.P.Add(pos.Y); g.P.Add(pos.Z);
                 var n = normals is not null && ni >= 0 ? Vector3.TransformNormal(new Vector3(normals.At(ni, 0), normals.At(ni, 1), normals.At(ni, 2)), normalMatrix) : Vector3.UnitZ;
@@ -503,7 +524,7 @@ public static class DaeReader
                 g.Nm.Add(n.X); g.Nm.Add(n.Y); g.Nm.Add(n.Z);
                 g.U.Add(uvs is not null && ti >= 0 ? uvs.At(ti, 0) : 0f); g.U.Add(uvs is not null && ti >= 0 ? uvs.At(ti, 1) : 0f);
                 int index = g.P.Count / 3 - 1;
-                g.Seen[(pi, ni, ti)] = index;
+                g.Seen[key] = index;
                 g.From.Add(pi);
                 return index;
             }
