@@ -66,9 +66,18 @@ public partial class Main
         _interactUi.StopFlying.Pressed += () => _interact?.StopFlying();
     }
 
+    private (Viewer.Core.World.WorldState? World, int Epoch) _editRegion;
+
     private void UpdateInteract()
     {
         var session = Model?.Session;
+        // a teleport or a walk across a border: what the Build window has selected is named by the old region's local numbers
+        var region = session?.World is { } now ? (now, now.Epoch) : default;
+        if (region != _editRegion)
+        {
+            _editRegion = region;
+            _edit?.RegionLeft();
+        }
         bool attach = session is not null && session != _interactFor && !session.IsEnded && session.AgentId != Guid.Empty && _shell is not null;
         bool drop = _interactFor is not null && (_interactFor != session || _interactFor.IsEnded);
         if (attach || drop)
@@ -109,6 +118,7 @@ public partial class Main
                 _interact.NoMoney = () => s.GridFeatures.NoCurrency;   // no Pay on a grid with no money
                 _interact.ConfirmationRequested += question => _notes?.Model.Post(question);   // Return, Delete and Drop ask in the one shared dialog
                 var seen = s;
+                _interact.Standing = () => seen.World;   // a question answered after a walk across a border acts on nothing
                 _interact.PointInUse = point => seen.World.AttachmentPointInUse(seen.AgentId, point);
                 // the camera when a click is made, in the pick ray's frame: a sit request's offset is taken from it as the official viewer does
                 _interact.Camera = () =>

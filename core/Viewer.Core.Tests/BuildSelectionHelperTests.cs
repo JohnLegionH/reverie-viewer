@@ -155,6 +155,25 @@ public class BuildSelectionHelperTests
     }
 
     [Fact]
+    public void In_another_region_the_selection_and_the_takes_still_waiting_are_dropped_and_nothing_is_sent()
+    {
+        var r = new BuildFeaturesTabTests.Rig();
+        r.Prim(1, new Vector3(10, 10, 30), Own);
+        r.Prim(2, new Vector3(20, 20, 30), Own);
+        r.Select(10, 10);
+        r.C.SelectMany([2u], shift: true);
+        Assert.Equal(2, r.C.TakeIntoFolder(G(500)));
+        r.Sent.Clear();
+        r.C.RegionLeft();
+        Assert.Empty(r.C.Selection);
+        Assert.Equal(0, r.C.Pending);
+        Assert.False(r.C.PumpQueues());
+        Assert.Empty(r.C.DeleteTargets());
+        Assert.Equal(0, r.C.TakeIntoFolder(G(500)));   // a folder chosen after the move takes nothing
+        Assert.Empty(r.Sent);
+    }
+
+    [Fact]
     public void Take_into_a_folder_is_DeRezObject_taking_into_the_agents_inventory_with_that_folder()
     {
         var m = Viewer.Core.Protocol.LmvBuild.DeRez(new LibreMetaverse.UUID(G(1)), new LibreMetaverse.UUID(G(2)), 7,

@@ -221,6 +221,20 @@ public sealed partial class EditController
     /// <summary>Logging out: the selection is let go on the region first (llappviewer.cpp's logout deselects everything).</summary>
     public void BeforeLogout() => Deselect();
 
+    /// <summary>The agent is in another region: the selection and what still waits to be sent name objects by the old region's local
+    /// numbers, so both are dropped. Nothing is sent: a deselect would reach the new region.</summary>
+    public void RegionLeft()
+    {
+        _faceSelection.Clear();
+        _takes.Clear();
+        _drops.Clear();
+        _clickAsked.Clear();
+        if (_selection.Count == 0)
+            return;
+        _selection.Clear();
+        Changed?.Invoke();
+    }
+
     /// <summary>Nothing stays selected, and the region is told (a selected physical object is held still until it is deselected).</summary>
     public void Deselect()
     {

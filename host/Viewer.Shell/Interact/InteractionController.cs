@@ -186,7 +186,7 @@ public sealed class InteractionController
     /// else the inventory root; the items are worn once they arrive). False when nothing was sent: not ready, or the items may not be copied.</summary>
     public bool CopyContents(bool wear)
     {
-        if (!CanCopyContents || Contents is not { } c || Properties is not { } p || ObjectByFullId(c.ObjectId) is not { } now)
+        if (!CanCopyContents || Contents is not { } c || Properties is not { } p || Visit().World != _world || ObjectByFullId(c.ObjectId) is not { } now)
             return false;   // the object is not here any more (another region, or gone): its local number is not to be used
         var items = c.Items!;
         bool owned = now is { Interaction: { } i } && (i.Flags & ObjectFlagBits.YouOwner) != 0;
@@ -204,7 +204,7 @@ public sealed class InteractionController
             return false;
         Offer = null;
         _pendingBuy = null;
-        if (_world.Object(_offered) is null)
+        if (Visit() != _offeredIn || _world.Object(_offered) is null)
         {
             Changed?.Invoke();
             return false;   // confirmed in another region: the local number there is another object, and buying it would cost money
@@ -269,6 +269,19 @@ public sealed class InteractionController
     }
 
     private ObjectId _offered;
+    private (WorldState World, int Epoch) _offeredIn;
+
+    /// <summary>The world of the region the agent is in now. A walk across a border puts another world here and leaves the one this
+    /// controller reads as a neighbour; none given, the agent stays in that one.</summary>
+    public Func<WorldState>? Standing { get; set; }
+
+    /// <summary>Which region the agent is in: the world, and how often that world has been begun anew. A question keeps it and acts only
+    /// while it is the same, as the local numbers it names mean other objects anywhere else.</summary>
+    private (WorldState World, int Epoch) Visit()
+    {
+        var world = Standing?.Invoke() ?? _world;
+        return (world, world.Epoch);
+    }
 
     private void ResolveBuy()
     {
@@ -282,6 +295,7 @@ public sealed class InteractionController
         }
         byte type = ObjectSale.TypeOf(p);
         _offered = id;
+        _offeredIn = Visit();
         Offer = new BuyOffer(p.ObjectId, id.LocalId, p.Name, type, p.SalePrice, true);
         if (type == SaleTypes.Contents)
         {
@@ -356,10 +370,10 @@ public sealed class InteractionController
         if (set.Count == 0)
             return;
         var roots = set.Select(s => s.Root).Distinct().ToArray();
-        int visit = _world.Epoch;
+        var visit = Visit();
         void Go()
         {
-            if (_world.Epoch != visit)
+            if (Visit() != visit)
                 return;   // answered in another region: there the same local numbers are other objects
             foreach (var root in roots)
                 _submit(new DeleteObjectIntent(root));
@@ -667,7 +681,8 @@ public sealed class InteractionController
                     {
                         var asked = root.Id;
                         // the question can outlast the region (here and below): there the same local number is another object
-                        Ask(Confirmations.Drop(() => { if (_world.Object(asked) is not null) _submit(new DropAttachmentIntent(asked.LocalId)); }));
+                        var visit = Visit();
+                        Ask(Confirmations.Drop(() => { if (Visit() == visit && _world.Object(asked) is not null) _submit(new DropAttachmentIntent(asked.LocalId)); }));
                         break;
                     }
                     case "block": _social.Block?.Invoke(MuteKind.Object, root.FullId); break;
@@ -675,7 +690,8 @@ public sealed class InteractionController
                     case "return" when Viewer.Core.Building.BuildRules.CanReturn(root.AttachmentPoint is not null):
                     {
                         var asked = root.Id;
-                        Ask(Confirmations.Return(() => { if (_world.Object(asked) is not null) _submit(new ReturnObjectsIntent([asked.LocalId])); }));
+                        var visit = Visit();
+                        Ask(Confirmations.Return(() => { if (Visit() == visit && _world.Object(asked) is not null) _submit(new ReturnObjectsIntent([asked.LocalId])); }));
                         break;
                     }
                     case var attach when attach.StartsWith("attach/", StringComparison.Ordinal) && int.TryParse(attach["attach/".Length..], out int point):
