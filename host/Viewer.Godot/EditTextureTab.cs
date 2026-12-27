@@ -353,7 +353,7 @@ public sealed class EditTextureTab
             return;
         _mediaShell = shell;
         _mediaWindow = new MediaSettingsWindow(_s, _edit, id => shell.Shell.Floaters.Close(id));
-        shell.AddFloater(new FloaterSpec(MediaSettingsWindow.FloaterId, "edit.media.title", new UiSize(440, 600), new UiSize(360, 420)), _mediaWindow, _mediaWindow.Footer);
+        shell.AddFloater(new FloaterSpec(MediaSettingsWindow.FloaterId, "edit.media.title", new UiSize(700, 560), new UiSize(360, 420)), _mediaWindow, _mediaWindow.Footer);
         shell.Shell.Floaters.Opened += id => { if (id == MediaSettingsWindow.FloaterId) _mediaWindow.Load(); };
         shell.Shell.Floaters.Closed += id => { if (id == EditPanel.FloaterId) shell.Shell.Floaters.Close(MediaSettingsWindow.FloaterId); };
     }

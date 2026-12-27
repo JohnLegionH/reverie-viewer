@@ -29,8 +29,18 @@ public partial class AoEditorTests
         Assert.Single(r.Host.Windows, w => w.AddonId == "ao");
         Assert.Equal(["use", "sets", "status", "editor_status", "tabs"], r.Editor.Controls.Select(c => c.Id));
         Assert.Equal(["Animations", "Sets"], Tabs(r).Pages.Select(p => p.Title));
-        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "order_row", "cycle", "random", "cycle_time", "stand_row"], PageIds(r, "animations"));
+        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "order_row", "options_row", "cycle", "random", "cycle_time", "stand_row"], PageIds(r, "animations"));
         Assert.Equal(["edit_set", "set_row", "default_set", "sit_override", "mouselook_stand", "drop", "reload"], PageIds(r, "sets"));
+    }
+
+    [Fact]
+    public void Cycle_and_random_order_share_one_row_and_every_option_is_there_once()
+    {
+        var r = new Rig();
+        var row = Assert.Single(Flat(r.Editor.Controls).OfType<AddonRow>());
+        Assert.Equal(["cycle", "random"], row.Controls.Select(c => c.Id));
+        foreach (var id in new[] { "use", "sets", "show", "order_row", "cycle", "random", "cycle_time", "stand_row", "default_set", "sit_override", "mouselook_stand", "drop", "reload" })
+            Assert.Single(Flat(r.Editor.Controls), c => c.Id == id);
     }
 
     [Fact]

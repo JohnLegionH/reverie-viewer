@@ -35,7 +35,7 @@ public partial class AoEditorTests
     public void The_animations_tab_has_cycle_time_random_and_move_controls_and_the_sets_tab_the_set_options()
     {
         var r = new Rig();
-        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "order_row", "cycle", "random", "cycle_time", "stand_row"], PageIds(r, "animations"));
+        Assert.Equal(["set_label", "show", "state_Standing", "anims_Standing", "anim_0", "order_row", "options_row", "cycle", "random", "cycle_time", "stand_row"], PageIds(r, "animations"));
         Assert.Equal(["edit_set", "set_row", "default_set", "sit_override", "mouselook_stand", "drop", "reload"], PageIds(r, "sets"));
         Assert.Equal("Set to edit:", r.Control<AddonChoice>("edit_set").Text);
     }

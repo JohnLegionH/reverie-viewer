@@ -125,7 +125,7 @@ public partial class AoEditorTests
         foreach (var c in controls)
         {
             yield return c;
-            var inside = c switch { AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, _ => [] };
+            var inside = c switch { AddonRow w => w.Controls, AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, _ => [] };
             foreach (var x in Flat(inside))
                 yield return x;
         }

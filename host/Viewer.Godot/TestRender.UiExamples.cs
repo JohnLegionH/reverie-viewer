@@ -112,7 +112,7 @@ public partial class TestRender
         }
         if (scene == "addons")
         {
-            shell.AddFloater(new FloaterSpec(AddonsPanel.FloaterId, "addons.title", new UiSize(420, 460), new UiSize(320, 260)), new AddonsPanel(strings, host));
+            shell.AddFloater(new FloaterSpec(AddonsPanel.FloaterId, "addons.title", new UiSize(520, 460), new UiSize(320, 260)), new AddonsPanel(strings, host));
             shell.Shell.Floaters.Open(AddonsPanel.FloaterId);
             return;
         }

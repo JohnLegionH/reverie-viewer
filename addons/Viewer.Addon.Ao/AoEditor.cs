@@ -577,7 +577,7 @@ public sealed partial class AoAddon
             rows.Add(new AddonButtonRow($"anim_{i}", play, drop));
         }
         ShowOptions(edited, state, anims.Select(a => a.Entry).ToList());
-        AddonControl[] animationsPage = [_setLabel, _show, zone, new AddonList($"anims_{state}", [.. rows]), _orderRow!, _cycle!, _random!, _cycleTime!, _standRow];
+        AddonControl[] animationsPage = [_setLabel, _show, zone, new AddonList($"anims_{state}", [.. rows]), _orderRow!, new AddonRow("options_row", _cycle!, _random!), _cycleTime!, _standRow];
 
         // the second tab: the sets, importing and reading again
         var setsPage = new List<AddonControl>();
@@ -690,7 +690,7 @@ public sealed partial class AoAddon
         foreach (var c in controls)
         {
             yield return c;
-            IEnumerable<AddonControl> inside = c switch { AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, _ => [] };
+            IEnumerable<AddonControl> inside = c switch { AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, AddonRow w => w.Controls, _ => [] };
             foreach (var x in Flat(inside))
                 yield return x;
         }
@@ -700,7 +700,7 @@ public sealed partial class AoAddon
     /// The switch, the set list above the tabs and the tab shown change in place too.</summary>
     private static string Describe(AddonControl c) => c switch
     {
-        AddonTextField or AddonTabs or AddonList => c.Id,
+        AddonTextField or AddonTabs or AddonList or AddonRow => c.Id,
         AddonToggle => c.Id,
         AddonChoice { Id: "sets" } => c.Id,
         AddonChoice choice => $"{c.Id}={c.Text}[{string.Join(",", choice.Items)}]@{choice.Selected}",
