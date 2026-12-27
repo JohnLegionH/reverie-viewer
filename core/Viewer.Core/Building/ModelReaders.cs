@@ -10,7 +10,7 @@ namespace Viewer.Core.Building;
 
 /// <summary>
 /// Reads glTF 2.0 models (.glb, and .gltf with its buffers and images embedded or beside it) for upload, following the glTF 2.0
-/// specification (Khronos): the default scene's node tree with each node's transform, triangle primitives (one face per material),
+/// specification (Khronos): the default scene's node tree with each node's transform, triangle lists, strips and fans (one face per material),
 /// base-colour and PBR material values, and the images. A skin with its joints and weights is a rigged mesh, read only when the avatar skeleton is
 /// given (else the file is refused), as <see cref="GltfSkinMatrices"/> describes.
 /// Positions go from glTF's axes (y up) to the viewer's (z up); v is flipped, because glTF's UV origin is the image's top left.
@@ -190,7 +190,7 @@ public static class GltfReader
             {
                 _work.Spend(1);
                 int mode = Int(p, "mode") ?? 4;
-                if (mode != 4) { primitives.Add(new(mode, null, null, null, [], false, null, -1)); continue; }
+                if (!IsTriangles(mode)) { primitives.Add(new(mode, null, null, null, [], false, null, -1)); continue; }
                 var a = p.GetProperty("attributes");
                 var sets = new List<(int, int)>();
                 while (sets.Count < MaxInfluenceSets && Int(a, $"JOINTS_{sets.Count}") is { } j && Int(a, $"WEIGHTS_{sets.Count}") is { } w)
@@ -236,11 +236,13 @@ public static class GltfReader
             Matrix4x4.Invert(world, out var inv);
             var normalMatrix = Matrix4x4.Transpose(inv);
             bool flip = world.GetDeterminant() < 0;
+            if (mesh.Primitives.Any(p => !IsTriangles(p.Mode)))
+                _warnings.Add((ModelWarnings.PartsLeftOut, name));
             foreach (var prim in mesh.Primitives)
             {
                 _work.Spend(1);
-                if (prim.Mode != 4)
-                    continue;   // points, lines and strips carry no triangles a prim can use
+                if (!IsTriangles(prim.Mode))
+                    continue;   // points and lines carry no surface a prim can show
                 if (rig is null && prim.Skinned) { _refusal = ModelRefusals.Rigged; return null; }
                 if (prim.Position is not { } pa)
                     continue;
@@ -252,6 +254,11 @@ public static class GltfReader
                 if (_refusal is not null) return null;
                 int[] idx = prim.Indices is { } ia ? Ints(ia) ?? [] : Enumerable.Range(0, nv).ToArray();
                 if (_refusal is not null) return null;
+                if (prim.Mode != 4)
+                {
+                    _work.Spend(idx.Length * 3L);
+                    idx = Unstripped(idx, prim.Mode);
+                }
                 int material = prim.Material;
                 if (!byMaterial.TryGetValue(material, out var acc))
                 {
@@ -319,6 +326,23 @@ public static class GltfReader
                 return new ModelFace(a.P.ToArray(), n, a.U.ToArray(), a.I.ToArray(), m) { Weights = faceWeights.GetValueOrDefault(m) };
             }).ToArray();
             return faces.Length == 0 ? null : new ModelMesh(name, faces) { Skin = meshSkin };
+        }
+
+        /// <summary>A triangle list (4), strip (5) or fan (6).</summary>
+        private static bool IsTriangles(int mode) => mode is 4 or 5 or 6;
+
+        /// <summary>A strip's or fan's triangles as a list, wound as glTF 2.0 says (3.7.2.1); one that uses a corner twice has no surface
+        /// (strips are joined with them) and is left out.</summary>
+        private static int[] Unstripped(int[] idx, int mode)
+        {
+            var list = new List<int>(Math.Max(0, idx.Length - 2) * 3);
+            for (int i = 0; i + 2 < idx.Length; i++)
+            {
+                var (a, b, c) = mode == 5 ? (idx[i], idx[i + 1 + i % 2], idx[i + 2 - i % 2]) : (idx[i + 1], idx[i + 2], idx[0]);
+                if (a == b || b == c || a == c) continue;
+                list.Add(a); list.Add(b); list.Add(c);
+            }
+            return [.. list];
         }
 
         /// <summary>

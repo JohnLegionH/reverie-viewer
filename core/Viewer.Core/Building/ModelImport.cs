@@ -89,7 +89,7 @@ public static class ModelRefusals
 public static class ModelWarnings
 {
     public const string SkinUnweightedFirstJoint = "model.warn.skin_unweighted_first_joint", SkinUnweightedNearest = "model.warn.skin_unweighted_nearest",
-        SkinWornLarge = "model.warn.skin_worn_large", SkinWornSmall = "model.warn.skin_worn_small";
+        SkinWornLarge = "model.warn.skin_worn_large", SkinWornSmall = "model.warn.skin_worn_small", PartsLeftOut = "model.warn.parts_left_out";
 }
 
 /// <summary>Reads a model file by its extension: .glb and .gltf (glTF 2.0) or .dae (COLLADA 1.4).</summary>

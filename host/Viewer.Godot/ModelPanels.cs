@@ -397,6 +397,9 @@ public partial class ModelUploadPanel : VBoxContainer
             row.Rig = info;
             row.RigLine = new Label { Name = "rig", AutowrapMode = TextServer.AutowrapMode.WordSmart };
             fields.AddChild(row.RigLine);
+        }
+        if (model.Ok && (row.Rig is not null || model.Warnings.Count > 0))
+        {
             row.Warnings = new VBoxContainer { Name = "warnings", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             row.WarningArea = row.Warnings;
             // more warnings than a list's rows are a long list: it scrolls inside itself, as every long list does
@@ -460,25 +463,31 @@ public partial class ModelUploadPanel : VBoxContainer
         return model.Refusal!.StartsWith("model.refused.skin_", StringComparison.Ordinal) && model.Detail is { } detail ? text + "\n" + detail : text;
     }
 
-    /// <summary>What each rigged model says about its skin; its skin warnings only while the skin weights go with it.</summary>
+    /// <summary>What each rigged model says about its skin, and each model's warnings; its skin warnings only while the skin weights go with
+    /// it.</summary>
     private void ShowRig()
     {
         bool include = _includeSkin.ButtonPressed;
         foreach (var r in _list)
         {
-            if (r.Rig is not { } rig) continue;
-            var lines = new List<string> { _strings.Get("model.rig", rig.Joints) };
-            if (!include) lines.Add(_strings.Get("model.rig.off"));
-            else if (rig.HasJointPositions) lines.Add(_strings.Get("model.rig.positions"));
-            r.RigLine!.Text = string.Join("\n", lines);
-            var (shown, more) = ModelRigInfo.WarningLines(include ? r.Model.Warnings : []);
+            if (r.Rig is { } rig)
+            {
+                var lines = new List<string> { _strings.Get("model.rig", rig.Joints) };
+                if (!include) lines.Add(_strings.Get("model.rig.off"));
+                else if (rig.HasJointPositions) lines.Add(_strings.Get("model.rig.positions"));
+                r.RigLine!.Text = string.Join("\n", lines);
+                if (r.Avatar is { } a) a.GetParent<Control>().Visible = include;
+            }
+            if (r.Warnings is null) continue;
+            // what was left out comes first, so that a long list does not hide it
+            var (shown, more) = ModelRigInfo.WarningLines([.. r.Model.Warnings.Where(w => include || w.Key == ModelWarnings.PartsLeftOut)
+                .OrderByDescending(w => w.Key == ModelWarnings.PartsLeftOut)]);
             var warnings = shown.Select(w => _strings.Get(w.Key, w.Detail)).ToList();
             if (more > 0) warnings.Add(_strings.Get("model.rig.more_warnings", more));
             foreach (var old in r.Warnings!.GetChildren()) { r.Warnings.RemoveChild(old); old.QueueFree(); }
             foreach (var line in warnings)
                 r.Warnings.AddChild(new Label { Text = line, AutowrapMode = TextServer.AutowrapMode.WordSmart });
             r.WarningArea!.Visible = warnings.Count > 0;
-            if (r.Avatar is { } a) a.GetParent<Control>().Visible = include;
         }
     }
 
