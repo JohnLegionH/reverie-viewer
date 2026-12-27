@@ -54,6 +54,17 @@ public class ModelMeasureTests
         Assert.True(allocated < Allowed, $"{allocated / (1024 * 1024)} MB allocated");
     }
 
+    [Theory]
+    [InlineData("<a/>", 10_000_000)]                 // elements with no text at all
+    [InlineData("<a b=\">\" c=\"\"/>", 3_000_000)]   // attributes, one of them holding a tag's end
+    [InlineData("<!---->", 8_000_000)]
+    public void A_dae_of_millions_of_nodes_is_refused_before_it_is_read(string unit, int times)
+    {
+        var (model, allocated) = Measured("m.dae", Repeated("<COLLADA>", unit, times, "</COLLADA>"));
+        Assert.Equal(ModelRefusals.TooLarge, model.Refusal);
+        Assert.True(allocated < Allowed, $"{allocated / (1024 * 1024)} MB allocated");
+    }
+
     private const string GltfHead = "{\"asset\":{\"version\":\"2.0\"},\"extras\":[0";
     private const string GltfTail = "]}";
 

@@ -13,11 +13,15 @@ internal static class ModelMeasure
     /// its own.</summary>
     public const long MaxJsonValues = 8_000_000;
 
-    /// <summary>Refuses XML whose text (CDATA sections included) holds more words than a model file may cause work for. A character reference
-    /// and a byte that is not ASCII count as a gap between words, so that a list is not hidden behind either.</summary>
+    /// <summary>The most elements, attributes, comments and the like an XML model file may hold; the reader makes an object of each.</summary>
+    public const long MaxXmlNodes = 2_000_000;
+
+    /// <summary>Refuses XML that holds more than <see cref="MaxXmlNodes"/> nodes, or whose text (CDATA sections included) holds more words than
+    /// a model file may cause work for. A character reference and a byte that is not ASCII count as a gap between words, so that a list is not
+    /// hidden behind either.</summary>
     public static void Xml(ReadOnlySpan<byte> file)
     {
-        long words = 0;
+        long words = 0, nodes = 0;
         int at = 0;
         bool inWord = false, inData = false;
         while (at < file.Length)
@@ -28,11 +32,25 @@ internal static class ModelMeasure
             {
                 inWord = false;
                 var rest = file[at..];
+                if (!rest.StartsWith("</"u8) && ++nodes > MaxXmlNodes) throw new ModelFileTooLargeException();
                 if (rest.StartsWith("<![CDATA["u8)) { inData = true; at += 9; continue; }
-                var end = rest.StartsWith("<!--"u8) ? "-->"u8 : rest.StartsWith("<?"u8) ? "?>"u8 : ">"u8;
-                int skip = rest[1..].IndexOf(end);
-                if (skip < 0) return;   // not XML: the reader says so
-                at += 1 + skip + end.Length;
+                if (rest.StartsWith("<!--"u8) || rest.StartsWith("<?"u8))
+                {
+                    var end = rest[1] == '!' ? "-->"u8 : "?>"u8;
+                    int skip = rest[2..].IndexOf(end);
+                    if (skip < 0) return;   // not XML: the reader says so
+                    at += 2 + skip + end.Length;
+                    continue;
+                }
+                // a tag, to its end: each quoted value in it is an attribute, and may itself hold the character that ends a tag
+                for (at++; at < file.Length && file[at] != '>'; at++)
+                {
+                    if (file[at] is not ((byte)'"' or (byte)'\'')) continue;
+                    if (++nodes > MaxXmlNodes) throw new ModelFileTooLargeException();
+                    int close = file[(at + 1)..].IndexOf(file[at]);
+                    if (close >= 0) at += close + 1;
+                }
+                at++;
                 continue;
             }
             at++;

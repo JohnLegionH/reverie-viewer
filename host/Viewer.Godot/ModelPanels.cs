@@ -100,7 +100,7 @@ public static class ModelFeature
     /// <summary>A model image the core's PNG reader does not take (JPEG and others), read by the engine; main thread only.</summary>
     public static (int Width, int Height, byte[] Rgba)? DecodeWithEngine(byte[] bytes)
     {
-        var img = new Image();
+        using var img = new Image();   // its full-size pixels go as soon as they are copied out
         var err = bytes.Length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 ? img.LoadJpgFromBuffer(bytes)
             : PngDecoder.IsPng(bytes) ? img.LoadPngFromBuffer(bytes) : img.LoadWebpFromBuffer(bytes);
         if (err != Error.Ok || img.IsEmpty())

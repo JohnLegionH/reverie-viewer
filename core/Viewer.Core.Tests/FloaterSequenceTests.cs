@@ -97,6 +97,7 @@ public class FloaterSequenceTests
             _grown.Clear();
             _left.Clear();
             _needs.Clear();
+            _judged.Clear();
             Dock();
         }
 
@@ -116,6 +117,8 @@ public class FloaterSequenceTests
                 _restored = null;
                 var bars = Specs.Select(s => s.Id).Where(_m.IsMinimized).ToArray();
                 Step();
+                foreach (var closed in Specs.Select(s => s.Id).Where(id => !_m.IsOpen(id)))
+                    _judged.Remove(closed);
                 _restored = bars.FirstOrDefault(id => _m.IsOpen(id) && !_m.IsMinimized(id));
                 // a view or a dock that changed has placed every window again: none still shows where a move left it
                 _placedAll = view != _view || dock != _dock;
