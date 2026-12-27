@@ -1461,6 +1461,7 @@
   "model.physics": "Physics",
   "model.physics.none": "None (a convex hull)",
   "model.physics.lowest": "Lowest level of detail",
+  "model.texture.over_total": "not opened: this window's pictures add up to more than the viewer holds at once (1 GB), so it is left out",
   "model.textures.upload": "Textures: {0} will upload",
   "model.textures.some": "Textures: {0} will upload, {1} will not",
   "model.textures.none": "This model has no textures",

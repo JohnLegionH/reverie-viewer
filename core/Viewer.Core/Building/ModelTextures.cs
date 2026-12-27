@@ -9,7 +9,7 @@ namespace Viewer.Core.Building;
 public static class TextureReasons
 {
     public const string Off = "model.texture.off", Missing = "model.texture.missing", Outside = "model.texture.outside",
-        FileTooLarge = "model.texture.file_too_large", Unreadable = "model.texture.unreadable", TooBig = "model.texture.too_big",
+        FileTooLarge = "model.texture.file_too_large", OverTotal = "model.texture.over_total", Unreadable = "model.texture.unreadable", TooBig = "model.texture.too_big",
         Damaged = "model.texture.damaged", BadReference = "model.texture.bad_reference", Extension = "model.texture.extension",
         NormalMap = "model.texture.normal", MetallicRoughnessMap = "model.texture.metallic", GlowMap = "model.texture.glow",
         NotColour = "model.texture.not_colour";
@@ -30,7 +30,11 @@ public static class ModelTextures
 {
     /// <summary>The report for a model. <paramref name="decode"/> reads what the core's PNG reader does not (JPEG, WebP); the upload is
     /// planned with the same two readers, so a texture listed as uploading is one the upload can encode.</summary>
-    public static TextureReport Check(ImportedModel model, bool include, Func<byte[], (int Width, int Height, byte[] Rgba)?>? decode)
+    public static TextureReport Check(ImportedModel model, bool include, Func<byte[], (int Width, int Height, byte[] Rgba)?>? decode) =>
+        CheckWith(model, include, new ModelPictures(decode));
+
+    /// <summary>As above, with the pictures opened through <paramref name="pictures"/>, which opens each only once.</summary>
+    public static TextureReport CheckWith(ImportedModel model, bool include, ModelPictures pictures)
     {
         var uploading = new List<int>();
         var refused = new List<TextureRefusal>();
@@ -53,7 +57,7 @@ public static class ModelTextures
                 plain.Add(mat.Name);
             else if (seen.Add(i))
             {
-                if ((include ? Problem(model.Images[i], decode) : TextureReasons.Off) is { } reason)
+                if ((include ? pictures.Problem(model.Images[i]) : TextureReasons.Off) is { } reason)
                     refused.Add(new TextureRefusal(model.Images[i].Name, reason));
                 else
                     uploading.Add(i);
@@ -76,20 +80,5 @@ public static class ModelTextures
         // names come from the file, with no length limit of their own
         return new TextureReport(uploading, refused.Select(r => r with { Name = ModelRigInfo.Cut(r.Name) }).ToArray(),
             plain.Select(n => ModelRigInfo.Cut(n)).ToArray(), noMaterial);
-    }
-
-    /// <summary>Why an image cannot be encoded for upload, or null.</summary>
-    private static string? Problem(ModelImage image, Func<byte[], (int Width, int Height, byte[] Rgba)?>? decode)
-    {
-        if (image.Problem is { } p)
-            return p;
-        var b = image.Encoded;
-        // a PNG states its size in its header: an image too large is named as such without being decoded
-        static bool Over(int w, int h) => w > UploadImageRules.MaxSourceDimension || h > UploadImageRules.MaxSourceDimension;
-        if (PngDecoder.IsPng(b) && b.Length >= 24 && Over(BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(20))))
-            return TextureReasons.TooBig;
-        if (b.Length == 0 || (PngDecoder.Decode(b) ?? decode?.Invoke(b)) is not { Width: > 0, Height: > 0 } px)
-            return TextureReasons.Unreadable;
-        return Over(px.Width, px.Height) ? TextureReasons.TooBig : null;
     }
 }

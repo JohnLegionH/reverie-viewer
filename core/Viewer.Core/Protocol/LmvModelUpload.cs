@@ -257,8 +257,9 @@ public static class LmvModelUpload
                     if (!textureOf.TryGetValue(mat.BaseColorImage, out image))
                     {
                         var j2c = model.Images[mat.BaseColorImage].Encoded.Length > 0 ? encodeTexture(model.Images[mat.BaseColorImage]) : null;
-                        image = j2c is null ? -1 : textures.Count;
-                        if (j2c is not null) textures.Add(j2c);
+                        // one picture named by several images comes back as the same bytes, and is sent once
+                        image = j2c is null ? -1 : textures.FindIndex(t => ReferenceEquals(t, j2c));
+                        if (j2c is not null && image < 0) { image = textures.Count; textures.Add(j2c); }
                         textureOf[mat.BaseColorImage] = image;
                     }
                 }

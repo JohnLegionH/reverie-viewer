@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Godot;
@@ -228,7 +227,10 @@ public partial class ModelUploadPanel : VBoxContainer
     private readonly Label _total = new() { Name = "model_total", AutowrapMode = TextServer.AutowrapMode.WordSmart };
     private readonly Label _summary = new() { Name = "model_summary" };
     private readonly List<Row> _list = new();
-    private readonly ConditionalWeakTable<byte[], object> _decoded = new();
+    // the pictures of the models shown, and the preview texture of each
+    private ModelPictures _pictures = new(ModelFeature.DecodeWithEngine);
+    private readonly Dictionary<byte[], ImageTexture> _textureOf = new();
+    private readonly int _mainThread = System.Environment.CurrentManagedThreadId;
     private ModelUploadBatch? _batch;
     private bool _running, _ran;
     private CancellationTokenSource _cts = new();
@@ -347,6 +349,8 @@ public partial class ModelUploadPanel : VBoxContainer
         _includeSkin.SetPressedNoSignal(true);
         foreach (var c in _rows.GetChildren()) { _rows.RemoveChild(c); c.QueueFree(); }
         _list.Clear();
+        _pictures = new ModelPictures(ModelFeature.DecodeWithEngine);
+        _textureOf.Clear();
         foreach (var (path, model) in models)
             _list.Add(AddRow(path, model));
         _includeSkin.Visible = _list.Any(r => r.Rig is { Rigged: true });
@@ -478,21 +482,19 @@ public partial class ModelUploadPanel : VBoxContainer
         }
     }
 
-    /// <summary>Decodes the model's images and works out what happens to each. Images the core's PNG reader does not take are read by the
-    /// engine here, on the main thread, for the report and the planning to use.</summary>
+    /// <summary>Works out what happens to each of the model's textures and makes the preview's small copies. Only the pictures a material uses
+    /// are opened, on the main thread, where the engine reads what the core's PNG reader does not.</summary>
     private void ReadTextures(Row row)
     {
-        for (int i = 0; i < row.Model.Images.Count; i++)
+        row.Included = ModelTextures.CheckWith(row.Model, true, _pictures);
+        row.Excluded = ModelTextures.CheckWith(row.Model, false, _pictures);
+        foreach (int i in row.Included.Uploading)
         {
-            var bytes = row.Model.Images[i].Encoded;
-            if (bytes.Length == 0) continue;
-            var own = PngDecoder.Decode(bytes);
-            if ((own ?? ModelFeature.DecodeWithEngine(bytes)) is not { } p) continue;
-            if (own is null) _decoded.AddOrUpdate(bytes, p);
-            row.Images[i] = ImageTexture.CreateFromImage(Image.CreateFromData(p.Width, p.Height, false, Image.Format.Rgba8, p.Rgba));
+            if (_pictures.Small(row.Model.Images[i]) is not { } p) continue;
+            if (!_textureOf.TryGetValue(p.Rgba, out var texture))
+                _textureOf[p.Rgba] = texture = ImageTexture.CreateFromImage(Image.CreateFromData(p.Width, p.Height, false, Image.Format.Rgba8, p.Rgba));
+            row.Images[i] = texture;
         }
-        row.Included = ModelTextures.Check(row.Model, true, Decode);
-        row.Excluded = ModelTextures.Check(row.Model, false, Decode);
     }
 
     /// <summary>Each model's list of what happens to its textures, and its preview drawn with only the ones that upload.</summary>
@@ -509,7 +511,8 @@ public partial class ModelUploadPanel : VBoxContainer
                     : report.NotUploading.Count == 0 ? _strings.Get("model.textures.upload", report.Uploading.Count)
                     : _strings.Get("model.textures.some", report.Uploading.Count, report.NotUploading.Count),
             };
-            lines.AddRange(report.NotUploading.Select(t => _strings.Get("model.textures.line", t.Name, _strings.Get(t.Reason))));
+            // pictures left out for the total come first, so that a long list does not hide them
+            lines.AddRange(report.NotUploading.OrderByDescending(t => t.Reason == TextureReasons.OverTotal).Select(t => _strings.Get("model.textures.line", t.Name, _strings.Get(t.Reason))));
             lines.AddRange(report.PlainMaterials.Select(m => _strings.Get("model.textures.plain", m)));
             if (report.FacesWithoutMaterial) lines.Add(_strings.Get("model.textures.no_material"));
             // a file may name thousands of materials: the rest are counted, not laid out
@@ -520,7 +523,19 @@ public partial class ModelUploadPanel : VBoxContainer
         }
     }
 
-    private (int, int, byte[])? Decode(byte[] bytes) => _decoded.TryGetValue(bytes, out var o) ? ((int, int, byte[]))o : null;
+    /// <summary>The engine's reading of a full picture for the upload, which plans on the thread pool: it is asked for on the main thread.</summary>
+    private (int Width, int Height, byte[] Rgba)? DecodeOnMain(byte[] bytes)
+    {
+        if (System.Environment.CurrentManagedThreadId == _mainThread)
+            return ModelFeature.DecodeWithEngine(bytes);
+        var done = new TaskCompletionSource<(int, int, byte[])?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool posted = EngineCalls.Post(() =>
+        {
+            try { done.SetResult(ModelFeature.DecodeWithEngine(bytes)); }
+            catch (Exception e) when (e is not OutOfMemoryException) { done.SetResult(null); }
+        });
+        return posted ? done.Task.GetAwaiter().GetResult() : null;
+    }
 
     private ModelJob JobOf(Row r)
     {
@@ -531,7 +546,8 @@ public partial class ModelUploadPanel : VBoxContainer
         var settings = Settings(r);
         Guid objects = _objects(), textures = _textures();
         var model = r.Model;
-        return new ModelJob(name, () => LmvModelUpload.Plan(model, settings, name, "", objects, textures, img => LmvModelUpload.EncodeTexture(img, Decode)));
+        var pictures = _pictures;
+        return new ModelJob(name, () => LmvModelUpload.Plan(model, settings, name, "", objects, textures, img => pictures.Encode(img, DecodeOnMain)));
     }
 
     /// <summary>Plans every model with the settings shown and asks the grid each one's fee and weights; nothing is sent.</summary>
