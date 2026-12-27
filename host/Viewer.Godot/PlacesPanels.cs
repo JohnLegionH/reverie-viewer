@@ -165,6 +165,8 @@ public partial class PlacesPanel : VBoxContainer
         if (_source is { } old)
             old.History.Changed -= Mark;
         _source = source;
+        LandmarkFilter.Clear();
+        HistoryFilter.Clear();
         if (source is not null)
             source.History.Changed += Mark;
         _selected = Guid.Empty;

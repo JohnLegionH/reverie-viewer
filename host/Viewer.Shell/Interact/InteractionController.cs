@@ -45,7 +45,8 @@ public sealed record SeatCameraState(Guid ObjectId, Vector3 EyeOffset, Vector3 A
 /// </summary>
 public sealed class InteractionController
 {
-    private readonly WorldState _world;
+    private readonly Func<WorldState> _worldNow;
+    private WorldState _world => _worldNow();   // the region the agent is in now
     private readonly Func<ActionIntent, ActionResult> _submit;
     private readonly Guid _self;
     private readonly SocialHooks _social;
@@ -58,8 +59,11 @@ public sealed class InteractionController
     private bool _wasSitting;
 
     public InteractionController(WorldState world, Func<ActionIntent, ActionResult> submit, Guid selfAgent, SocialHooks social, Func<Guid, bool> isFriend)
+        : this(() => world, submit, selfAgent, social, isFriend) { }
+
+    public InteractionController(Func<WorldState> world, Func<ActionIntent, ActionResult> submit, Guid selfAgent, SocialHooks social, Func<Guid, bool> isFriend)
     {
-        _world = world;
+        _worldNow = world;
         _submit = submit;
         _self = selfAgent;
         _social = social;

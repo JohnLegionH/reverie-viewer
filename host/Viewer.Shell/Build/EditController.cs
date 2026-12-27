@@ -25,7 +25,8 @@ public enum BuildTool { Focus, Move, Edit, Create, Land }
 /// </summary>
 public sealed partial class EditController
 {
-    private readonly WorldState _world;
+    private readonly Func<WorldState> _worldNow;
+    private WorldState _world => _worldNow();   // the region the agent is in now
     private readonly Func<ActionIntent, ActionResult> _submit;
     private readonly Func<long> _clock;   // milliseconds; the handles' hold after a drag runs on it
     private readonly Func<EditLimits> _limits;
@@ -40,10 +41,13 @@ public sealed partial class EditController
     /// <param name="regions">The regions the viewer knows, relative to the agent's own (a typed position must lie in one); the agent's region
     /// alone when not given.</param>
     public EditController(WorldState world, Func<ActionIntent, ActionResult> submit, Func<EditLimits>? limits = null, Func<float, float, float>? ground = null,
+        Func<IReadOnlyList<RegionArea>>? regions = null, Func<long>? clock = null) : this(() => world, submit, limits, ground, regions, clock) { }
+
+    public EditController(Func<WorldState> world, Func<ActionIntent, ActionResult> submit, Func<EditLimits>? limits = null, Func<float, float, float>? ground = null,
         Func<IReadOnlyList<RegionArea>>? regions = null, Func<long>? clock = null)
     {
         _clock = clock ?? (() => Environment.TickCount64);
-        _world = world;
+        _worldNow = world;
         _submit = submit;
         _limits = limits ?? (() => EditLimits.Official);
         _ground = ground;
@@ -244,6 +248,18 @@ public sealed partial class EditController
         SendDeselect(_selection);
         _selection.Clear();
         _clickAsked.Clear();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The agent has gone to another region: the selection's local ids mean nothing there, so it is dropped without a word
+    /// to that region.</summary>
+    public void RegionLeft()
+    {
+        _faceSelection.Clear();
+        _clickAsked.Clear();
+        if (_selection.Count == 0)
+            return;
+        _selection.Clear();
         Changed?.Invoke();
     }
 

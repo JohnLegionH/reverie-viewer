@@ -202,6 +202,8 @@ public partial class AppearancePanel : VBoxContainer
         if (_model is not null)
             _model.Changed -= MarkDirty;
         Outfit.Bind(model, submit);
+        if (!ReferenceEquals(model, _model))
+            SaveAsName.Clear();
         _model = model;
         _textureAssetOf = textureAssetOf ?? (_ => Guid.Empty);
         _textureUsable = textureUsable;

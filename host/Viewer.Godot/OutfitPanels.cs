@@ -148,6 +148,8 @@ public partial class OutfitPanel : VBoxContainer
     {
         if (_model is not null)
             _model.Changed -= MarkDirty;
+        if (!ReferenceEquals(model, _model))
+            NameField.Clear();
         _model = model;
         _view = model is null ? null : new OutfitView(model);
         _actions = model is null || submit is null ? null : new OutfitActions(model, submit, attached, canDetach: id => CanDetachItem?.Invoke(id) ?? true);

@@ -303,6 +303,60 @@ public sealed class TeleportHistory
     /// <summary>Raised when a place is added or taken.</summary>
     public event Action? Changed;
 
+    private object? _session;
+    private Action? _undo;   // takes back what the last trip asked for did to the list, until that trip has ended
+
+    /// <summary>The session the places belong to (null: none). The list ends with its session: another account, or another login, is
+    /// never offered where this one has been.</summary>
+    public void BelongsTo(object? session)
+    {
+        if (ReferenceEquals(session, _session))
+            return;
+        _session = session;
+        _undo = null;
+        if (_places.Count == 0)
+            return;
+        _places.Clear();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Asks for a trip to <paramref name="to"/>; the place left, <paramref name="from"/>, is remembered only when the trip was
+    /// asked for (<paramref name="travel"/> returns false when it is refused).</summary>
+    public void Go(LocationAddress to, LocationAddress? from, Func<LocationAddress, bool> travel)
+    {
+        if (!travel(to))
+            return;
+        _undo = null;
+        if (from is not { } left)
+            return;
+        Departed(left);
+        _undo = () =>
+        {
+            if (_places.Count > 0 && _places[^1] == left)
+                Back();
+        };
+    }
+
+    /// <summary>Asks for the trip back. A refused trip keeps its place.</summary>
+    public void GoBack(Func<LocationAddress, bool> travel)
+    {
+        if (Peek is not { } back || !travel(back))
+            return;
+        Back();
+        _undo = () => Departed(back);
+    }
+
+    /// <summary>The grid refused the trip asked for last: the list is as it was before it.</summary>
+    public void Refused()
+    {
+        var undo = _undo;
+        _undo = null;
+        undo?.Invoke();
+    }
+
+    /// <summary>The trip asked for last has ended some other way.</summary>
+    public void Settled() => _undo = null;
+
     /// <summary>The avatar left <paramref name="from"/> by teleport.</summary>
     public void Departed(LocationAddress from)
     {

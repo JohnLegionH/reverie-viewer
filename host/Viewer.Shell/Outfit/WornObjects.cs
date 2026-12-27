@@ -12,13 +12,17 @@ namespace Viewer.Shell.Outfit;
 /// </summary>
 public sealed class WornObjects
 {
-    private readonly WorldState _world;
+    private readonly Func<WorldState> _world;   // the region the agent is in now
+    private WorldState? _readFrom;
+    private int _readEpoch;
     private readonly Guid _agent;
     private readonly Func<long> _nowMs;
     private IReadOnlySet<Guid> _items = new HashSet<Guid>();
     private long _readAt = long.MinValue;
 
-    public WornObjects(WorldState world, Guid agent, Func<long> nowMs)
+    public WornObjects(WorldState world, Guid agent, Func<long> nowMs) : this(() => world, agent, nowMs) { }
+
+    public WornObjects(Func<WorldState> world, Guid agent, Func<long> nowMs)
     {
         _world = world;
         _agent = agent;
@@ -31,10 +35,13 @@ public sealed class WornObjects
     public IReadOnlySet<Guid> Items()
     {
         long now = _nowMs();
-        if (_readAt != long.MinValue && now - _readAt < KeepMs)
+        var world = _world();
+        if (_readAt != long.MinValue && now - _readAt < KeepMs && ReferenceEquals(world, _readFrom) && world.Epoch == _readEpoch)
             return _items;
         _readAt = now;
-        _items = _world.AttachedItems(_agent);
+        _readFrom = world;
+        _readEpoch = world.Epoch;
+        _items = world.AttachedItems(_agent);
         return _items;
     }
 }

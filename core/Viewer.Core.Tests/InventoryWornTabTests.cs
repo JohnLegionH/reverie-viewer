@@ -52,7 +52,7 @@ public class InventoryWornTabTests
 
     [Fact]
     public void It_lists_exactly_the_worn_and_the_attached_items() =>
-        Assert.Equal(new[] { Shirt, Shape, Hat, Ring }, Items(Make().View));
+        Assert.Equal(new[] { Shirt, Shape, Ring }, Items(Make().View));   // the hat is linked and not on the avatar
 
     [Fact]
     public void Only_the_folders_that_hold_a_worn_item_are_shown_and_they_are_open()
@@ -69,9 +69,9 @@ public class InventoryWornTabTests
         Assert.Contains(Ring, Items(rig.View));
         rig.Attached.Remove(Ring);
         rig.Model.Apply(new InventoryChanged([], [], [], [G(30)]));   // the shirt's link goes
-        Assert.Equal(new[] { Shape, Hat }, Items(rig.View));
+        Assert.Equal(new[] { Shape }, Items(rig.View));
         rig.Model.Apply(new InventoryChanged([], [I(G(34), Cof, "Spare coat", ItemKind.Link, Spare)], [], []));
-        Assert.Equal(new[] { Shape, Hat, Spare }, Items(rig.View));
+        Assert.Equal(new[] { Shape, Spare }, Items(rig.View));
     }
 
     [Fact]

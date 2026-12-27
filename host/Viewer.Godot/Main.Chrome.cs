@@ -4,6 +4,7 @@
 using System;
 using System.Globalization;
 using Godot;
+using Viewer.Core.Session;
 using Viewer.Shell;
 using Viewer.Shell.Grids;
 
@@ -27,8 +28,8 @@ public partial class Main
         _nearbyLines.KeepAbove(_shell.Chat);
         var bar = _shell.TopBar;
         bar.Home.Pressed += () => _shell.Shell.Commands.Execute("travel.home");
-        bar.Back.Pressed += () => { if (_teleportHistory.Back() is { } back) TeleportTo(back, rememberDeparture: false); };
-        bar.Location.Submitted += address => TeleportTo(address, rememberDeparture: true);
+        bar.Back.Pressed += () => _teleportHistory.GoBack(TeleportTo);
+        bar.Location.Submitted += address => _teleportHistory.Go(address, _here, TeleportTo);
         bar.Location.Star.Pressed += MakeLandmark;
         if (!_shell.Shell.Commands.Has("app.logout"))
             _shell.Shell.Commands.Register("app.logout", () => AskThenLogOut(() => _ = LogOutFromMenu()));
@@ -64,17 +65,33 @@ public partial class Main
     private readonly TeleportHistory _teleportHistory = new();
     private LocationAddress? _here;
 
+    private object? _chromeSession;
+    private Guid _lastAccount;
+
+    /// <summary>What the bars and the view keep for one session or one account goes when another one takes its place.</summary>
+    private void FollowAccount(ViewerSession? session)
+    {
+        _teleportHistory.BelongsTo(session);
+        if (ReferenceEquals(session, _chromeSession))
+            return;
+        _chromeSession = session;
+        _here = null;
+        if (session is null)
+            return;
+        if (_lastAccount != Guid.Empty && _lastAccount != session.AgentId)
+            _personalLighting.Reset();   // one account's own lighting is not put on another's world
+        _lastAccount = session.AgentId;
+    }
+
     /// <summary>A place typed in the location field (a region name, region/x/y/z, or a hop or secondlife address), or Back: the
-    /// teleport is asked for; the place left is remembered for Back.</summary>
-    private void TeleportTo(LocationAddress address, bool rememberDeparture)
+    /// teleport is asked for. False when it was not.</summary>
+    private bool TeleportTo(LocationAddress address)
     {
         if (_travel is null)
-            return;
-        if (rememberDeparture && _here is { } from)
-            _teleportHistory.Departed(from);
+            return false;
         // a place on another grid goes through that grid's map lookup (a Hypergrid address); one on the grid the agent is on, by its name
         string grid = _travelFor?.CurrentGrid ?? "";
-        _travel.Teleport.ToAddress(address.Travel, grid.Length > 0 ? grid : null);
+        return _travel.Teleport.ToAddress(address.Travel, grid.Length > 0 ? grid : null);
     }
 
     /// <summary>A logout the person asked for: a window with unsaved changes asks first.</summary>
@@ -146,6 +163,7 @@ public partial class Main
             return;
         var session = Model?.Session;
         bool inWorld = session is { IsEnded: false } s && s.AgentId != Guid.Empty;
+        FollowAccount(inWorld ? session : null);
         FollowScreen();
         ShowUpdateNotice();
         if (inWorld != _chromeInWorld)

@@ -70,6 +70,8 @@ public partial class BlockedTab : VBoxContainer
     {
         if (_model is not null)
             _model.Changed -= MarkDirty;
+        if (!ReferenceEquals(model, _model))
+            NameField.Clear();
         _model = model;
         _selected = -1;
         if (model is not null)

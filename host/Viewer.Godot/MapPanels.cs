@@ -273,6 +273,8 @@ public partial class WorldMapPanel : VBoxContainer
     {
         if (_hub is not null)
             _hub.WorldMap.Changed -= MarkDirty;
+        if (!ReferenceEquals(hub, _hub))
+            SearchEdit.Clear();
         _hub = hub;
         _tiles = tiles;
         _friends = friends ?? (() => []);

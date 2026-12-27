@@ -16,9 +16,10 @@ namespace Viewer.Core.Tests;
 /// outfit folder and what the region has attached end up the same. Time is the test's own; every test builds its own region
 /// and session, so the class runs in parallel.
 /// </summary>
-public class AttachmentSessionTests
+public partial class AttachmentSessionTests
 {
     private static readonly SimRef Here = new(1099511628032256UL, "Example Region");
+    private static readonly SimRef There = new(1099511628032257UL, "Next Region");
     private static Guid Id(int n) => Guid.Parse($"40000000-0000-4000-8000-{n:x12}");
     private static readonly Guid Owner = Id(900), Root = Id(901), Cof = Id(902), Objects = Id(903), LibOwner = Id(904), LibRoot = Id(905);
     private const int Items = 5;
@@ -47,6 +48,18 @@ public class AttachmentSessionTests
         public readonly ViewerSession Session;
         public readonly List<AttachmentNotConfirmed> Problems = new();
         public bool RefusedHere;   // a restraint or an add-on refuses every attach in the viewer itself
+        private readonly Dictionary<Guid, ObjectUpdated> _shown = new();
+
+        /// <summary>Delivers again, late, the last update the region sent for this item's object.</summary>
+        public SimRef At => _here;
+
+        public bool Replay(Guid item)
+        {
+            if (!_shown.TryGetValue(item, out var update))
+                return false;
+            _fake.Raise(update);
+            return true;
+        }
 
         public Client(Region region, DateTime now)
         {
@@ -96,8 +109,10 @@ public class AttachmentSessionTests
         public void Show(Guid item)
         {
             var local = _locals.TryGetValue(item, out var had) ? had : _locals[item] = _nextLocal++;
-            _fake.Raise(new ObjectUpdated(_here, new PrimData(local, Guid.NewGuid(), 1, _region.Attached[item], Vector3.Zero, Quaternion.Identity, Vector3.One,
-                AttachItemId: item), true, null));
+            var update = new ObjectUpdated(_here, new PrimData(local, Guid.NewGuid(), 1, _region.Attached[item], Vector3.Zero, Quaternion.Identity, Vector3.One,
+                AttachItemId: item), true, null);
+            _shown[item] = update;
+            _fake.Raise(update);
         }
 
         /// <summary>The same world is emptied for another region; its objects arrive <paramref name="after"/> seconds later.</summary>
@@ -130,7 +145,8 @@ public class AttachmentSessionTests
         {
             // what the adapter says before it sends anything
             if (change.Attach.Count > 0 || change.Detach.Count > 0)
-                _fake.Raise(new AttachmentsAsked(change.Attach.Select(a => a.ItemId).ToList(), change.Detach));
+                _fake.Raise(new AttachmentsAsked(change.Attach.Select(a => a.ItemId).ToList(), change.Detach,
+                    change.Attach.Select(a => a.ItemId).Except(change.Create.Where(l => !l.IsFolder).Select(l => l.TargetId)).ToList()));
             foreach (var link in change.RemoveLinks)
                 _region.Links.Remove(link);
             foreach (var made in change.Create)
@@ -195,7 +211,7 @@ public class AttachmentSessionTests
             Assert.True(server.SequenceEqual(listed), $"{what}: folder {Names(_region.Links.Values)} attached {Names(server)}");
             Assert.True(server.SequenceEqual(Attached().Order()), $"{what}: viewer sees {Names(Attached())} attached {Names(server)}");
             var shown = WornList.Items(Session.Inventory, Attached());
-            var expected = server.Union(_region.Links.Values).Order().ToArray();
+            var expected = server;   // an object the outfit links to that is not attached is not worn
             Assert.True(expected.SequenceEqual(shown.Order()), $"{what}: listed {Names(shown)} want {Names(expected)}");
         }
 
@@ -411,7 +427,7 @@ public class AttachmentSessionTests
         for (int step = 0; step < 30; step++)
         {
             var item = Id(1 + random.Next(Items));
-            switch (random.Next(7))
+            switch (random.Next(12))
             {
                 case 0: steps.Add($"wear {Client.Names([item])} {c.Outfit().Wear(item).Submitted}"); break;
                 case 1: steps.Add($"add {Client.Names([item])} {c.Outfit().Add(item).Submitted}"); break;
@@ -430,6 +446,31 @@ public class AttachmentSessionTests
                         region.Attached.Remove(gone);
                     c = new Client(region, now);
                     steps.Add("relog");
+                    break;
+                case 6:   // this object's rez is delayed past every wait, or comes through again
+                    if (!region.Broken.Remove(item))
+                        region.Broken.Add(item);
+                    steps.Add($"{(region.Broken.Contains(item) ? "delay" : "deliver")} {Client.Names([item])}");
+                    break;
+                case 7:   // a new login, and a double-click before the first look
+                    var listed = region.Links.Values.Contains(item) && !region.Attached.ContainsKey(item);
+                    c = new Client(region, now);
+                    var clicked = c.Outfit().DoubleClick(item)!.Submitted;
+                    now = c.Run();
+                    if (listed)
+                        Assert.Contains(item, region.Links.Values);   // a link there before the request is never removed
+                    steps.Add($"relog, double-click {Client.Names([item])} {clicked}");
+                    break;
+                case 8:
+                    steps.Add($"attach {Client.Names([item])} to a HUD point {c.Outfit().Attach(item, 31 + random.Next(3), false).Submitted}");
+                    break;
+                case 9:   // an update of an object that has left arrives late
+                    if (!region.Attached.ContainsKey(item))
+                        steps.Add($"late update {Client.Names([item])} {c.Replay(item)}");
+                    break;
+                case 10:
+                    c.CrossTo(c.At == Here ? There : Here, random.Next(5));
+                    steps.Add("change of region");
                     break;
                 default: steps.Add("wait"); break;
             }

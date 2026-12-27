@@ -184,7 +184,10 @@ public sealed partial class ChatBar : PanelContainer
     public void Bind(CommsHub? hub)
     {
         if (!ReferenceEquals(hub, _hub))
+        {
             _history.Clear();   // another session's lines are not offered back
+            Input.Clear();      // nor the line it had not sent
+        }
         _hub = hub;
         if (hub is not null)
             hub.Nearby.Chosen = (ChatKind)Kind.GetSelectedId();

@@ -742,6 +742,11 @@ public partial class InventoryPanel : VBoxContainer
     /// <summary>Shows a session's inventory (null: no session; the window is empty and its buttons are off).</summary>
     public void Bind(InventoryModel? model, Func<ActionIntent, ActionResult>? submit, DateTimeOffset? recentSince = null, Func<IReadOnlySet<Guid>>? wornObjects = null)
     {
+        if (!ReferenceEquals(model, _model))
+        {
+            Search.Clear();   // another account does not see what this one searched for
+            ApplyRecentFilter(RecentFilter.Default);
+        }
         if (_model is not null)
             _model.Changed -= MarkDirty;
         _model = model;
@@ -803,11 +808,11 @@ public partial class InventoryPanel : VBoxContainer
     private long _wornPolledAt;
     private string _wornKey = "";
 
-    /// <summary>An object put on or taken off in the world need not change any inventory entry, so while the Worn tab is on screen
-    /// (and only then) what is worn is compared four times a second.</summary>
+    /// <summary>An object put on or taken off in the world need not change any inventory entry, and every tab's rows say what is worn,
+    /// so while the window is on screen what is worn is compared four times a second.</summary>
     private void PollWorn(long now)
     {
-        if (_view is not { Tab: InventoryTab.Worn, WornItems: { } worn } || now - _wornPolledAt < 250 || !IsVisibleInTree())
+        if (_view is not { WornItems: { } worn } || now - _wornPolledAt < 250 || !IsVisibleInTree())
             return;
         _wornPolledAt = now;
         string key = string.Join(",", worn().OrderBy(id => id));
@@ -826,7 +831,7 @@ public partial class InventoryPanel : VBoxContainer
     public void Rebuild()
     {
         var rows = _view?.Rows() ?? (IReadOnlyList<InventoryRow>)Array.Empty<InventoryRow>();
-        string worn = string.Join(",", rows.Where(IsWornRow).Select(r => r.Id));   // shown in a row's text, not in its data
+        string worn = string.Join(",", rows.Where(IsWornRow).Select(r => r.Id)) + "|" + string.Join(",", rows.Where(IsMissingRow).Select(r => r.Id));   // shown in a row's text, not in its data
         if (worn != _wornDrawn)
         {
             _wornDrawn = worn;
@@ -897,8 +902,13 @@ public partial class InventoryPanel : VBoxContainer
     private bool IsWornRow(InventoryRow row) =>
         !row.IsFolder && _outfit is not null && (_outfit.IsWorn(row.Id) || _outfit.IsWorn(_model?.Item(row.Id)?.LinkedId ?? Guid.Empty));
 
+    /// <summary>An object of the outfit that is not on the avatar.</summary>
+    private bool IsMissingRow(InventoryRow row) =>
+        !row.IsFolder && _outfit is not null && (_outfit.IsMissing(row.Id) || _outfit.IsMissing(_model?.Item(row.Id)?.LinkedId ?? Guid.Empty));
+
     private string RowText(InventoryRow row) => IsWornRow(row)
         ? row.Name + "  " + _strings.Get("inventory.worn")
+        : IsMissingRow(row) ? row.Name + "  " + _strings.Get("inventory.not_attached")
         : row.Load switch
     {
         FolderLoad.Loading when row.IsFolder && row.Expanded => row.Name + "  " + _strings.Get("inventory.loading"),

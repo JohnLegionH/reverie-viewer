@@ -48,8 +48,9 @@ public sealed class AttachmentSync
     private readonly HashSet<Guid> _own = new();     // re-attaches this class asked for that the adapter has not announced yet
     private readonly HashSet<Guid> _said = new();     // reported as not attached; said once until it attaches or the user acts
 
-    /// <summary>The viewer has just asked the region to attach and to detach these items.</summary>
-    public void Asked(IEnumerable<Guid> attach, IEnumerable<Guid> detach, DateTime now)
+    /// <summary>The viewer has just asked the region to attach and to detach these items; <paramref name="linkedBefore"/> are the
+    /// ones the current outfit folder linked to before the request, whose links stay even when no look has listed them yet.</summary>
+    public void Asked(IEnumerable<Guid> attach, IEnumerable<Guid> detach, DateTime now, IReadOnlyList<Guid>? linkedBefore = null)
     {
         lock (_gate)
         {
@@ -59,7 +60,7 @@ public sealed class AttachmentSync
                 Forget(id);
                 _attaching[id] = now + (own ? ArrivalConfirm : Confirm);   // our own re-attach keeps the arrival's longer wait
                 if (own && said) _said.Add(id);                            // and is not the user trying again
-                if (_listed.Contains(id)) _keep.Add(id);
+                if (_listed.Contains(id) || linkedBefore?.Contains(id) == true) _keep.Add(id);
             }
             foreach (var id in detach)
             {

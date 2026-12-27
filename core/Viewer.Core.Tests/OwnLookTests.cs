@@ -66,4 +66,50 @@ public class OwnLookTests
         Assert.Equal(head, world.Appearance(self)!.Bakes["head"]);
         Assert.Equal(lower, world.Appearance(self)!.Bakes["lower"]);
     }
+
+    [Fact]
+    public void A_stored_look_that_arrives_after_the_one_sent_here_does_not_replace_it()
+    {
+        var (transport, own) = Sending();
+        using var t = transport;
+        var self = Guid.NewGuid();
+        var sim = new object();
+        var world = new WorldState(new CoreLog(new ListSink(), "test"));
+        world.ChooseAppearanceMode("Stock", serverBaked: false);
+        Assert.True(t.SendLook(Look(Guid.NewGuid(), Guid.NewGuid())));
+        var stored = Assert.Single(own).Appearance with { AgentId = self, SentHere = false };   // what the region held at login
+        Guid head = Guid.NewGuid(), lower = Guid.NewGuid();
+
+        own.Clear();
+        Assert.True(t.SendLook(Look(head, lower)));
+        world.ApplyAppearance(sim, Assert.Single(own).Appearance with { AgentId = self }, self);
+        world.ApplyAppearance(sim, stored, self);   // and delivers late
+
+        Assert.Equal(head, world.Appearance(self)!.Bakes["head"]);
+        Assert.Equal(lower, world.Appearance(self)!.Bakes["lower"]);
+    }
+
+    [Fact]
+    public void A_region_walked_back_into_takes_the_look_sent_since()
+    {
+        var (transport, own) = Sending();
+        using var t = transport;
+        var self = Guid.NewGuid();
+        var first = new WorldState(new CoreLog(new ListSink(), "test"));
+        var next = new WorldState(new CoreLog(new ListSink(), "test"));
+        first.ChooseAppearanceMode("Stock", serverBaked: false);
+        next.ChooseAppearanceMode("Stock", serverBaked: false);
+        Assert.True(t.SendLook(Look(Guid.NewGuid(), Guid.NewGuid())));
+        first.ApplyAppearance(new object(), Assert.Single(own).Appearance with { AgentId = self }, self);
+        next.CarryOwnLook(first, self);                  // over the border
+        Guid head = Guid.NewGuid(), lower = Guid.NewGuid();
+        own.Clear();
+        Assert.True(t.SendLook(Look(head, lower)));      // the outfit changes there
+        next.ApplyAppearance(new object(), Assert.Single(own).Appearance with { AgentId = self }, self);
+
+        first.CarryOwnLook(next, self);                  // and back
+
+        Assert.Equal(head, first.Appearance(self)!.Bakes["head"]);
+        Assert.Equal(lower, first.Appearance(self)!.Bakes["lower"]);
+    }
 }

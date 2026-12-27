@@ -32,7 +32,7 @@ public partial class Main
     private void AttachEdit(ViewerSession s, InteractionController ic)
     {
         // a typed position must lie in a region the viewer knows: the agent's own and its connected neighbours
-        _edit = new EditController(s.World, s.Actions.Submit, () => s.EditLimits,
+        _edit = new EditController(() => s.World, s.Actions.Submit, () => s.EditLimits,
             regions: () => s.Worlds.Select(w => new RegionArea(w.Offset.X, w.Offset.Y, w.Region.SizeX, w.Region.SizeY)).ToList());
         _edit.Changed += () => _editPanel?.Refresh();
         _edit.HeldPress = _heldPress ??= WatchPresses(GetTree().Root);   // a held spinner or color drag is one undo step
@@ -42,6 +42,8 @@ public partial class Main
         _edit.MediaServiceAvailable = () => s.RegionHas("ObjectMedia");
         _edit.KeepToolSelected = _settings?.Get(Viewer.Shell.Build.BuildSettings.KeepToolSelected) ?? false;
         DropEditDrag();
+        if (_editPanel is not null)
+            _editPanel.SearchText = "";   // the settings search of the session before
         // Create makes the box of the new-prim settings (Preferences, Building) and puts the rest of them on it when it arrives
         Viewer.Core.Building.NewPrimDefaults NewPrim() =>
             (_settings is { } st ? NewPrimSettings.Read(st) : Viewer.Core.Building.NewPrimDefaults.Default).Clamped(s.EditLimits);

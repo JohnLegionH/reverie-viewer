@@ -67,6 +67,7 @@ public sealed class WorldState : IDisposable
     private readonly PositionGate _selfGate = new();
     private SelfMotionSample? _lastSelf;
     private AppearanceMode _appearanceMode;
+    private bool _lookSentHere;   // the viewer has sent its own look to this region (it does so only where the region does not bake)
     private (object? Sim, AvatarAppearanceData Data, Guid Self)? _heldSelfAppearance;   // the latest appearance for us refused in server mode (see ApplyAppearance)
     private object? _sim;
     private RegionInfo? _region;
@@ -364,7 +365,8 @@ public sealed class WorldState : IDisposable
     /// The agent walked out of <paramref name="from"/> into this region. The agent is one avatar that moves, so its look goes with it
     /// (the official viewer never destroys the agent's own avatar object, it re-homes it: llviewerobjectlist.cpp, <c>processObjectUpdate</c>, and takes a
     /// new look only from an appearance message that carries data: llvoavatar.cpp, <c>processAvatarAppearance</c>). What this region already holds for
-    /// the agent is left alone; only what it lacks is filled in. What the agent wears is the same objects: when this world already holds the agent's
+    /// the agent is left alone and only what it lacks is filled in, except that a look sent from here goes along: it is newer than what a
+    /// region walked back into still holds. What the agent wears is the same objects: when this world already holds the agent's
     /// avatar they are handed over to it at once (under ids of ours until the region sends them), and otherwise they move here by their full ids when
     /// this region sends them (<see cref="IdentityHub"/>).
     /// </summary>
@@ -374,9 +376,11 @@ public sealed class WorldState : IDisposable
             return;
         AvatarAppearance? look;
         List<ObjectState> worn;
+        bool sentHere;
         lock (from._lock)
         {
             from._appearances.TryGetValue(self, out look);
+            sentHere = from._lookSentHere;
             worn = from.WornByLocked(self);
         }
         if (look is null && worn.Count == 0)
@@ -388,7 +392,10 @@ public sealed class WorldState : IDisposable
             if (_disposed)
                 return;
             var wearer = _avatars.Values.FirstOrDefault(a => a.AgentId == self);
-            if (look is not null && !_appearances.ContainsKey(self))
+            bool newer = sentHere && _appearanceMode == AppearanceMode.Client;
+            if (newer && look is not null)
+                _lookSentHere = true;
+            if (look is not null && (newer || !_appearances.ContainsKey(self)))
             {
                 _appearances[self] = _hovers.TryGetValue(self, out var hover) ? look with { Hover = hover } : look;
                 changes.Add(new(WorldChangeKind.AppearanceChanged, new ObjectId(_epoch, wearer?.Id.LocalId ?? 0), self));
@@ -416,7 +423,7 @@ public sealed class WorldState : IDisposable
             Raise(c);
     }
 
-    private readonly Dictionary<uint, (Guid Item, int Point)> _huds = new();   // local id -> inventory item and place; a region sends HUDs to their wearer only
+    private readonly Dictionary<uint, (Guid Item, int Point, Guid FullId)> _huds = new();   // local id -> inventory item, place and object; a region sends HUDs to their wearer only
 
     /// <summary>The inventory items of the objects the session's own agent <paramref name="self"/> wears (each worn root states the
     /// item it came from), HUDs included.</summary>
@@ -573,6 +580,7 @@ public sealed class WorldState : IDisposable
         _pendingAttachRoots.Clear();
         _terrain.Clear();
         _appearances.Clear(); _hovers.Clear(); _previews.Clear();
+        _lookSentHere = false;
         _animations.Clear();
         _pendingOverrides.Clear();
         _renderMaterials.Clear();
@@ -619,16 +627,16 @@ public sealed class WorldState : IDisposable
                 return;
             int point = Viewer.Core.Avatars.AttachmentPlacement.PointId(prim.AttachmentPoint);   // the add flag says how it is worn, not where
             bool isAttachment = eventIsAttachment || point != 0;
+            if (_killedUnseen.Contains(prim.LocalId) || _tombstones.Contains((prim.LocalId, prim.FullId)))
+            {
+                Drop(WorldDrop.Tombstoned);   // a HUD too: an update that arrives after the removal does not put it back
+                return;
+            }
             if (isAttachment && Interest.IsHudPoint(point))
             {
                 if (prim.AttachItemId != Guid.Empty)
-                    _huds[prim.LocalId] = (prim.AttachItemId, point);   // not drawn or held, but it is worn
+                    _huds[prim.LocalId] = (prim.AttachItemId, point, prim.FullId);   // not drawn or held, but it is worn
                 Drop(WorldDrop.Hud);
-                return;
-            }
-            if (_killedUnseen.Contains(prim.LocalId) || _tombstones.Contains((prim.LocalId, prim.FullId)))
-            {
-                Drop(WorldDrop.Tombstoned);
                 return;
             }
 
@@ -780,8 +788,13 @@ public sealed class WorldState : IDisposable
         {
             if (!AcceptLocked(sim))
                 return;
+            var huds = new HashSet<uint>();
             foreach (var local in localIds)
-                _huds.Remove(local);
+                if (_huds.Remove(local, out var hud))
+                {
+                    _tombstones.Add((local, hud.FullId));
+                    huds.Add(local);
+                }
             foreach (var id in localIds)
             {
                 // The object under this local id moved to another region's world: the official viewer looks the object up by region and local id
@@ -826,7 +839,7 @@ public sealed class WorldState : IDisposable
                         _hub?.Release(this, a.AgentId, id);
                         changes.Add(new(WorldChangeKind.AvatarRemoved, a.Id));
                     }
-                    else if (!wasPrim)
+                    else if (!wasPrim && !huds.Contains(id))
                         _killedUnseen.Add(id);   // a kill that beat its object's update: whatever arrives later stays dead
                 }
             }
@@ -1171,6 +1184,14 @@ public sealed class WorldState : IDisposable
             if (!AcceptLocked(sim))
                 return;
             bool isSelf = data.AgentId == selfAgentId && selfAgentId != Guid.Empty;
+            if (isSelf && data.SentHere)
+                _lookSentHere = true;
+            else if (isSelf && _lookSentHere && _appearanceMode == AppearanceMode.Client)
+            {
+                // the region stores a look and sends it to its wearer: once one was sent from here, what it stored before is older
+                _log.Info("appearance.self-stored-ignored", CoreLog.F("reason", "a newer look was sent from here"));
+                return;
+            }
             if (isSelf)
                 Self.RecordSimParams(data.VisualParams.Raw);   // the sim's stored blob for us, even from a refused message
             if (isSelf)

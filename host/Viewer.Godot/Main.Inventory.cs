@@ -76,7 +76,7 @@ public partial class Main
         if (attach && _shell is not null)
         {
             EnsureInventoryPanel();
-            var worn = new Viewer.Shell.Outfit.WornObjects(session!.World, session.AgentId, () => System.Environment.TickCount64);
+            var worn = new Viewer.Shell.Outfit.WornObjects(() => session!.World, session.AgentId, () => System.Environment.TickCount64);
             EnsureItemProperties();
             _itemProperties!.Bind(session.Inventory, new Viewer.Shell.Inventory.InventoryActions(session.Inventory, session.Actions.Submit), session.Names.Get);
             _inventoryPanel!.CanDetachItem = RlvCanDetach;

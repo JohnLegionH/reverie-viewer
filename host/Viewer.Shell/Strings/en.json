@@ -646,6 +646,7 @@
   "menu.content.outfits": "Outfits",
   "toolbar.outfits": "Outfits",
   "inventory.worn": "(worn)",
+  "inventory.not_attached": "(not attached)",
   "inventory.refused.worn": "This is being worn. Take it off first.",
   "inventory.button.wear": "Wear",
   "inventory.button.open": "Open",

@@ -212,7 +212,7 @@ internal sealed partial class LmvTransport
     {
         var faces = te.FaceTextures.Select(f => f?.TextureID ?? UUID.Zero)
             .Select(id => id == UUID.Zero || id == AppearanceManager.DEFAULT_AVATAR_TEXTURE ? Guid.Empty : id.Guid);
-        var own = new Viewer.Core.World.AvatarAppearanceData(_client.Self.AgentID.Guid, [.. faces], new Viewer.Core.World.VisualParamSet(visualParams, _wireOrder), 0, 0);
+        var own = new Viewer.Core.World.AvatarAppearanceData(_client.Self.AgentID.Guid, [.. faces], new Viewer.Core.World.VisualParamSet(visualParams, _wireOrder), 0, 0, SentHere: true);
         Raise(new AvatarAppearanceReceived(MapOrNull(_client.Network.CurrentSim), own));
     }
 

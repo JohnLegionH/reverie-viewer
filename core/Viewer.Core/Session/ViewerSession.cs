@@ -1127,7 +1127,7 @@ public sealed class ViewerSession : IDisposable
                 _log.Info("appearance.login-rebuild", CoreLog.F("ok", rebuilt.Ok), CoreLog.F("cof", rebuilt.CofVersion), CoreLog.F("reason", rebuilt.Reason));
                 break;
             case Viewer.Core.Inventory.AttachmentsAsked asked:
-                _attachments.Asked(asked.Attach, asked.Detach, AttachmentClock());
+                _attachments.Asked(asked.Attach, asked.Detach, AttachmentClock(), asked.LinkedBefore);
                 break;
             case Viewer.Core.Inventory.OutfitCommandFinished done:
                 OutfitFinished(done);

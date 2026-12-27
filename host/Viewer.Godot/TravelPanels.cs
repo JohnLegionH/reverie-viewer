@@ -327,6 +327,11 @@ public partial class TeleportPanel : VBoxContainer
     {
         if (_hub is not null)
             _hub.Teleport.Changed -= MarkDirty;
+        if (!ReferenceEquals(hub, _hub))
+        {
+            RegionEdit.Clear();
+            MessageEdit.Clear();
+        }
         _hub = hub;
         _friends = friends ?? (() => []);
         _friendsSignature = "";
