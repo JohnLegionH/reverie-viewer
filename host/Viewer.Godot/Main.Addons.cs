@@ -285,7 +285,7 @@ public partial class Main
 
         var s = _shell.Shell;
         _addonsPanel = new AddonsPanel(s.Strings, host);
-        _shell.AddFloater(new FloaterSpec(AddonsPanel.FloaterId, "addons.title", new UiSize(520, 460), new UiSize(320, 260)), _addonsPanel);
+        _shell.AddFloater(new FloaterSpec(AddonsPanel.FloaterId, "addons.title", new UiSize(520, 460), new UiSize(320, 260), Layout: 2), _addonsPanel);
         s.Commands.Register("floater.addons", () => s.Floaters.Toggle(AddonsPanel.FloaterId));
         s.Menus.AddEntry("me", new MenuEntry("me.addons", "menu.me.addons", "floater.addons", Order: 8));
 

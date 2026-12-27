@@ -31,7 +31,7 @@ public static class PreferencesFeature
         var s = shell.Shell;
         var panel = new PreferencesPanel(s.Strings, settings, clearCache, clearNames);
         panel.CloseRequested = () => s.Floaters.Close(FloaterId);
-        shell.AddFloater(new FloaterSpec(FloaterId, "prefs.title", new UiSize(700, 560), new UiSize(520, 360)), panel);
+        shell.AddFloater(new FloaterSpec(FloaterId, "prefs.title", new UiSize(700, 560), new UiSize(520, 360), Layout: 2), panel);
         s.Commands.Register("floater.preferences", () => s.Floaters.Toggle(FloaterId));
         s.Menus.AddEntry("me", new MenuEntry("me.preferences", "menu.me.preferences", "floater.preferences", Order: 10));
         // closing the window with edits not saved puts the saved look back

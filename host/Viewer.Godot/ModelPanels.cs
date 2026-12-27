@@ -58,8 +58,8 @@ public static class ModelFeature
         var s = shell.Shell;
         var model = new ModelUploadPanel(s.Strings, single: true, service, objectsFolder, texturesFolder, rig, body);
         var bulk = new ModelUploadPanel(s.Strings, single: false, service, objectsFolder, texturesFolder, rig, body);
-        shell.AddFloater(new FloaterSpec(ModelFloaterId, "model.title", new UiSize(460, 620), new UiSize(360, 420)), model);
-        shell.AddFloater(new FloaterSpec(BulkModelsFloaterId, "model.title.bulk", new UiSize(560, 620), new UiSize(400, 360)), bulk);
+        shell.AddFloater(new FloaterSpec(ModelFloaterId, "model.title", new UiSize(460, 620), new UiSize(360, 420), Layout: 2), model);
+        shell.AddFloater(new FloaterSpec(BulkModelsFloaterId, "model.title.bulk", new UiSize(560, 620), new UiSize(400, 360), Layout: 2), bulk);
         string filter = "*" + string.Join(", *", ModelImport.Extensions) + " ; " + s.Strings.Get("model.title");
         var modelDialog = new FileDialog
         {

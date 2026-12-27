@@ -13,8 +13,10 @@ public enum ResizeEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
 /// <see cref="FromBottomRight"/>: with no remembered place its right and bottom edges stand that far in from the main view's, as an
 /// official floater with positioning "specified" and negative right and bottom values does (LLView::applyXUILayout, indra/llui/llview.cpp);
 /// while the dock shows, the bottom distance is measured from its top (<see cref="FloaterManager.SetDockTop"/>).
+/// <see cref="Layout"/> counts the layouts the window has had: raise it when the window is laid out anew, and a size saved for an earlier
+/// layout is dropped once, the place kept, so that everything in the new layout shows.
 /// <see cref="MaxWidth"/> above 0 is the widest the window is ever made: a wider remembered size, content or drag stops there.</summary>
-public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true, float MaxWidth = 0);
+public sealed record FloaterSpec(string Id, string TitleKey, UiSize DefaultSize, UiSize MinSize, bool Resizable = true, bool OpensTopLeft = false, CornerGap? FromBottomRight = null, bool OpensAtDefault = false, bool GripRow = true, float MaxWidth = 0, int Layout = 1);
 
 /// <summary>How far a window's right and bottom edges stand from the main view's, as an official floater XML's negative right and
 /// bottom values give them.</summary>
@@ -33,6 +35,9 @@ public interface IFloaterPlaces
     /// <summary>True only the first time it is asked for a window, ever (kept between runs where places are): the one look at
     /// whether a remembered place still holds the window's old default size, which is then dropped so the new size shows.</summary>
     bool TakeSizeCheck(string id) => false;
+    /// <summary>True when the place kept for a window was saved under an earlier layout than <paramref name="layout"/>; the layout is
+    /// noted, so it is true only once.</summary>
+    bool TakeLayoutChange(string id, int layout) => false;
     /// <summary>True when the place kept for a window is the person's: saved after they moved or resized it. A place with no such mark
     /// is one the viewer chose, or one saved before places were marked.</summary>
     bool IsChosen(string id) => false;
@@ -155,6 +160,19 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
             return false;
         settings.SetText(SizeCheckKey, string.Join(",", done.Append(id)));
         return true;
+    }
+
+    public bool TakeLayoutChange(string id, int layout)
+    {
+        if (layout <= 1)
+            return false;   // the first layout: nothing was saved under an earlier one
+        var key = KeyOf(id) + "_layout";
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        int saved = int.TryParse(settings.GetText(key), System.Globalization.NumberStyles.Integer, culture, out var noted) ? noted : 1;
+        if (saved >= layout)
+            return false;
+        settings.SetText(key, layout.ToString(culture));
+        return Get(id) is not null;
     }
 
     private static string Format(UiRect r) => string.Join(",", new[] { r.X, r.Y, r.W, r.H }.Select(v => MathF.Round(v).ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -438,6 +456,17 @@ public sealed class FloaterManager
         if (_places.TakeSizeCheck(id) && !chosen && remembered is { } old && old.W == spec.DefaultSize.W && old.H == spec.DefaultSize.H && FirstOpenSize(spec) != spec.DefaultSize)
             remembered = null;
         var size = FirstOpenSize(spec);
+        // laid out anew since that size was saved: the size goes, the place stays, and it is written at once so the old one cannot return
+        bool laidOutAnew = _places.TakeLayoutChange(id, spec.Layout) && remembered is not null;
+        if (laidOutAnew)
+        {
+            remembered = remembered!.Value with { W = size.W, H = size.H };
+            _places.Set(id, remembered.Value);
+            _places.SetChosen(id, chosen);
+            _places.SetSized(id, false);
+            _places.SetShowedAll(id, true);
+            _places.Flush();
+        }
         float offset = spec.OpensTopLeft ? 0 : FirstOffset + CascadeStep * _open.Count;
         float floor = Math.Clamp(_dockTop ?? _bounds.Bottom, _bounds.Y, _bounds.Bottom);
         var first = spec.FromBottomRight is { } gap
@@ -448,7 +477,7 @@ public sealed class FloaterManager
             _dragged.Add(id);
         else
             _dragged.Remove(id);
-        if (chosen && _places.IsSized(id))
+        if (chosen && !laidOutAnew && _places.IsSized(id))
             _sized.Add(id);
         else
             _sized.Remove(id);
@@ -457,7 +486,7 @@ public sealed class FloaterManager
         else
             _partial.Remove(id);
         _resizedNow.Remove(id);
-        if (remembered is null)
+        if (remembered is null || laidOutAnew)
             _firstOpening.Add(id);
         else
             _firstOpening.Remove(id);

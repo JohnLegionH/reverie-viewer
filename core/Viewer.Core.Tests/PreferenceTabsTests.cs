@@ -67,7 +67,7 @@ public class PreferenceTabsTests
     public void The_window_opens_700_units_wide_and_has_no_width_limit()
     {
         string source = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "host", "Viewer.Godot", "PreferencesPanels.cs"));
-        Assert.Contains("new UiSize(700, 560), new UiSize(520, 360)), panel);", source);
+        Assert.Contains("new UiSize(700, 560), new UiSize(520, 360), Layout: 2), panel);", source);
         Assert.DoesNotContain("MaxWidth: 700", source);
     }
 }
