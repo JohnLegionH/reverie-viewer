@@ -82,6 +82,10 @@ public class FloaterLayoutChangeTests
     }
 
     [Fact]
+    public void The_build_window_that_now_keeps_room_for_its_message_lines_counts_a_new_layout() =>
+        Assert.Equal(2, Viewer.Shell.Build.BuildWindow.Spec.Layout);
+
+    [Fact]
     public void A_window_whose_layout_did_not_change_keeps_its_saved_size()
     {
         var left = SavedBefore();

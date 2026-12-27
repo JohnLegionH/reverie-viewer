@@ -18,7 +18,7 @@ public static class HoverHeightFeature
     {
         var s = shell.Shell;
         var window = new HoverHeightWindow(s.Strings);
-        shell.AddFloater(new FloaterSpec(FloaterId, "hover.title", new UiSize(515, 130), new UiSize(360, 120)), window);
+        shell.AddFloater(new FloaterSpec(FloaterId, "hover.title", new UiSize(515, 130), new UiSize(360, 120), Layout: 2), window);
         s.Commands.Register("floater.hover_height", () => s.Floaters.Toggle(FloaterId));
         s.Menus.AddEntry("me", new MenuEntry("me.hover", "menu.me.hover", "floater.hover_height", Order: 6, Checked: () => s.Floaters.IsOpen(FloaterId)));
         KeepKeyboard(shell, window);

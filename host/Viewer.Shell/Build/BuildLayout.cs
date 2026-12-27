@@ -15,7 +15,7 @@ public enum TextureMode { Textures, Pbr, Media }
 /// larger size is remembered. In a main view too small for it, the tab's own area scrolls.</summary>
 public static class BuildWindow
 {
-    public static FloaterSpec Spec { get; } = new("build", "edit.title", new UiSize(360, 660), new UiSize(360, 660), OpensAtDefault: true, GripRow: false);
+    public static FloaterSpec Spec { get; } = new("build", "edit.title", new UiSize(360, 660), new UiSize(360, 660), OpensAtDefault: true, GripRow: false, Layout: 2);
 
     /// <summary>The controls of a tab (null: the tool area above the tabs), in on-screen order.</summary>
     public static IReadOnlyList<string> ControlsOf(BuildTab? tab) => BuildLayout.Rows.Where(r => r.Tab == tab).Select(r => r.Id).ToArray();

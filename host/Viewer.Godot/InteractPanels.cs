@@ -224,8 +224,8 @@ public static class InteractFeature
         var pay = new PayPanel(s.Strings);
         shell.AddFloater(new FloaterSpec(InspectId, "inspect.title", new UiSize(360, 240), new UiSize(260, 160)), inspect);
         shell.AddFloater(new FloaterSpec(LandId, "land.title", new UiSize(380, 420), new UiSize(280, 240)), land);
-        shell.AddFloater(new FloaterSpec(ContentsId, "contents.title", new UiSize(340, 300), new UiSize(240, 160)), contents);
-        shell.AddFloater(new FloaterSpec(BuyId, "buy.title", new UiSize(340, 300), new UiSize(240, 200)), buy);
+        shell.AddFloater(new FloaterSpec(ContentsId, "contents.title", new UiSize(340, 300), new UiSize(240, 160), Layout: 2), contents);
+        shell.AddFloater(new FloaterSpec(BuyId, "buy.title", new UiSize(340, 300), new UiSize(240, 200), Layout: 2), buy);
         shell.AddFloater(new FloaterSpec(PayId, "pay.title", new UiSize(300, 180), new UiSize(240, 140)), pay);
         string standText = s.Strings.Get("interact.stand");
         var stand = new Button { Name = "stand_button", Text = standText, Visible = false, TooltipText = s.Strings.Get("interact.stand.tip") };
