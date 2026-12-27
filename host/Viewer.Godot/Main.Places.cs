@@ -25,7 +25,9 @@ public partial class Main
         try { settingsDir = Viewer.Core.Platform.DataDirectories.ForCurrentUser().Settings; }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { }   // the history lasts for this session
         var history = new PlaceHistory(settingsDir, s.HomeGrid, s.AgentId);
-        var recorder = _arrivals = new ArrivalRecorder(history, () => PlaceOf(s), () => DateTimeOffset.Now);
+        var recorder = _arrivals = new ArrivalRecorder(history, () => PlaceOf(s), () => DateTimeOffset.Now,
+            () => s.Region is { Name.Length: > 0 } r ? new PlacePoint(r.Name, new System.Numerics.Vector3(128, 128, 0), s.CurrentGrid) : null);
+        s.WorldsChanged += change => { if (change.Kind == RegionWorldChangeKind.Crossed) recorder.Crossed(); };
         hub.Teleport.Arrived += recorder.Expect;
         recorder.Expect();
         _travelPanels?.Places.Bind(new PlacesSource

@@ -20,7 +20,7 @@ namespace Viewer.Core.Tests;
 /// has no region handle, and showing a place on the map. Every member builds its own objects and its own folder, so the class runs
 /// in parallel.
 /// </summary>
-public sealed class PlacesTests
+public sealed partial class PlacesTests
 {
     private static readonly SimRef Here = new(1099511628032256UL, "Example Region");
     private static readonly SimRef There = new(300000UL * 256 << 32 | 300000UL * 256, "Far Region");
