@@ -24,11 +24,18 @@ public partial class S1Smoke
         var notecard = new NotecardPanel(strings, 0);
         var images = new TextureUploadPanel(strings, true, () => null, () => Guid.Empty);
         var models = new ModelUploadPanel(strings, true, () => null, () => Guid.Empty, () => Guid.Empty);
-        Control[] all = [teleport, script, notecard, images, models];
+        var edit = new EditPanel(strings, () => null);
+        Control[] all = [teleport, script, notecard, images, models, edit];
         foreach (var c in all)
             AddChild(c);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
+        foreach (var box in edit.CoordinateBoxes)
+            box.Value = 45.5;
+        // and one already at 0 with something typed into it and not entered
+        var typed = edit.CoordinateBoxes.First(b => b.MinValue <= 0);
+        typed.Value = 0;
+        typed.GetLineEdit().Text = "45.5";
         teleport.XSpin.Value = 11; teleport.YSpin.Value = 22; teleport.ZSpin.Value = 333;
         string typedPrivate = "private";
         script.FindField.Text = script.ReplaceField.Text = script.GoToField.Text = typedPrivate;
@@ -46,6 +53,11 @@ public partial class S1Smoke
         notecard.ForgetAccount();
         images.ForgetAccount();
         models.ForgetAccount();
+        edit.ForgetAccount();
+        // what is drawn, at once: a box whose value changed without its text shows the last account's number until something redraws it
+        var drawn = edit.CoordinateBoxes.Select(b => (Box: b, b.GetLineEdit().Text)).Where(b => !b.Text.Contains(b.Box.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)) || b.Text.Contains("45.5")).ToArray();
+        if (drawn.Length > 0)
+            problems.Add($"{drawn.Length} Build coordinate boxes still show: {string.Join(", ", drawn.Select(d => d.Text))}");
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         if (teleport.XSpin.Value != 128 || teleport.YSpin.Value != 128 || teleport.ZSpin.Value != 30)

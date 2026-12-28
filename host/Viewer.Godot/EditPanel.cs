@@ -76,12 +76,22 @@ public partial class EditPanel : VBoxContainer
     // Placement and Shape (the official Object tab)
     private readonly SpinBox[] _pos = new SpinBox[3], _size = new SpinBox[3], _rot = new SpinBox[3], _pivotOffset = new SpinBox[3];
 
+    /// <summary>The Position, Size, Rotation and pivot boxes, for checks.</summary>
+    public IEnumerable<SpinBox> CoordinateBoxes => _pos.Concat(_size).Concat(_rot).Concat(_pivotOffset);
+
     /// <summary>Another account is here: the coordinates of what the last one had selected go (with nothing selected the boxes are
     /// not filled again).</summary>
     public void ForgetAccount()
     {
-        foreach (var box in _pos.Concat(_size).Concat(_rot).Concat(_pivotOffset))
-            box?.SetValueNoSignal(0);
+        foreach (var box in CoordinateBoxes)
+        {
+            // SetValueNoSignal leaves the old text drawn until something redraws it. Setting the value rewrites the text, and with
+            // signals held nothing is sent for it; away from 0 first, so that a box already at 0 with other text typed is rewritten
+            box.SetBlockSignals(true);
+            box.Value = box.MaxValue;
+            box.Value = 0;
+            box.SetBlockSignals(false);
+        }
     }
     private readonly OptionButton _pivotMode, _pivotUnit;
     private readonly OptionButton _alignAxis, _alignTarget;
