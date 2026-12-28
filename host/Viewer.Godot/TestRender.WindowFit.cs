@@ -255,7 +255,7 @@ public partial class TestRender
         var problems = new List<string>();
         var overs = new List<string>();
         var opened = new StringBuilder("setup\twindow\tw\th\tneed_w\tneed_h\tempty_h\troomy\n");
-        var args = OS.GetCmdlineUserArgs();
+        var args = CaseArgs ?? OS.GetCmdlineUserArgs();   // a served case has arguments of its own
         // name, view width, view height (interface units), interface size percent, remembered (0/1)
         var configs = (Arg(args, "--tr-fit-configs=") ?? "view-1920x1009-100:1920:1009:100:0;view-1920x1080-100:1920:1080:100:0;view-2560x1369-100:2560:1369:100:0;view-2560x1369-100-remembered:2560:1369:100:1;view-2560x1369-150:2560:1369:150:0;view-2560x1369-150-remembered:2560:1369:150:1;view-683x492-150:683:492:150:0;view-683x492-150-remembered:683:492:150:1;view-1536x793-125:1536:793:125:0;view-1280x649-150:1280:649:150:0;view-1366x697-100:1366:697:100:0;view-1093x543-125:1093:543:125:0;view-911x441-150:911:441:150:0").Split(';');
         var strings = StringTable.English();
@@ -263,7 +263,8 @@ public partial class TestRender
         // --tr-fit-part=i/n runs every nth setup from the ith on, so that the whole set fits the case's time limit in n runs
         var share = (Arg(args, "--tr-fit-part=") ?? "0/1").Split('/');
         int part = int.Parse(share[0]), of = int.Parse(share[1]);
-        foreach (var config in configs.Where((_, i) => i % of == part))
+        var mine = configs.Where((_, i) => i % of == part).ToArray();
+        foreach (var config in mine)
         {
             var parts = config.Split(':');
             string name = parts[0];
@@ -448,7 +449,7 @@ public partial class TestRender
         File.WriteAllText(outFile, rows.ToString());
         File.WriteAllText(outFile + ".opened.tsv", opened.ToString());
         File.WriteAllLines(outFile + ".over.txt", overs);
-        _result["windowfit"] = new { rows = rows.ToString().Split('\n').Length - 2, cannot_fit = overs.Count };
+        _result["windowfit"] = new { rows = rows.ToString().Split('\n').Length - 2, cannot_fit = overs.Count, part = $"{part}/{of}", setups = mine.Length, all_setups = configs.Length };
         _failures.AddRange(problems);
         return _failures.Count == 0 ? 0 : 1;
     }
