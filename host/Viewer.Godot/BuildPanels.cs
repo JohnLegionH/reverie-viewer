@@ -143,6 +143,13 @@ public partial class TextureUploadPanel : VBoxContainer
     /// <summary>The upload's states as they stand (empty before an upload ran).</summary>
     public IReadOnlyList<UploadItemStatus> States => _batch?.States ?? [];
 
+    /// <summary>Another account is here: the files the last one opened, and what it typed about them, go.</summary>
+    public void ForgetAccount()
+    {
+        _allow2K.SetPressedNoSignal(false);
+        Open([]);
+    }
+
     /// <summary>Loads the chosen files, checks each, shows them at the size they will arrive at, and asks the grid for the price.</summary>
     public void Open(IReadOnlyList<string> paths)
     {

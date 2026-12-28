@@ -79,8 +79,32 @@ public partial class Main
         if (session is null)
             return;
         if (_lastAccount != Guid.Empty && _lastAccount != session.AgentId)
+        {
             _personalLighting.Reset();   // one account's own lighting is not put on another's world
+            ForgetLastAccountsWindows();
+        }
         _lastAccount = session.AgentId;
+    }
+
+    /// <summary>The windows that are made once and outlive a login drop what the last account typed or opened in them (the add-ons
+    /// drop their own when told of the logout).</summary>
+    private void ForgetLastAccountsWindows()
+    {
+        _travelPanels?.Teleport.ForgetAccount();
+        _scripts?.ForgetAccount();
+        _notecards?.ForgetAccount();
+        _editPanel?.ForgetAccount();
+        _build?.Image.ForgetAccount();
+        _build?.Bulk.ForgetAccount();
+        _models?.Model.ForgetAccount();
+        _models?.Bulk.ForgetAccount();
+        // the file pickers start again in the user's own folder, not where the last account was looking
+        foreach (var picker in new[] { _build?.ImageDialog, _build?.BulkDialog, _models?.ModelDialog, _models?.BulkDialog })
+            if (picker is not null)
+            {
+                picker.CurrentDir = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+                picker.CurrentFile = "";
+            }
     }
 
     /// <summary>A place typed in the location field (a region name, region/x/y/z, or a hop or secondlife address), or Back: the

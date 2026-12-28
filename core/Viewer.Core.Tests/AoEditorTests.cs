@@ -180,6 +180,29 @@ public partial class AoEditorTests
     }
 
     [Fact]
+    public void The_next_login_shows_nothing_the_last_one_typed_or_opened()
+    {
+        var r = new Rig();
+        var time = r.Control<AddonTextField>("cycle_time");
+        r.Run(() => time.Type("999"));
+        r.Run(() => r.Control<AddonDropZone>("drop").Drop([new AddonDropped(r.Bought, true, "Bought AO")]));
+        r.PressInRow("set_row", "set_new");
+        var name = r.Control<AddonTextField>("new_set_name");
+        r.Run(() => name.Type("Private name"));
+        r.PressInRow("set_row", "set_remove");
+
+        r.Host.LoggedOut();
+        r.Host.LoggedIn();
+        r.Settle();
+
+        var ids = Flat(r.Editor.Controls).Select(c => c.Id).ToArray();
+        Assert.DoesNotContain(ids, id => id == "new_set_name" || id == "confirm_row" || id.StartsWith("review_", StringComparison.Ordinal));
+        Assert.Equal("", name.Value);
+        Assert.NotEqual("999", r.Control<AddonTextField>("cycle_time").Value);
+        Assert.Equal("", r.Control<AddonLabel>("editor_status").Text);
+    }
+
+    [Fact]
     public void A_dropped_folder_is_reviewed_with_guessed_states_and_written_only_on_Add()
     {
         var r = new Rig();

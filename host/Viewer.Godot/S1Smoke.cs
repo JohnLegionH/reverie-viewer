@@ -93,6 +93,7 @@ public partial class S1Smoke : Node
                 await OutfitCheck();
                 await AppearanceCheck();
                 await NotificationsCheck();
+                await OtherAccountCheck();
                 exit = _failures.Count == 0 ? ExitPass : ExitFail;
             }
         }

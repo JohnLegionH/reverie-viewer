@@ -58,6 +58,13 @@ public sealed class ScriptEditorFeature
 
     public ScriptEditorPanel? Front => OpenPanels.LastOrDefault();
 
+    /// <summary>Another account is here (<see cref="ScriptEditorPanel.ForgetAccount"/>, in every window made so far).</summary>
+    public void ForgetAccount()
+    {
+        foreach (var p in _panels)
+            p?.ForgetAccount();
+    }
+
     /// <summary>A session's script transport and its kind of grid (null: logged out; every window closes).</summary>
     public void Bind(IScriptTransport? transport, bool openSim)
     {
@@ -423,6 +430,13 @@ public partial class ScriptEditorPanel : VBoxContainer
         Code.ClearUndoHistory();
         _syncing = false;
         Sync();
+    }
+
+    /// <summary>Another account is here: what the last one typed in the find, replace and go-to boxes goes.</summary>
+    public void ForgetAccount()
+    {
+        FindField.Text = ReplaceField.Text = GoToField.Text = string.Empty;
+        FindBar.Visible = GoToBar.Visible = false;
     }
 
     public void Clear()

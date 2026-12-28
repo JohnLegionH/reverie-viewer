@@ -64,6 +64,19 @@ public sealed partial class AoAddon
     private string? _timeShown;      // what the time field was last filled for, so typing in it is not overwritten
     private Guid _previewing;
 
+    /// <summary>What was typed, asked or being reviewed belongs to the login that ended: the next one, maybe another account, sees none of it.</summary>
+    private void ForgetLogin()
+    {
+        _prompt = Prompt.None;
+        _review = null;
+        _confirmRemove = _awaiting = _editing = _chosen = _previewing = Guid.Empty;
+        _timeShown = null;
+        _laidOut = null;
+        if (_newName is not null) _newName.Value = "";
+        if (_cycleTime is not null) _cycleTime.Value = "";
+        Status("");
+    }
+
     private static string StateName(AoStateId id) => StateNames.GetState(id).Name;
 
     /// <summary>The window's set editing controls and the dock button; called from <see cref="Start"/>.</summary>
