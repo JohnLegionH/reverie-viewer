@@ -85,12 +85,11 @@ public partial class EditPanel : VBoxContainer
     {
         foreach (var box in CoordinateBoxes)
         {
-            // SetValueNoSignal leaves the old text drawn until something redraws it. Setting the value rewrites the text, and with
-            // signals held nothing is sent for it; away from 0 first, so that a box already at 0 with other text typed is rewritten
-            box.SetBlockSignals(true);
-            box.Value = box.MaxValue;
-            box.Value = 0;
-            box.SetBlockSignals(false);
+            box.SetValueNoSignal(0);
+            // a box already at 0 keeps text typed into it and not entered: changing the suffix writes the text from the value again
+            string suffix = box.Suffix;
+            box.Suffix = suffix + " ";
+            box.Suffix = suffix;
         }
     }
     private readonly OptionButton _pivotMode, _pivotUnit;
