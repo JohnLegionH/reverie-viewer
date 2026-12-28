@@ -1229,6 +1229,28 @@ public sealed class ViewerSession : IDisposable
         catch (OperationCanceledException) { }
     }
 
+    /// <summary>An object of the inventory that can be linked or asked for now.</summary>
+    private bool CanAskFor(Guid id)
+    {
+        var trash = Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Trash);
+        return Inventory.Item(id) is { Kind: Viewer.Core.Inventory.ItemKind.Object } && (trash == Guid.Empty || !Inventory.IsDescendantOf(id, trash));
+    }
+
+    /// <summary>Whether an object the current outfit links to, not on the avatar, may only be late: just logged in or in another
+    /// region, or being asked for again. A window does not call it missing while this holds.</summary>
+    public bool StillArriving(Guid itemId)
+    {
+        lock (_lock)
+        {
+            if (_stage != SessionStage.InWorld || Teleporting() || !ReferenceEquals(_world, _attachmentsWorld.World) || _world.Epoch != _attachmentsWorld.Epoch)
+                return true;   // nothing has looked at where the agent is now
+        }
+        return _attachments.MayStillArrive(itemId, CanAskFor(itemId));
+    }
+
+    /// <summary>Changes whenever an answer of <see cref="StillArriving"/> may have changed while the agent stays where it is.</summary>
+    public int ArrivalRevision => _attachments.Revision;
+
     /// <summary>Compares what the avatar wears with what the current outfit folder links to and puts the folder right
     /// (<see cref="Viewer.Core.Inventory.AttachmentSync"/>). Called on a timer once the agent is in the world.</summary>
     internal void CheckAttachments(DateTime now)
@@ -1245,7 +1267,8 @@ public sealed class ViewerSession : IDisposable
         if (!ReferenceEquals(here.World, _attachmentsWorld.World) || here.Epoch != _attachmentsWorld.Epoch || !there)
         {
             _attachments.Away();
-            _attachmentsWorld = here;
+            lock (_lock)
+                _attachmentsWorld = here;
             if (!there)
                 return;
         }
@@ -1268,9 +1291,7 @@ public sealed class ViewerSession : IDisposable
             if (isObject)
                 links[id] = link;
         }
-        var trash = Inventory.FolderOfKind(Viewer.Core.Inventory.FolderKind.Trash);
-        var decision = _attachments.Look(now, world.AttachedItems(AgentId), links.Keys.ToHashSet(), id =>
-            Inventory.Item(id) is { Kind: Viewer.Core.Inventory.ItemKind.Object } && (trash == Guid.Empty || !Inventory.IsDescendantOf(id, trash)));
+        var decision = _attachments.Look(now, world.AttachedItems(AgentId), links.Keys.ToHashSet(), CanAskFor);
         if (decision.IsEmpty)
             return;
         string Name(Guid id) => Inventory.Item(id)?.Name ?? (links.TryGetValue(id, out var l) ? l.Name : "");

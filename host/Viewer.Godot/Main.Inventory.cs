@@ -83,7 +83,8 @@ public partial class Main
             var me = session;
             _inventoryPanel.PointInUse = (point, item) => me.World.AttachmentPointInUse(me.AgentId, point, item);
             _inventoryPanel.ConfirmationRequested = question => _notes?.Model.Post(question);
-            _inventoryPanel.Bind(session.Inventory, session.Actions.Submit, LogoutTime.Previous(UserSettings(null), session.AgentId), worn.Items);
+            _inventoryPanel.Bind(session.Inventory, session.Actions.Submit, LogoutTime.Previous(UserSettings(null), session.AgentId), worn.Items,
+                session.StillArriving, () => session.ArrivalRevision);
             EnsureOutfitPanel();
             _outfitPanel!.CanDetachItem = RlvCanDetach;
             _outfitPanel.Bind(session.Inventory, session.Actions.Submit, worn.Items);

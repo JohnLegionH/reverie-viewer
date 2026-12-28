@@ -134,7 +134,7 @@ Double-click a clothing item or an object to wear it, replacing what it replaces
 
 The list of what you wear follows what the region really has on your avatar. If the region takes an object off, it leaves the list. If the region does not confirm an object you put on or took off, a message says so. When you log in, an object listed as worn that the region did not put on is attached again. If the region does not put it on, a message says so once and it stays listed, so a slow or failed arrival never changes your outfit.
 
-An object your outfit lists that is not on your avatar shows **(not attached)** instead of **(worn)**; you can wear it again.
+An object your outfit lists that is not on your avatar shows **(not attached)** instead of **(worn)**; you can wear it again. Just after you log in or change region, objects are still arriving, so the label waits until they have had time to.
 
 On a grid that does not bake avatars on the server, the look the viewer has just sent is not replaced by an older one the region had stored.
 

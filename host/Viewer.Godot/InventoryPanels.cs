@@ -740,7 +740,8 @@ public partial class InventoryPanel : VBoxContainer
     public Func<Guid, bool>? CanDetachItem { get; set; }
 
     /// <summary>Shows a session's inventory (null: no session; the window is empty and its buttons are off).</summary>
-    public void Bind(InventoryModel? model, Func<ActionIntent, ActionResult>? submit, DateTimeOffset? recentSince = null, Func<IReadOnlySet<Guid>>? wornObjects = null)
+    public void Bind(InventoryModel? model, Func<ActionIntent, ActionResult>? submit, DateTimeOffset? recentSince = null, Func<IReadOnlySet<Guid>>? wornObjects = null,
+        Func<Guid, bool>? stillArriving = null, Func<int>? arrivalRevision = null)
     {
         if (!ReferenceEquals(model, _model))
         {
@@ -768,7 +769,8 @@ public partial class InventoryPanel : VBoxContainer
                 Recent = _recentFilter,
             };
             _actions = submit is null ? null : new InventoryActions(model, submit);
-            _outfit = submit is null ? null : new OutfitActions(model, submit, wornObjects, id => CanDetachItem?.Invoke(id) ?? true);
+            _outfit = submit is null ? null : new OutfitActions(model, submit, wornObjects, id => CanDetachItem?.Invoke(id) ?? true, stillArriving);
+            _arrivalRevision = arrivalRevision;
             model.Changed += MarkDirty;
         }
         _drawn = false;
@@ -807,6 +809,7 @@ public partial class InventoryPanel : VBoxContainer
 
     private long _wornPolledAt;
     private string _wornKey = "";
+    private Func<int>? _arrivalRevision;   // a late object becoming a missing one changes no inventory entry and nothing worn
 
     /// <summary>An object put on or taken off in the world need not change any inventory entry, and every tab's rows say what is worn,
     /// so while the window is on screen what is worn is compared four times a second.</summary>
@@ -815,7 +818,7 @@ public partial class InventoryPanel : VBoxContainer
         if (_view is not { WornItems: { } worn } || now - _wornPolledAt < 250 || !IsVisibleInTree())
             return;
         _wornPolledAt = now;
-        string key = string.Join(",", worn().OrderBy(id => id));
+        string key = string.Join(",", worn().OrderBy(id => id)) + "|" + _arrivalRevision?.Invoke();
         if (key == _wornKey)
             return;
         _wornKey = key;

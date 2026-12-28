@@ -43,6 +43,29 @@ public partial class TestRender
             panel.TreeView.HoldCue(new Viewer.Shell.Inventory.DropCue(note, G(13)));
     }
 
+    /// <summary>The inventory scene with two objects the outfit links to: one on the avatar, and one that has had its time to arrive
+    /// and did not, so the picture shows both labels.</summary>
+    private static void ExampleInventoryNotAttached(InventoryPanel panel)
+    {
+        Guid G(int n) => new($"00000000-0000-4000-8000-{n:D12}");
+        Guid owner = G(1), root = G(2), libraryOwner = G(3), libraryRoot = G(4), cof = G(10), objects = G(13), jacket = G(21), hat = G(22);
+        var model = new Viewer.Core.Inventory.InventoryModel((_, _) => { });
+        Viewer.Core.Inventory.InventoryFolderData F(Guid id, string name, Viewer.Core.Inventory.FolderKind kind) =>
+            new(id, id == root ? Guid.Empty : root, name, kind, 1, id == root ? -1 : 1);
+        var tops = new[] { F(cof, "Current Outfit", Viewer.Core.Inventory.FolderKind.CurrentOutfit), F(objects, "Objects", Viewer.Core.Inventory.FolderKind.Object) };
+        model.Apply(new Viewer.Core.Inventory.InventorySkeletonReceived(owner, root, libraryOwner, libraryRoot,
+            new[] { F(root, "My Inventory", Viewer.Core.Inventory.FolderKind.Root) }.Concat(tops).ToArray(),
+            new[] { new Viewer.Core.Inventory.InventoryFolderData(libraryRoot, Guid.Empty, "Library", Viewer.Core.Inventory.FolderKind.Root, 1, 0) }));
+        model.Apply(new Viewer.Core.Inventory.InventoryFolderFetched(root, true, 2, tops.Length, tops, []));
+        Viewer.Core.Inventory.InventoryItemData Object(Guid id, string name) => new(id, objects, name, Viewer.Core.Inventory.ItemKind.Object, 6, 6, 0, null);
+        model.Apply(new Viewer.Core.Inventory.InventoryFolderFetched(objects, true, 2, 2, [], [Object(hat, "Example Hat"), Object(jacket, "Example Jacket")]));
+        Viewer.Core.Inventory.InventoryItemData Link(Guid id, Guid to) => new(id, cof, "object", Viewer.Core.Inventory.ItemKind.Link, 24, 6, 0, null, to);
+        model.Apply(new Viewer.Core.Inventory.InventoryFolderFetched(cof, true, 2, 2, [], [Link(G(31), jacket), Link(G(32), hat)]));
+        var attached = new HashSet<Guid> { jacket };
+        panel.Bind(model, _ => new ActionResult(ActionStatus.Sent), wornObjects: () => attached, stillArriving: _ => false);
+        panel.View!.Expand(objects);
+    }
+
     /// <summary>The Item Properties scene: a made-up item the agent may copy and give away but not modify, so the picture shows
     /// greyed and open fields side by side.</summary>
     private static void ExampleItemProperties(ShellRoot shell)
@@ -69,7 +92,7 @@ public partial class TestRender
     /// <summary>The scene names --tr-ui accepts: the in-world frame and each window on its own.</summary>
     public static readonly string[] UiScenes =
     [
-        "inworld", "inventory", "inventory-150", "inventory-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
+        "inworld", "inventory", "inventory-150", "inventory-200", "inventory-notattached", "inventory-notattached-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
         "permission", "inspect", "land", 
         "preferences", "preferences-150", "preferences-200", "preferences-general", "preferences-general-150", "preferences-general-200", "preferences-general-nametags", "preferences-general-nametags-150", "preferences-general-nametags-200", "preferences-chat", "preferences-chat-150", "preferences-chat-200", "preferences-interface-colors", "preferences-interface-colors-150", "preferences-interface-colors-200", "preferences-interface-size", "preferences-interface-size-150", "preferences-interface-size-200", "preferences-graphics", "preferences-graphics-150", "preferences-graphics-200", "preferences-graphics-advanced", "preferences-graphics-advanced-150", "preferences-graphics-advanced-200", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-media", "preferences-sound-media-150", "preferences-sound-media-200", "preferences-sound-viewer", "preferences-sound-viewer-150", "preferences-sound-viewer-200", "preferences-sound-chat", "preferences-sound-chat-150", "preferences-sound-chat-200", "preferences-sound-world", "preferences-sound-world-150", "preferences-sound-world-200", "preferences-cache", "preferences-cache-150", "preferences-cache-200", "preferences-moveview", "preferences-moveview-150", "preferences-moveview-200", "preferences-moveview-movement", "preferences-moveview-movement-150", "preferences-moveview-movement-200", "preferences-moveview-mouselook", "preferences-moveview-mouselook-150", "preferences-moveview-mouselook-200", "preferences-privacy", "preferences-privacy-150", "preferences-privacy-200", "preferences-building", "preferences-building-150", "preferences-building-200", "preferences-building-surface", "preferences-building-surface-150", "preferences-building-surface-200", "preferences-building-owner", "preferences-building-owner-150", "preferences-building-owner-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "personal-150", "personal-200", "build",
         "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
@@ -702,6 +725,8 @@ public partial class TestRender
                 var inventoryPanel = InventoryFeature.Install(shell);
                 if (scene is "inventory" or "newmenu")
                     ExampleInventoryDrag(inventoryPanel, dragCue: scene == "inventory");
+                if (scene == "inventory-notattached")
+                    ExampleInventoryNotAttached(inventoryPanel);
                 if (scene == "newmenu")
                 {
                     newMenuOf = inventoryPanel;
@@ -774,7 +799,7 @@ public partial class TestRender
                 open = scene switch
                 {
                     "inworld" => "",
-                    "inventory" or "newmenu" => InventoryFeature.FloaterId,
+                    "inventory" or "newmenu" or "inventory-notattached" => InventoryFeature.FloaterId,
                     "itemproperties" => ItemPropertiesFeature.FloaterId,
                     "outfits" => OutfitFeature.FloaterId,
                     "people" or "people-nearby" or "people-rows" => PeopleFeature.PeopleId,
@@ -940,6 +965,16 @@ public partial class TestRender
             string said = string.Join(" / ", shell.FindChildren("*", "", true, false).OfType<ModelUploadPanel>().SelectMany(p => p.Texts()));
             if (!said.Contains(words))
                 _failures.Add($"{scene}@{pct}: the window does not say '{words}': {said}");
+        }
+        if (scene == "inventory-notattached")
+        {
+            var lines = new List<string>();
+            foreach (var tree in shell.FindChildren("*", "", true, false).OfType<Tree>())
+                for (var line = tree.GetRoot(); line is not null; line = line.GetNextInTree())
+                    lines.Add(line.GetText(0));
+            foreach (var key in new[] { "inventory.not_attached", "inventory.worn" })
+                if (lines.Count(l => l.EndsWith(strings.Get(key), StringComparison.Ordinal)) != 1)
+                    _failures.Add($"{scene}@{pct}: not exactly one line says '{strings.Get(key)}': {string.Join(" / ", lines)}");
         }
         if (scene == "upload-model-textures" && shell.FindChild("include_skin", true, false) is CheckBox { Visible: true })
             _failures.Add("upload-model-textures: an unrigged file offers skin weights");
