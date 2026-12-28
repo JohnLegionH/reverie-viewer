@@ -131,6 +131,7 @@ public sealed class AttachmentSync
             _unlinkedSince.Clear();
             _tried.Clear();
             _reasking.Clear();
+            _reasking.UnionWith(_attaching.Keys.Where(_keep.Contains));   // still unanswered: it may yet arrive over there
             if (_missing is not null) _revision++;
             _missing = null;
         }

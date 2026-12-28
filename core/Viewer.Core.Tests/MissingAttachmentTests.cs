@@ -71,6 +71,29 @@ public partial class AttachmentSessionTests
     }
 
     [Fact]
+    public void An_object_asked_for_again_is_not_called_missing_when_the_region_changes_before_the_answer()
+    {
+        var region = new Region();
+        region.Links[Link(1)] = Id(1);
+        region.Broken.Add(Id(1));
+        var c = new Client(region, T0);
+        c.Run(14);   // asked for again, with no answer yet
+        var early = new List<int>();
+        c.CrossTo(new SimRef(1099511628032512UL, "Other Region"), after: 0, meanwhile: () =>
+        {
+            for (int second = 1; second <= 19; second++)
+            {
+                c.Run(1);
+                if (c.Outfit().IsMissing(Id(1)))
+                    early.Add(second);
+            }
+        });
+        Assert.Empty(early);
+        c.Run();
+        Assert.True(c.Outfit().IsMissing(Id(1)));
+    }
+
+    [Fact]
     public void An_object_that_never_arrives_is_called_missing_only_once_it_has_had_its_time()
     {
         var region = new Region();
