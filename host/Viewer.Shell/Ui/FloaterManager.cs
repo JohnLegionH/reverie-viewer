@@ -43,9 +43,9 @@ public interface IFloaterPlaces
     bool IsChosen(string id) => false;
     /// <summary>Marks or unmarks the place just <see cref="Set"/> for a window as the person's.</summary>
     void SetChosen(string id, bool chosen) { }
-    /// <summary>True when the size kept for a window is the person's: they set it by dragging. A marked place that never said
-    /// otherwise counts, as one saved before moves and resizes were told apart.</summary>
-    bool IsSized(string id) => IsChosen(id);
+    /// <summary>True when the size kept for a window is recorded as the person's: they set it by dragging. A marked place that does
+    /// not say, as one saved by an earlier version, does not count: its height is taken as the viewer's.</summary>
+    bool IsSized(string id) => false;
     /// <summary>Says whether the marked place just <see cref="Set"/> for a window holds a size the person dragged, or only where
     /// they moved it.</summary>
     void SetSized(string id, bool sized) { }
@@ -91,8 +91,8 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
 
     private readonly Dictionary<string, bool> _sizeMarks = new();
 
-    // kept the other way round, as a copy of a place the person only moved: a mark written before this existed keeps its size
-    private static string MovedKeyOf(string id) => KeyOf(id) + "_moved";
+    // a copy of a place whose size the person dragged; no copy means nothing says they did
+    private static string SizedKeyOf(string id) => KeyOf(id) + "_sized";
 
     public bool IsSized(string id)
     {
@@ -100,7 +100,8 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
             return false;
         if (_sizeMarks.TryGetValue(id, out var held))
             return held;
-        return Get(id) is not { } place || settings.GetText(MovedKeyOf(id)) != Format(place);
+        // a note that something did not show was only ever written for a size the person dragged
+        return Get(id) is { } place && (settings.GetText(SizedKeyOf(id)) == Format(place) || settings.GetText(PartKeyOf(id)) == Format(place));
     }
 
     public void SetSized(string id, bool sized) => _sizeMarks[id] = sized;
@@ -132,10 +133,10 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
         }
         foreach (var (id, sized) in _sizeMarks)
         {
-            if (!sized && _marks.GetValueOrDefault(id) && Get(id) is { } place)
-                settings.SetText(MovedKeyOf(id), Format(place));
-            else if (settings.GetText(MovedKeyOf(id)) is { Length: > 0 })
-                settings.SetText(MovedKeyOf(id), "");
+            if (sized && _marks.GetValueOrDefault(id) && Get(id) is { } place)
+                settings.SetText(SizedKeyOf(id), Format(place));
+            else if (settings.GetText(SizedKeyOf(id)) is { Length: > 0 })
+                settings.SetText(SizedKeyOf(id), "");
         }
         foreach (var (id, all) in _showedAll)
         {
@@ -222,19 +223,19 @@ public sealed class MemoryFloaterPlaces : IFloaterPlaces
         }
     }
 
-    private readonly HashSet<string> _moved = new();
+    private readonly HashSet<string> _sized = new();
 
     public bool IsSized(string id)
     {
-        lock (_places) return _chosen.Contains(id) && !_moved.Contains(id);
+        lock (_places) return _chosen.Contains(id) && _sized.Contains(id);
     }
 
     public void SetSized(string id, bool sized)
     {
         lock (_places)
         {
-            if (sized) _moved.Remove(id);
-            else _moved.Add(id);
+            if (sized) _sized.Add(id);
+            else _sized.Remove(id);
         }
     }
 
@@ -733,11 +734,12 @@ public sealed class FloaterManager
     /// height, up to the whole main view, or the space above the dock while it shows. The shell asks each time a window opens and again when its content grows, so a remembered size
     /// that is too small for what the window holds now (a newer version's added controls, rows that arrived late) is grown. Two are left as
     /// the person made them: one resized since it opened, and one whose size the person set while something did not show. A size set while
-    /// everything showed still shows everything, growing as the content does. <paramref name="least"/> is the height that holds the content
+    /// everything showed still shows everything, growing as the content does. With <paramref name="arriving"/> true some of the content
+    /// has not come yet, and nothing is lowered. <paramref name="least"/> is the height that holds the content
     /// with its long lists shortened (0: the content has none to shorten). Where the content is larger than the main view, the window fills the view and scrolls.
     /// The size the person last chose is kept as it was where it is larger than the fitted one (a small main view does not shrink it).
     /// </summary>
-    public bool FitToContent(string id, float width, float height, float least = 0)
+    public bool FitToContent(string id, float width, float height, float least = 0, bool arriving = false)
     {
         int at = IndexOf(id);
         if (at < 0)
@@ -746,7 +748,9 @@ public sealed class FloaterManager
         if (IsMinimized(id) || _partial.Contains(id) || _resizedNow.Contains(id))
             return false;
         var r = _open[at].Rect;
-        bool lowered = _unmeasured.Remove(id) && Lower(id, height);
+        // while details are still on the way the content is not yet what the window is for: it is grown to what is there, and lowered,
+        // once, at the first measurement after they have come
+        bool lowered = !arriving && _unmeasured.Remove(id) && Lower(id, height);
         var start = lowered ? Shown(id, _wanted[id]) : r;
         var fitted = Grown(id, start);
         if (fitted == r)

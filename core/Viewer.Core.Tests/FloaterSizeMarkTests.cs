@@ -31,6 +31,80 @@ public class FloaterSizeMarkTests
     private static void DragSmaller(FloaterManager m) =>
         m.ResizeBy("w", ResizeEdges.Right | ResizeEdges.Bottom, m.RectOf("w")!.Value, -60, -300);
 
+    private static readonly FloaterSpec About = new("about", "about.title", new UiSize(400, 440), new UiSize(320, 260));
+
+    private FloaterManager RunAbout()
+    {
+        var m = new FloaterManager(new SettingsFloaterPlaces(new SettingsService(_store)));
+        m.SetBounds(new UiRect(0, 0, 1920, 1080));
+        m.Register(About);
+        m.Open("about");
+        return m;
+    }
+
+    // what an earlier version wrote for About moved but never resized: its place, marked as the person's, and nothing about the height
+    private void SaveOldMark(string rect)
+    {
+        var settings = new SettingsService(_store);
+        settings.SetText("floater_about_rect", rect);
+        settings.SetText("floater_about_rect_own", rect);
+    }
+
+    [Fact]
+    public void A_height_saved_without_saying_who_set_it_is_lowered_once_and_the_place_kept()
+    {
+        SaveOldMark("600,120,400,855");
+        var m = RunAbout();
+        Assert.True(m.FitToContent("about", 400, 656));
+        Assert.Equal(new UiRect(600, 120, 400, 656), m.RectOf("about"));
+        m.Close("about");
+        var later = RunAbout();
+        Assert.False(later.FitToContent("about", 400, 656));
+        Assert.Equal(new UiRect(600, 120, 400, 656), later.RectOf("about"));
+    }
+
+    [Fact]
+    public void A_height_recorded_as_set_by_the_person_stays()
+    {
+        var m = RunAbout();
+        m.FitToContent("about", 400, 656);
+        m.ResizeBy("about", ResizeEdges.Bottom, m.RectOf("about")!.Value, 0, 150);
+        var left = m.RectOf("about")!.Value;
+        m.Close("about");
+        var later = RunAbout();
+        Assert.False(later.FitToContent("about", 400, 656));
+        Assert.Equal(left, later.RectOf("about"));
+    }
+
+    [Fact]
+    public void A_height_recorded_with_something_cut_off_was_set_by_the_person_and_stays()
+    {
+        SaveOldMark("600,120,400,500");
+        new SettingsService(_store).SetText("floater_about_rect_part", "600,120,400,500");
+        var m = RunAbout();
+        Assert.False(m.FitToContent("about", 400, 656));
+        Assert.Equal(new UiRect(600, 120, 400, 500), m.RectOf("about"));
+    }
+
+    [Fact]
+    public void A_window_whose_contents_are_still_arriving_is_not_lowered_until_they_are_there()
+    {
+        new SettingsService(_store).SetText("floater_about_rect", "600,120,400,700");
+        var m = RunAbout();
+        Assert.False(m.FitToContent("about", 400, 300, arriving: true));
+        Assert.Equal(700, m.RectOf("about")!.Value.H);
+        Assert.True(m.FitToContent("about", 400, 656));
+        Assert.Equal(656, m.RectOf("about")!.Value.H);
+    }
+
+    [Fact]
+    public void A_window_is_still_grown_while_its_contents_are_arriving()
+    {
+        var m = RunAbout();
+        Assert.True(m.FitToContent("about", 400, 600, arriving: true));
+        Assert.Equal(600, m.RectOf("about")!.Value.H);
+    }
+
     [Fact]
     public void A_size_dragged_smaller_than_the_contents_is_not_grown()
     {

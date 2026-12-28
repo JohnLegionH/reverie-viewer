@@ -48,7 +48,8 @@ public class FloaterFitTests
     {
         var places = new MemoryFloaterPlaces();
         places.Set("panel", new UiRect(100, 100, 900, 800));
-        places.SetChosen("panel", true);   // the person dragged it to that size
+        places.SetChosen("panel", true);
+        places.SetSized("panel", true);   // the person dragged it to that size
         var m = Manager(places, Large);
         m.Open("panel");
         Assert.False(m.FitToContent("panel", 500, 700));
@@ -207,6 +208,7 @@ public class FloaterFitTests
         var places = new MemoryFloaterPlaces();
         places.Set("panel", new UiRect(0, 0, 900, 800));
         places.SetChosen("panel", true);
+        places.SetSized("panel", true);
         var m = Manager(places, new UiRect(0, 0, 500, 400));
         m.Open("panel");
         m.FitToContent("panel", 450, 380);
