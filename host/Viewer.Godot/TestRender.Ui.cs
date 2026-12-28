@@ -68,7 +68,7 @@ public partial class TestRender
 
     /// <summary>The Item Properties scene: a made-up item the agent may copy and give away but not modify, so the picture shows
     /// greyed and open fields side by side.</summary>
-    private static void ExampleItemProperties(ShellRoot shell)
+    private static void ExampleItemProperties(ShellRoot shell, Func<Guid, string?>? nameOf = null, bool install = true)
     {
         Guid G(int n) => new($"00000000-0000-4000-8000-{n:D12}");
         Guid owner = G(1), root = G(2), libraryOwner = G(3), libraryRoot = G(4), creator = G(5), chair = G(30);
@@ -81,8 +81,8 @@ public partial class TestRender
         model.Apply(new Viewer.Core.Inventory.InventoryFolderFetched(root, true, 2, 1, Array.Empty<Viewer.Core.Inventory.InventoryFolderData>(),
             new[] { new Viewer.Core.Inventory.InventoryItemData(chair, root, "Oak chair", Viewer.Core.Inventory.ItemKind.Object, 6, 6, 0,
                 new DateTimeOffset(2026, 3, 14, 12, 0, 0, TimeSpan.Zero), null, "A chair for the porch", null, rights) }));
-        var panel = ItemPropertiesFeature.Install(shell);
-        panel.Bind(model, new Viewer.Shell.Inventory.InventoryActions(model, _ => new ActionResult(ActionStatus.Sent)), id => id == creator ? "Example Maker" : "Test User");
+        var panel = install ? ItemPropertiesFeature.Install(shell) : (ItemPropertiesPanel)shell.Frames[ItemPropertiesFeature.FloaterId].FindChild("item_properties_panel", true, false);
+        panel.Bind(model, new Viewer.Shell.Inventory.InventoryActions(model, _ => new ActionResult(ActionStatus.Sent)), nameOf ?? (id => id == creator ? "Example Maker" : "Test User"));
         panel.ShowItem(chair);
     }
 

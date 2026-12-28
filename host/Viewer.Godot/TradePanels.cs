@@ -13,7 +13,7 @@ namespace Viewer.Godot;
 
 /// <summary>The Contents window of an object: its items, and the buttons that copy them to inventory (after the official viewer's
 /// Open Object floater: Copy To Inventory and Copy and Wear).</summary>
-public partial class ContentsPanel : VBoxContainer
+public partial class ContentsPanel : VBoxContainer, IArrivingContent
 {
     private readonly StringTable _strings;
     private readonly Label _status = new() { Name = "status", AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -44,15 +44,18 @@ public partial class ContentsPanel : VBoxContainer
         Copy.Disabled = CopyWear.Disabled = !canCopy;
         string key = messageKey ?? (view is null || (!view.Loaded && !view.Failed) ? "contents.loading" : view.Failed ? "contents.unavailable" : view.Items!.Count == 0 ? "contents.empty" : "");
         _status.Text = key.Length == 0 ? "" : _strings.Get(key);
+        Arriving = key == "contents.loading";
         Rows.Set((view?.Items ?? []).Select(i => (i.Name, TradeText.AssetTypeKey(i.AssetType))));
     }
+
+    public bool Arriving { get; private set; }
 
     public IReadOnlyList<(string Label, string Value)> Texts() => Rows.Texts();
     public string StatusText => _status.Text;
 }
 
 /// <summary>The Buy window: what is offered, its price, and (for contents) what is inside, with Buy and Cancel.</summary>
-public partial class BuyPanel : VBoxContainer
+public partial class BuyPanel : VBoxContainer, IArrivingContent
 {
     private readonly StringTable _strings;
     private readonly Label _status = new() { Name = "status", AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -84,6 +87,8 @@ public partial class BuyPanel : VBoxContainer
     public void Show(BuyOffer? offer, string? messageKey, Viewer.Shell.ObjectContentsView? contents)
     {
         Buy.Disabled = offer is not { CanBuy: true };
+        // an offer of the contents lists them, and they come after the price
+        Arriving = messageKey is null && offer is { SaleType: 3 } && contents is not { Loaded: true } && contents is not { Failed: true };
         _status.Text = messageKey is null ? "" : _strings.Get(messageKey);
         if (offer is null)
         {
@@ -99,6 +104,8 @@ public partial class BuyPanel : VBoxContainer
         ]);
         Items.Set(offer.SaleType == 3 && contents?.Items is { } items ? items.Select(i => (i.Name, TradeText.AssetTypeKey(i.AssetType))) : []);
     }
+
+    public bool Arriving { get; private set; }
 
     public string StatusText => _status.Text;
 }

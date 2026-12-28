@@ -100,7 +100,7 @@ public partial class Main
     {
         if (_comms?.Nearby.Objects.Find(objectId) is not { } info || _notePanels is null || _commsFor is not { } s)
             return;
-        _notePanels.Object.Show(info, info.OwnerId == Guid.Empty ? null : s.Names.Get(info.OwnerId));
+        _notePanels.Object.Show(info, info.OwnerId == Guid.Empty ? null : s.Names.Get(info.OwnerId), s.Names.Get);
         _shell?.Shell.Floaters.Open(NotificationFeature.ObjectId);
     }
 

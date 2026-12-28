@@ -9,7 +9,7 @@ using Viewer.Shell;
 namespace Viewer.Godot;
 
 /// <summary>A list of label and value rows in a floater (Inspect, About Land, the contents of an object). Read-only.</summary>
-public partial class RowsPanel : ScrollContainer
+public partial class RowsPanel : ScrollContainer, IArrivingContent
 {
     private readonly StringTable _strings;
     private readonly VBoxContainer _rows = new() { Name = "rows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -26,8 +26,10 @@ public partial class RowsPanel : ScrollContainer
     public LinkStrip Links { get; } = new("row_links");
 
     /// <summary>Replaces the rows. A label or value that is a string-table key is shown in words.</summary>
-    public void Set(IEnumerable<(string LabelKey, string Value)> given)
+    /// <param name="arriving">True while some of what the rows are to show has not arrived yet.</param>
+    public void Set(IEnumerable<(string LabelKey, string Value)> given, bool arriving = false)
     {
+        Arriving = arriving;
         var rows = given.ToList();
         foreach (var child in _rows.GetChildren())
         {
@@ -51,6 +53,8 @@ public partial class RowsPanel : ScrollContainer
         Links.ShowLinksOf(string.Join('\n', rows.Select(r => r.Value)));
         _rows.AddChild(Links);
     }
+
+    public bool Arriving { get; private set; }
 
     /// <summary>The text of every row, label then value, for checks.</summary>
     public IReadOnlyList<(string Label, string Value)> Texts()

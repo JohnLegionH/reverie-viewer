@@ -134,7 +134,7 @@ public partial class ShellRoot : Control
             AddFrame(spec);
         shell.Floaters.Changed += SyncFloaters;
         // a window is made large enough for its content each time it opens, so a closed one is measured again at its next opening
-        shell.Floaters.Closed += id => { _fitted.Remove(id); _fits.Cancel(id); _resizeEnded.Remove(id); };
+        shell.Floaters.Closed += id => { _fitted.Remove(id); _fits.Cancel(id); _resizeEnded.Remove(id); _waiting.Remove(id); };
 
         ModalLayer = new Control { Name = "modal_layer", MouseFilter = MouseFilterEnum.Ignore, ZIndex = 200 };
         ModalLayer.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -685,6 +685,8 @@ public partial class ShellRoot : Control
         Shell.Floaters.Register(spec);
         AddFrame(spec);
         _frames[spec.Id].SetContent(content);
+        if (content is IArrivingContent arriving)
+            _arrivingContent[spec.Id] = arriving;
         ReverieRestyle.ApplyIfListed(spec.Id, content);   // the windows already in the Reverie look (UI spec section 4)
         if (footer is not null)
         {
@@ -844,8 +846,19 @@ public partial class ShellRoot : Control
     // of those, the ones whose edge the person has just let go of
     private readonly HashSet<string> _resizeEnded = new();
 
+    // windows whose details can come after they open, and of those the ones measured while some were still on the way
+    private readonly Dictionary<string, IArrivingContent> _arrivingContent = new();
+    private readonly HashSet<string> _waiting = new();
+
     private void FitOpenedWindows()
     {
+        // what was on the way has come: measured again, whether or not it made the content higher
+        if (_waiting.Count > 0)
+            foreach (var id in _waiting.Where(id => !_arrivingContent[id].Arriving).ToArray())
+            {
+                _waiting.Remove(id);
+                _fits.Schedule(id, Engine.GetProcessFrames());
+            }
         // measuring shows each page of a tabbed window in turn: not while a button is down on one
         foreach (var id in _fits.Take(Engine.GetProcessFrames(), id => _frames.TryGetValue(id, out var pressed) && pressed.Held, Shell.Floaters.IsMinimized))
         {
@@ -855,7 +868,10 @@ public partial class ShellRoot : Control
                 var need = frame.NeededSize();
                 if (_resizeEnded.Remove(id))
                     Shell.Floaters.MeasuredAfterResize(id, need.X, need.Y, least);
-                Shell.Floaters.FitToContent(id, need.X, need.Y, least);
+                bool arriving = _arrivingContent.TryGetValue(id, out var content) && content.Arriving;
+                if (arriving)
+                    _waiting.Add(id);
+                Shell.Floaters.FitToContent(id, need.X, need.Y, least, arriving);
             }
         }
     }

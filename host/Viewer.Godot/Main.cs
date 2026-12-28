@@ -497,6 +497,7 @@ public partial class Main : Node
         UpdateChrome();
         UpdateInventory();
         UpdateInteract();
+        PollInteractNames();
         UpdateNotifications();
         UpdateSounds();
         PollPackRemoval();

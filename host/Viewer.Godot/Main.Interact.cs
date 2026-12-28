@@ -348,24 +348,52 @@ public partial class Main
         _outline.Update(prims, _camera!.GlobalPosition, _camera.Fov);
     }
 
+    private bool _namesAwaited;
+    private long _namesAskedAt;
+
+    /// <summary>Fills Inspect and About Land again, a few times a second, while one of them shows a name that has not come yet.</summary>
+    private void PollInteractNames()
+    {
+        if (!_namesAwaited || _shell is null || (long)Time.GetTicksMsec() - _namesAskedAt < 250)
+            return;
+        _namesAskedAt = (long)Time.GetTicksMsec();
+        if (_shell.Shell.Floaters.IsOpen(InteractFeature.InspectId) || _shell.Shell.Floaters.IsOpen(InteractFeature.LandId))
+            RefreshInteractWindows();
+    }
+
     /// <summary>The Inspect and About Land windows show what the controller holds.</summary>
     private void RefreshInteractWindows()
     {
         if (_interactUi is null || _interact is not { } ic || _interactFor is not { } s || _shell is null)
             return;
-        string Who(Guid id) => id == Guid.Empty ? "-" : s.Names.Get(id) ?? id.ToString();
-        if (_inspectingAvatar)
-            _interactUi.Inspect.Set([("inspect.name", Who(_inspectedAvatar)), ("inspect.id", _inspectedAvatar.ToString())]);
-        else if (ic.Properties is { } p)
-            _interactUi.Inspect.Set([("inspect.name", p.Name), ("inspect.description", p.Description), ("inspect.owner", Who(p.OwnerId)), ("inspect.creator", Who(p.CreatorId))]);
-        else
-            _interactUi.Inspect.Set([("inspect.name", "inspect.loading")]);
+        // a name not known yet is asked for, and the windows are filled again until it is (PollInteractNames)
+        bool waiting = false;
+        string? Name(Guid id)
+        {
+            var name = s.Names.Get(id);
+            waiting |= name is null && id != Guid.Empty;
+            return name;
+        }
+        string Who(Guid id) => id == Guid.Empty ? "-" : Name(id) ?? id.ToString();
+        (string, string)[] inspected = _inspectingAvatar
+            ? [("inspect.name", Who(_inspectedAvatar)), ("inspect.id", _inspectedAvatar.ToString())]
+            : ic.Properties is { } p
+                ? [("inspect.name", p.Name), ("inspect.description", p.Description), ("inspect.owner", Who(p.OwnerId)), ("inspect.creator", Who(p.CreatorId))]
+                : [("inspect.name", "inspect.loading")];
+        bool inspectArriving = waiting || (!_inspectingAvatar && ic.Properties is null);
+        _interactUi.Inspect.Set(inspected, inspectArriving);
         _interactUi.Contents.Show(ic.Contents, ic.CanCopyContents, _tradeMessage);
         _interactUi.Buy.Show(ic.Offer, _buyMessage, ic.Contents);
+        bool inspectWaits = waiting;
+        waiting = false;
         if (ic.Parcel is { } parcel)
-            _interactUi.Land.Set(LandInfo.Rows(parcel, id => s.Names.Get(id)).Select(r => (r.LabelKey, r.Value)));
+        {
+            var rows = LandInfo.Rows(parcel, Name).Select(r => (r.LabelKey, r.Value)).ToArray();
+            _interactUi.Land.Set(rows, waiting);
+        }
         else
-            _interactUi.Land.Set([("land.name", "land.loading")]);
+            _interactUi.Land.Set([("land.name", "land.loading")], arriving: true);
+        _namesAwaited = inspectWaits || waiting;
     }
 
     // ---------------- the mouse ----------------

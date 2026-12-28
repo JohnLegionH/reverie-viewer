@@ -30,7 +30,7 @@ public static class ItemPropertiesFeature
 /// official viewer. What may change is decided by <see cref="ItemEdit"/>; the rest is greyed. Nothing runs while the window is
 /// hidden.
 /// </summary>
-public partial class ItemPropertiesPanel : ScrollContainer
+public partial class ItemPropertiesPanel : ScrollContainer, IArrivingContent
 {
     private const long RedrawGapMs = 250;
 
@@ -53,6 +53,9 @@ public partial class ItemPropertiesPanel : ScrollContainer
     public CheckBox[] Held { get; }
     public CheckBox[] Next { get; }
     public Label Notice { get; }
+
+    /// <summary>True while a name the window shows is still being asked for.</summary>
+    public bool Arriving => _namesPending;
 
     /// <summary>The item shown (the item a link points to); Guid.Empty for none.</summary>
     public Guid ItemId { get; private set; }

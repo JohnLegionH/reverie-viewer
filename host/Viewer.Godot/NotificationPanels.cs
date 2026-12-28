@@ -572,7 +572,7 @@ public partial class NotificationListPanel : VBoxContainer
 }
 
 /// <summary>The window an object's name in chat opens: its name, owner, where it said it was, and a button that shows the place on the world map.</summary>
-public partial class ObjectInfoPanel : VBoxContainer
+public partial class ObjectInfoPanel : VBoxContainer, IArrivingContent
 {
     private readonly StringTable _strings;
 
@@ -607,9 +607,26 @@ public partial class ObjectInfoPanel : VBoxContainer
         return label;
     }
 
-    /// <summary>Shows an object. <paramref name="ownerName"/> is the owner's name when the viewer knows it.</summary>
-    public void Show(ObjectInfo info, string? ownerName)
+    private Func<Guid, string?>? _nameOf;
+    private long _askedAt;
+
+    public bool Arriving { get; private set; }
+
+    public override void _Process(double delta)
     {
+        if (!Arriving || !IsVisibleInTree() || Shown is not { } info || (long)Time.GetTicksMsec() - _askedAt < 250)
+            return;
+        _askedAt = (long)Time.GetTicksMsec();
+        if (_nameOf?.Invoke(info.OwnerId) is { } name)
+            Show(info, name);
+    }
+
+    /// <summary>Shows an object. <paramref name="ownerName"/> is the owner's name when the viewer knows it; while it does not,
+    /// <paramref name="nameOf"/> is asked for it again until it answers.</summary>
+    public void Show(ObjectInfo info, string? ownerName, Func<Guid, string?>? nameOf = null)
+    {
+        _nameOf = nameOf ?? _nameOf;
+        Arriving = ownerName is null && info.OwnerId != Guid.Empty && _nameOf is not null;
         Shown = info;
         NameLabel.Text = _strings.Get("object.info.name", info.Name);
         OwnerLabel.Text = ownerName is null ? _strings.Get("object.info.owner_unknown") : _strings.Get("object.info.owner", ownerName);
