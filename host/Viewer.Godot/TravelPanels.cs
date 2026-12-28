@@ -322,6 +322,15 @@ public partial class TeleportPanel : VBoxContainer
         return s;
     }
 
+    /// <summary>Another account is here: the position typed by the last one goes (the region and message fields go with the binding).</summary>
+    public void ForgetAccount()
+    {
+        XSpin.Value = YSpin.Value = 128;
+        ZSpin.Value = 30;
+        RegionEdit.Clear();
+        MessageEdit.Clear();
+    }
+
     /// <summary>Shows a session's teleport; <paramref name="friends"/> lists the friends an offer can go to (null: none).</summary>
     public void Bind(TravelHub? hub, Func<IReadOnlyList<FriendRow>>? friends)
     {

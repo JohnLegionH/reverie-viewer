@@ -50,6 +50,25 @@ public class AddonHostTests
         public void Stop() => Stops++;
     }
 
+    [Fact]
+    public void Text_typed_into_an_add_on_window_does_not_outlive_the_login()
+    {
+        var host = new AddonHost(new Services(), new CoreLog(new ListSink(), "test"));
+        AddonTextField top = new("top"), deep = new("deep");
+        var probe = new Probe
+        {
+            OnStart = c => c.AddWindow("w", "W").SetControls([top, new AddonTabs("tabs", new AddonTabPage("p", "P", [new AddonList("l", [new AddonRow("r", deep)])]))]),
+        };
+        host.Register(Manifest("typed", null, AddonPermissions.Window), () => probe, builtIn: true);
+        host.StartEnabled();
+        host.LoggedIn();
+        top.Type("typed here");
+        deep.Type("typed there");
+        host.LoggedOut();
+        Assert.Equal("", top.Value);
+        Assert.Equal("", deep.Value);
+    }
+
     private static AddonManifest Manifest(string id, string? job = null, params string[] permissions) =>
         new(id, "Name " + id, "1.0", "Someone", "MIT", "0.1", job, permissions, id + ".dll");
 

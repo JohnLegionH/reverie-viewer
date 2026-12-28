@@ -75,6 +75,14 @@ public partial class EditPanel : VBoxContainer
     private readonly CheckBox _shareGroup, _anyMove, _anyCopy, _nextModify, _nextCopy, _nextTransfer;
     // Placement and Shape (the official Object tab)
     private readonly SpinBox[] _pos = new SpinBox[3], _size = new SpinBox[3], _rot = new SpinBox[3], _pivotOffset = new SpinBox[3];
+
+    /// <summary>Another account is here: the coordinates of what the last one had selected go (with nothing selected the boxes are
+    /// not filled again).</summary>
+    public void ForgetAccount()
+    {
+        foreach (var box in _pos.Concat(_size).Concat(_rot).Concat(_pivotOffset))
+            box?.SetValueNoSignal(0);
+    }
     private readonly OptionButton _pivotMode, _pivotUnit;
     private readonly OptionButton _alignAxis, _alignTarget;
     private readonly Button[] _alignEdge = new Button[3];

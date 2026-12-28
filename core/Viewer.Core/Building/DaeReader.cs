@@ -11,8 +11,8 @@ namespace Viewer.Core.Building;
 
 /// <summary>
 /// Reads COLLADA 1.4 models (.dae) for upload, following the COLLADA 1.4.1 specification (Khronos): the visual scene's nodes with their
-/// transforms (matrix, translate, rotate, scale), each instanced geometry's triangles, polylists and polygons (one face per material
-/// symbol), and the effects' diffuse colour or texture image. The asset's unit scales positions; its up axis turns Y_UP and X_UP models to
+/// transforms (matrix, translate, rotate, scale), each instanced geometry's triangles, tristrips, trifans, polylists and polygons (one face per material
+/// symbol; lines and linestrips carry no surface and are left out with a warning), and the effects' diffuse colour or texture image. The asset's unit scales positions; its up axis turns Y_UP and X_UP models to
 /// the viewer's z up, as the official viewer's importer does. External entities and DTDs are not read.
 /// <para>A geometry with a controller's skin is a rigged mesh, read only when the avatar skeleton is given (else the file is refused). As the
 /// official viewer does (lldaeloader.cpp, LLDAELoader::processDomModel; behaviour only, no code copied), it is worn where the file's bind shape
@@ -107,6 +107,7 @@ public static class DaeReader
         }
 
         var meshes = new List<ModelMesh>();
+        var warnings = new List<(string Key, string? Detail)>();
         var scene = Ref((string?)root.Element(N("scene"))?.Element(N("instance_visual_scene"))?.Attribute("url"))
             ?? root.Element(N("library_visual_scenes"))?.Element(N("visual_scene"));
         if (scene is null)
@@ -132,6 +133,8 @@ public static class DaeReader
             if (!shared.Bindings.TryGetValue(instance, out var bind))
                 shared.Bindings[instance] = bind = instance.Descendants(N("instance_material")).ToDictionary(m => (string?)m.Attribute("symbol") ?? "", m => (string?)m.Attribute("target"));
             int Material(string? sym) => MaterialOf(sym is not null && bind.TryGetValue(sym, out var t) ? t : null);
+            if (mesh.Elements().Any(e => e.Name.LocalName is "lines" or "linestrips"))
+                warnings.Add((ModelWarnings.PartsLeftOut, name));
             if (skin is null)
             {
                 var faces = ReadMesh(mesh, world, Material, null, ns, Ref, shared);
@@ -197,7 +200,7 @@ public static class DaeReader
             ImageOf(image);
         if (badSkin is not null)
             return ImportedModel.Refused(ModelRefusals.SkinInvalid, badSkin) with { SkinsReached = shared.SkinsReached };
-        return new ImportedModel(meshes, materials, images) { SkinsReached = shared.SkinsReached };
+        return new ImportedModel(meshes, materials, images) { SkinsReached = shared.SkinsReached, Warnings = warnings };
     }
 
     /// <summary>What the file's meshes and skins share, each parsed once, and the work the file has caused.</summary>
@@ -468,7 +471,7 @@ public static class DaeReader
         var groups = new Dictionary<int, (List<float> P, List<float> Nm, List<float> U, List<int> I, Dictionary<(Source, int, Source?, int, Source?, int), int> Seen, List<int> From)>();
         var order = new List<int>();
         shared.Scan(mesh);
-        foreach (var prim in mesh.Elements().Where(e => e.Name.LocalName is "triangles" or "polylist" or "polygons"))
+        foreach (var prim in mesh.Elements().Where(e => e.Name.LocalName is "triangles" or "tristrips" or "trifans" or "polylist" or "polygons"))
         {
             shared.Scan(prim);
             var inputs = prim.Elements(N("input")).Select(i => (Semantic: (string?)i.Attribute("semantic") ?? "", Source: (string?)i.Attribute("source"),
@@ -487,6 +490,30 @@ public static class DaeReader
             var polygons = new List<int[]>();
             if (prim.Name.LocalName == "polygons")
                 polygons.AddRange(prim.Elements(N("p")).Select(shared.IntsOf));
+            else if (prim.Name.LocalName is "tristrips" or "trifans")
+            {
+                if (width <= 0 || width > 64) continue;
+                // each <p> is one strip or fan, unrolled into triangles wound as the strip or fan is (COLLADA 1.4.1; glTF's rule is the same)
+                bool fan = prim.Name.LocalName == "trifans";
+                foreach (var element in prim.Elements(N("p")))
+                {
+                    var p = shared.IntsOf(element);
+                    int corners = p.Length / width;
+                    shared.Work.Spend(1 + 3L * p.Length);   // counted before the triangles are made
+                    for (int i = 0; i + 2 < corners; i++)
+                    {
+                        var (a, b, c) = fan ? (i + 1, i + 2, 0) : (i, i + 1 + i % 2, i + 2 - i % 2);
+                        // a repeated position joins one run of a strip to the next and has no surface
+                        int pa = p[a * width + vertex.Offset], pb = p[b * width + vertex.Offset], pc = p[c * width + vertex.Offset];
+                        if (pa == pb || pb == pc || pa == pc) continue;
+                        var triangle = new int[3 * width];
+                        Array.Copy(p, a * width, triangle, 0, width);
+                        Array.Copy(p, b * width, triangle, width, width);
+                        Array.Copy(p, c * width, triangle, 2 * width, width);
+                        polygons.Add(triangle);
+                    }
+                }
+            }
             else
             {
                 var p = shared.IntsOf(prim.Element(N("p")));

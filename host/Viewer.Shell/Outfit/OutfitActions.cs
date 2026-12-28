@@ -26,12 +26,17 @@ public sealed class OutfitActions
     /// <summary>Whether a worn object may be taken off now (restraints may lock one); null: every one may.</summary>
     private readonly Func<Guid, bool>? _canDetach;
 
-    public OutfitActions(InventoryModel model, Func<ActionIntent, ActionResult> submit, Func<IReadOnlySet<Guid>>? attached = null, Func<Guid, bool>? canDetach = null)
+    /// <summary>Whether an object the outfit links to may only be late (<c>ViewerSession.StillArriving</c>); null: none is.</summary>
+    private readonly Func<Guid, bool>? _stillArriving;
+
+    public OutfitActions(InventoryModel model, Func<ActionIntent, ActionResult> submit, Func<IReadOnlySet<Guid>>? attached = null, Func<Guid, bool>? canDetach = null,
+        Func<Guid, bool>? stillArriving = null)
     {
         _model = model;
         _submit = submit;
         _attached = attached;
         _canDetach = canDetach;
+        _stillArriving = stillArriving;
     }
 
     private bool Unlocked(Guid id) => _canDetach?.Invoke(id) ?? true;
@@ -43,9 +48,10 @@ public sealed class OutfitActions
 
     private IReadOnlySet<Guid> Attached() => _attached?.Invoke() ?? new HashSet<Guid>();
 
-    /// <summary>An object the current outfit links to that is not on the avatar.</summary>
+    /// <summary>An object the current outfit links to that is not on the avatar and has had its time to arrive.</summary>
     public bool IsMissing(Guid itemId) =>
-        _model.Item(itemId) is { Kind: ItemKind.Object } && OutfitPlanner.IsWorn(_model, itemId) && !IsWornNow(itemId);
+        _model.Item(itemId) is { Kind: ItemKind.Object } && OutfitPlanner.IsWorn(_model, itemId) && !IsWornNow(itemId)
+        && !(_stillArriving?.Invoke(itemId) ?? false);
 
     // ---------------- what the menus offer ----------------
 

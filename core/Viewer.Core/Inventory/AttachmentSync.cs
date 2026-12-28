@@ -42,6 +42,8 @@ public sealed class AttachmentSync
     private readonly HashSet<Guid> _tried = new();
     private HashSet<Guid>? _missing;   // linked and not attached once arriving stopped: what is asked for again, once
     private readonly HashSet<Guid> _seen = new();   // attached at some time since the agent arrived here
+    private readonly HashSet<Guid> _reasking = new();   // linked at arrival, asked for again and not yet answered
+    private int _revision;
     private DateTime? _arrived;
     private HashSet<Guid> _listed = new();            // linked at the last look
     private readonly HashSet<Guid> _keep = new();     // asked for while already linked: the link stays whatever the answer
@@ -56,8 +58,9 @@ public sealed class AttachmentSync
         {
             foreach (var id in attach)
             {
-                bool own = _own.Remove(id), said = _said.Contains(id);
+                bool own = _own.Remove(id), said = _said.Contains(id), again = own && _reasking.Contains(id);
                 Forget(id);
+                if (again) _reasking.Add(id);
                 _attaching[id] = now + (own ? ArrivalConfirm : Confirm);   // our own re-attach keeps the arrival's longer wait
                 if (own && said) _said.Add(id);                            // and is not the user trying again
                 if (_listed.Contains(id) || linkedBefore?.Contains(id) == true) _keep.Add(id);
@@ -70,6 +73,26 @@ public sealed class AttachmentSync
         }
     }
 
+    /// <summary>Changes whenever an answer of <see cref="MayStillArrive"/> may have changed.</summary>
+    public int Revision
+    {
+        get { lock (_gate) return _revision; }
+    }
+
+    /// <summary>Whether this linked object, not on the avatar, may only be late: the region has not had its time to show it since
+    /// the agent arrived, or it is being asked for again. <paramref name="canAsk"/>: it is one that can be asked for now.</summary>
+    public bool MayStillArrive(Guid id, bool canAsk)
+    {
+        lock (_gate)
+            return _missing is null || _reasking.Contains(id) || canAsk && _missing.Contains(id) && !_tried.Contains(id);
+    }
+
+    private void Reasked(Guid id)
+    {
+        if (_reasking.Remove(id))
+            _revision++;
+    }
+
     private void Forget(Guid id)
     {
         _attaching.Remove(id);
@@ -80,6 +103,7 @@ public sealed class AttachmentSync
         _missing?.Remove(id);
         _keep.Remove(id);
         _said.Remove(id);
+        Reasked(id);
     }
 
     /// <summary>A request this class asked for was not sent (a restraint or an add-on refused it here).</summary>
@@ -91,6 +115,7 @@ public sealed class AttachmentSync
                 _attaching.Remove(id);
                 _own.Remove(id);
                 _tried.Add(id);
+                Reasked(id);
             }
     }
 
@@ -105,6 +130,9 @@ public sealed class AttachmentSync
             _goneSince.Clear();
             _unlinkedSince.Clear();
             _tried.Clear();
+            _reasking.Clear();
+            _reasking.UnionWith(_attaching.Keys.Where(_keep.Contains));   // still unanswered: it may yet arrive over there
+            if (_missing is not null) _revision++;
             _missing = null;
         }
     }
@@ -131,10 +159,14 @@ public sealed class AttachmentSync
             foreach (var (id, by) in _attaching.ToArray())
             {
                 if (attached.Contains(id))
+                {
                     _attaching.Remove(id);
+                    Reasked(id);
+                }
                 else if (now >= by)
                 {
                     _attaching.Remove(id);
+                    Reasked(id);
                     _own.Remove(id);
                     if (_said.Add(id))
                         notAttached.Add(id);
@@ -176,7 +208,10 @@ public sealed class AttachmentSync
                 _tried.Add(id);
             }
             if (_missing is null && now - _arrived >= Arrival)
+            {
                 _missing = linked.Where(id => !_seen.Contains(id) && !Busy(id)).ToHashSet();
+                _revision++;
+            }
             foreach (var id in _missing?.ToArray() ?? [])
             {
                 if (attached.Contains(id) || !linked.Contains(id))
@@ -187,6 +222,8 @@ public sealed class AttachmentSync
                     reattach.Add(id);
                     _own.Add(id);
                     _keep.Add(id);
+                    _reasking.Add(id);
+                    _revision++;
                     _attaching[id] = now + ArrivalConfirm;
                 }
             }

@@ -120,6 +120,7 @@ public sealed partial class AoAddon : IAddon, IAddonDiagnostics
     private void Detach()
     {
         _engine = null;
+        ForgetLogin();
         Show();
     }
 

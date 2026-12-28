@@ -86,6 +86,13 @@ public sealed class NotecardFeature
         _saves = saves;
     }
 
+    /// <summary>Another account is here (<see cref="NotecardPanel.ForgetAccount"/>, in every window made so far).</summary>
+    public void ForgetAccount()
+    {
+        foreach (var p in _panels)
+            p?.ForgetAccount();
+    }
+
     /// <summary>Opens an inventory notecard, or brings its window to the front.</summary>
     public void OpenItem(Guid itemId, string name)
     {
@@ -587,6 +594,13 @@ public partial class NotecardPanel : VBoxContainer
     {
         Clear();
         StatusLabel.Text = _strings.Get("notecard.loading");
+    }
+
+    /// <summary>Another account is here: what the last one typed in the find box goes.</summary>
+    public void ForgetAccount()
+    {
+        FindField.Text = string.Empty;
+        FindBar.Visible = false;
     }
 
     public void Clear()

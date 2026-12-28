@@ -330,6 +330,16 @@ public partial class ModelUploadPanel : VBoxContainer
 
     public IReadOnlyList<ModelItemStatus> States => _batch?.States ?? [];
 
+    /// <summary>Another account is here: the files the last one opened, and the settings it chose for them, go.</summary>
+    public void ForgetAccount()
+    {
+        _autoLods.SetPressedNoSignal(true);
+        _includeTextures.SetPressedNoSignal(new ModelSettings().IncludeTextures);
+        _physics.Select(0);
+        _scale.SetValueNoSignal(1);
+        Show([]);
+    }
+
     public void Open(IReadOnlyList<string> paths)
     {
         _rig ??= _rigSource?.Invoke();

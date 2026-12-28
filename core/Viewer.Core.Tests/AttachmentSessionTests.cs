@@ -31,6 +31,7 @@ public partial class AttachmentSessionTests
         public readonly Dictionary<Guid, Guid> Links = new();            // link -> item
         public Func<bool> RefuseAttach = () => false, RefuseDetach = () => false;
         public readonly HashSet<Guid> Broken = new();   // items this region never attaches, and never says so
+        public readonly HashSet<Guid> Late = new();     // attached, and not shown to a client logging in until it asks
         public int Version = 1, NextLink = 1;
         public static int SavedPoint(Guid item) => item == Id(5) ? 2 : 6;
     }
@@ -94,7 +95,8 @@ public partial class AttachmentSessionTests
                 Enumerable.Range(1, Items).Select(n => new InventoryItemData(Id(n), Objects, "object " + n, ItemKind.Object, 6, 6, 0, null)).ToList()));
             _fake.Raise(new AvatarUpdated(Here, new AvatarData(1, Session.AgentId, "Test User", new Vector3(128, 128, 25), Quaternion.Identity, new Vector3(0.45f, 0.6f, 1.9f))));
             foreach (var item in _region.Attached.Keys.ToArray())
-                Show(item);
+                if (!_region.Late.Contains(item))
+                    Show(item);
             Answer();
         }
 
@@ -103,7 +105,7 @@ public partial class AttachmentSessionTests
         public OutfitActions Outfit()
         {
             Read();   // as a window does before it offers anything
-            return new(Session.Inventory, Session.Actions.Submit, Attached);
+            return new(Session.Inventory, Session.Actions.Submit, Attached, stillArriving: Session.StillArriving);
         }
 
         public void Show(Guid item)
@@ -116,7 +118,7 @@ public partial class AttachmentSessionTests
         }
 
         /// <summary>The same world is emptied for another region; its objects arrive <paramref name="after"/> seconds later.</summary>
-        public void CrossTo(SimRef sim, int after)
+        public void CrossTo(SimRef sim, int after, Action? meanwhile = null)
         {
             _fake.Raise(new SimConnected(sim, 256, 256));
             _fake.CurrentSim = sim;
@@ -125,6 +127,7 @@ public partial class AttachmentSessionTests
             _here = sim;
             _fake.Raise(new AvatarUpdated(_here, new AvatarData(1, Session.AgentId, "Test User", new Vector3(128, 128, 25), Quaternion.Identity, new Vector3(0.45f, 0.6f, 1.9f))));
             Run(after);
+            meanwhile?.Invoke();
             foreach (var item in _region.Attached.Keys.ToArray())
                 Show(item);
         }

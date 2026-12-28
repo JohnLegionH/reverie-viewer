@@ -529,7 +529,19 @@ public sealed class AddonHost : IActionVeto, IDisposable
         _motion = MotionState.Unknown;
         _playing = [];
         _sounds.StopAll();
+        foreach (var (_, window) in Windows)
+            Empty(window.Controls);   // what was typed under this login is not there for the next one; an add-on may fill its field again
         Dispatch("logged out", c => c.RaiseLoggedOut());
+    }
+
+    /// <summary>Empties every text field among the controls, those on tabs and in lists and rows too.</summary>
+    private static void Empty(IEnumerable<AddonControl> controls)
+    {
+        foreach (var control in controls)
+            if (control is AddonTextField { Value.Length: > 0 } field)
+                field.Value = "";
+            else
+                Empty(control switch { AddonTabs t => t.Pages.SelectMany(p => p.Controls), AddonList l => l.Controls, AddonRow r => r.Controls, _ => [] });
     }
 
     /// <summary>The region the avatar is in now, told each frame once the avatar and the camera are placed in it, so an add-on that
