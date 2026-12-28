@@ -762,13 +762,16 @@ public sealed class FloaterManager
         return true;
     }
 
+    // room this small under the content is left as it is
+    private const float RoomLeft = 8;
+
     // wants the window no higher than its content, and no lower than its minimum: the height that was too much is not wanted back.
     // Where the person put it stays; one placed from the bottom-right corner keeps that edge. True when that lowered it.
     private bool Lower(string id, float need)
     {
         var spec = _specs[id];
         float h = MathF.Ceiling(Math.Max(need, spec.MinSize.H));   // a view too short for the content is no reason to lower it
-        if (!_wanted.TryGetValue(id, out var wanted) || h >= wanted.H)
+        if (!_wanted.TryGetValue(id, out var wanted) || h > wanted.H - RoomLeft)
             return false;
         _wanted[id] = wanted with { Y = spec.FromBottomRight is null ? wanted.Y : wanted.Bottom - h, H = h };
         return true;

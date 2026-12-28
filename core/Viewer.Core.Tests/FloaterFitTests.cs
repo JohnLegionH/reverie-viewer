@@ -120,6 +120,15 @@ public class FloaterFitTests
     }
 
     [Fact]
+    public void A_few_units_of_room_are_not_worth_moving_a_window_for()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        Assert.False(m.FitToContent("panel", 380, 298));
+        Assert.Equal(300, Size(m).H);
+    }
+
+    [Fact]
     public void A_window_is_not_lowered_under_its_smallest_height()
     {
         var m = Manager(new MemoryFloaterPlaces(), Large);

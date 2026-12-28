@@ -172,7 +172,7 @@ public class FloaterSequenceTests
                     {
                         // the height over the content goes, from what is remembered too; nothing else may lower it
                         _lowered[id] = most;
-                        if (_dragged.TryGetValue(id, out var placed) && placed.H > most)
+                        if (_dragged.TryGetValue(id, out var placed) && placed.H - most >= 8)
                         {
                             _dragged[id] = placed with { Y = spec.FromBottomRight is null ? placed.Y : placed.Bottom - most, H = most };
                             _left.Remove(id);
