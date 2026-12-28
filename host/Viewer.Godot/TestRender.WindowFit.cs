@@ -260,7 +260,10 @@ public partial class TestRender
         var configs = (Arg(args, "--tr-fit-configs=") ?? "view-1920x1009-100:1920:1009:100:0;view-1920x1080-100:1920:1080:100:0;view-2560x1369-100:2560:1369:100:0;view-2560x1369-100-remembered:2560:1369:100:1;view-2560x1369-150:2560:1369:150:0;view-2560x1369-150-remembered:2560:1369:150:1;view-683x492-150:683:492:150:0;view-683x492-150-remembered:683:492:150:1;view-1536x793-125:1536:793:125:0;view-1280x649-150:1280:649:150:0;view-1366x697-100:1366:697:100:0;view-1093x543-125:1093:543:125:0;view-911x441-150:911:441:150:0").Split(';');
         var strings = StringTable.English();
         ReverieRestyle.Enabled = true;
-        foreach (var config in configs)
+        // --tr-fit-part=i/n runs every nth setup from the ith on, so that the whole set fits the case's time limit in n runs
+        var share = (Arg(args, "--tr-fit-part=") ?? "0/1").Split('/');
+        int part = int.Parse(share[0]), of = int.Parse(share[1]);
+        foreach (var config in configs.Where((_, i) => i % of == part))
         {
             var parts = config.Split(':');
             string name = parts[0];
@@ -431,6 +434,8 @@ public partial class TestRender
                 floaters.Close(spec.Id, force: true);
                 await Frames(1);
             }
+            if (name == "view-1920x1009-100")
+                await FitLateDetails(shell, floaters, places, name, problems);
             foreach (var f in failed)
                 GD.Print("WINDOWFIT setup failed " + name + " " + f);
             if (failed.Count > 0)
@@ -438,7 +443,8 @@ public partial class TestRender
             viewport.QueueFree();
             await Frames(3);
         }
-        await UploadWindowReviewChecks(strings, problems);
+        if (part == 0)
+            await UploadWindowReviewChecks(strings, problems);
         File.WriteAllText(outFile, rows.ToString());
         File.WriteAllText(outFile + ".opened.tsv", opened.ToString());
         File.WriteAllLines(outFile + ".over.txt", overs);
@@ -495,11 +501,14 @@ internal sealed class FitPlaces : IFloaterPlaces
     private readonly Dictionary<string, UiRect> _p = new();
     public UiRect? Get(string id) => _p.TryGetValue(id, out var r) ? r : null;
     public void Set(string id, UiRect rect) => _p[id] = rect;
-    public void Remove(string id) { _p.Remove(id); _chosen.Remove(id); _part.Remove(id); }
+    public void Remove(string id) { _p.Remove(id); _chosen.Remove(id); _part.Remove(id); _sized.Remove(id); }
     private readonly HashSet<string> _part = new();
     public bool ShowedAll(string id) => !_part.Contains(id);
     public void SetShowedAll(string id, bool all) { if (all) _part.Remove(id); else _part.Add(id); }
     private readonly HashSet<string> _chosen = new();
     public bool IsChosen(string id) => _chosen.Contains(id);
     public void SetChosen(string id, bool chosen) { if (chosen) _chosen.Add(id); else _chosen.Remove(id); }
+    private readonly HashSet<string> _sized = new();
+    public bool IsSized(string id) => _chosen.Contains(id) && _sized.Contains(id);
+    public void SetSized(string id, bool sized) { if (sized) _sized.Add(id); else _sized.Remove(id); }
 }

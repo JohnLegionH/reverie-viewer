@@ -1188,11 +1188,17 @@ function Invoke-WindowFitCases {
     # hidden in its scroll areas, also when it opens a second time at a small remembered size; where the content cannot fit the view the
     # window must say it scrolls. The table of results is kept beside the case's picture folder.
     foreach ($be in $Backends) {
-        $table = Join-Path $out "windowfit-$be.tsv"
-        $r = Invoke-Render $be "windowfit-$be" "`"--tr-windowfit=$table`"" 600
-        $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.windowfit.rows -gt 0
-        $why = if ($ok) { "$($r.Json.windowfit.rows) rows; $($r.Json.windowfit.cannot_fit) rows where the content cannot fit the view (table: $table)" } else { "exit $($r.Exit): $(@($r.Json.failures) | Select-Object -First 3)" }
-        Add-Case "windowfit_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) $why $r.Seconds
+        # in three runs, each a third of the setups: all of them together need more than one run's time limit
+        $parts = 3; $ok = $true; $rows = 0; $cannot = 0; $seconds = 0; $bad = @()
+        foreach ($part in 0..($parts - 1)) {
+            $table = Join-Path $out "windowfit-$be-$part.tsv"
+            $r = Invoke-Render $be "windowfit-$be-$part" "`"--tr-windowfit=$table`" --tr-fit-part=$part/$parts" 600
+            $seconds += $r.Seconds
+            if ($r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.windowfit.rows -gt 0) { $rows += $r.Json.windowfit.rows; $cannot += $r.Json.windowfit.cannot_fit }
+            else { $ok = $false; $bad += "part $part exit $($r.Exit): $(@($r.Json.failures) | Select-Object -First 3)" }
+        }
+        $why = if ($ok) { "$rows rows; $cannot rows where the content cannot fit the view (tables: $(Join-Path $out "windowfit-$be-*.tsv"))" } else { $bad -join ' | ' }
+        Add-Case "windowfit_$be" ($(if ($ok) { "PASS" } else { "FAIL" })) $why $seconds
         # the Preferences categories and tabs (--tr-prefstabs): every setting once and saving its own key, every tab whole at 700x560
         $r = Invoke-Render $be "prefstabs-$be" "--tr-prefstabs" 600
         $ok = $r.Exit -eq 0 -and $r.Json -and $r.Json.backend.driver -eq $be -and $r.Json.prefs_tabs.count -eq 0
