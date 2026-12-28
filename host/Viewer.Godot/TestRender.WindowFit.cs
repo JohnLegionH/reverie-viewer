@@ -322,6 +322,18 @@ public partial class TestRender
                     problems.Add($"{name} {spec.Id}: measured before layout it asks for {early:0} high, laid out for {settled:0}");
                 if (!remembered)
                     Opened(spec.Id, spec.Id);
+                // measuring a window moves nothing the person has scrolled
+                var areas = shell.Frames[spec.Id].FindChildren("*", "ScrollContainer", true, false).OfType<ScrollContainer>().Where(a => a.IsVisibleInTree()).ToArray();
+                foreach (var area in areas)
+                    area.ScrollVertical = int.MaxValue / 2;
+                var at = areas.Select(a => a.ScrollVertical).ToArray();
+                shell.Frames[spec.Id].NeededSize(shortLists: true);
+                shell.Frames[spec.Id].NeededSize();
+                for (int i = 0; i < areas.Length; i++)
+                    if (areas[i].ScrollVertical != at[i])
+                        problems.Add($"{name} {spec.Id}: measuring moved '{areas[i].Name}' from {at[i]} to {areas[i].ScrollVertical}");
+                foreach (var area in areas)
+                    area.ScrollVertical = 0;
                 if (spec.Id == PreferencesFeature.FloaterId)
                 {
                     await Measure(spec.Id, spec.Id);

@@ -186,6 +186,8 @@ public partial class FloaterFrame : PanelContainer
         float h = TitleBar.GetCombinedMinimumSize().Y + (_foot?.GetCombinedMinimumSize().Y ?? 0) + (_footer?.GetCombinedMinimumSize().Y ?? 0);
         Vector2 pad;
         var held = new List<TabContainer>();
+        // laying the window out at other list heights can pull a scrolled area back: where the person had each is put back after
+        var scrolled = Areas().Select(a => (Area: a, a.ScrollHorizontal, a.ScrollVertical)).ToList();
         try
         {
             foreach (var tabs in FindChildren("*", "TabContainer", true, false).OfType<TabContainer>().Where(t => !t.UseHiddenTabsForMinSize))
@@ -261,6 +263,8 @@ public partial class FloaterFrame : PanelContainer
                 SetListHeight(area, high);
             if (lists.Count > 0)
                 LayOut(this);   // the lists have their own heights again, now and not a frame on
+            foreach (var (area, across, down) in scrolled)
+                (area.ScrollHorizontal, area.ScrollVertical) = (across, down);
         }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }

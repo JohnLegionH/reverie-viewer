@@ -34,6 +34,7 @@ public static class RoomyWindows
         ["edit_item_picker"] = "a list of items",
         ["script_queue"] = "a list of results that fills as it runs",
         ["addon.rlv.restrictions"] = "a list of restrictions",
+        ["addon.ao.main"] = "tabs of animation lists that take the room their page has left",
     };
 
     /// <summary>Why a window is meant to have room; null for one that is not. A numbered window ("notecard.2") is its kind.</summary>
