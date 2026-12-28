@@ -722,7 +722,8 @@ public partial class ShellRoot : Control
             licences.AccessibilityName = licences.Text;
             licences.Pressed += () => Shell.Commands.Execute("floater.licences");
             // the privacy policy the Third-Party Viewer Policy asks to be linked (1.c, 4.b), opened in the system browser
-            var privacy = new LinkButton { Name = "privacy", Text = _strings.Get("about.privacy"), TooltipText = Disclosures.PrivacyPolicyAddress };
+            // a link is as low as its text: centred, it stands level with the button's words
+            var privacy = new LinkButton { Name = "privacy", Text = _strings.Get("about.privacy"), TooltipText = Disclosures.PrivacyPolicyAddress, SizeFlagsVertical = SizeFlags.ShrinkCenter };
             privacy.AccessibilityName = privacy.Text;
             privacy.Pressed += () => OS.ShellOpen(Disclosures.PrivacyPolicyAddress);
             var buttons = new HBoxContainer { Name = "about_buttons" };

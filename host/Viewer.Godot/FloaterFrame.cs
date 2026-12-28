@@ -193,6 +193,23 @@ public partial class FloaterFrame : PanelContainer
                 tabs.UseHiddenTabsForMinSize = true;   // its own smallest size then holds its largest page
                 held.Add(tabs);
             }
+            // wrapped text keeps the height it had at its old width (its narrowest, before the first layout) until it is laid out
+            // again. The window is laid out from its frame down, which has its size from the moment it shows, so that no figure
+            // depends on how many frames have passed: without this a window is made for lines it does not have
+            LayOut(this);
+            // the tab pages not showing count towards the size too, and have had no width yet
+            foreach (var tabs in held)
+            {
+                var shown = tabs.GetCurrentTabControl();
+                if (shown is null || shown.Size.X <= 0)
+                    continue;
+                foreach (var page in tabs.GetChildren().OfType<Control>().Where(p => !p.Visible))
+                {
+                    page.Size = shown.Size;
+                    LayOut(page);
+                }
+            }
+            LayOut(this);   // again: a width given in the first pass can depend on a height that pass corrected
             pad = _pad?.GetCombinedMinimumSize() ?? Vector2.Zero;
             if (_pad is not null)
                 pad += ScrolledAway(_pad);
@@ -242,6 +259,8 @@ public partial class FloaterFrame : PanelContainer
             }
             foreach (var (area, high) in lists)
                 SetListHeight(area, high);
+            if (lists.Count > 0)
+                LayOut(this);   // the lists have their own heights again, now and not a frame on
         }
         return new Vector2(pad.X + chrome.X, h + pad.Y + chrome.Y);
     }

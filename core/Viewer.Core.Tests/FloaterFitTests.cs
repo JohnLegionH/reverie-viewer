@@ -48,10 +48,98 @@ public class FloaterFitTests
     {
         var places = new MemoryFloaterPlaces();
         places.Set("panel", new UiRect(100, 100, 900, 800));
+        places.SetChosen("panel", true);   // the person dragged it to that size
         var m = Manager(places, Large);
         m.Open("panel");
         Assert.False(m.FitToContent("panel", 500, 700));
         Assert.Equal(new UiSize(900, 800), Size(m));
+    }
+
+    [Fact]
+    public void A_window_the_person_has_not_sized_opens_no_higher_than_its_content()
+    {
+        var places = new MemoryFloaterPlaces();
+        var m = Manager(places, Large);
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 380, 200));
+        Assert.Equal(new UiSize(400, 200), Size(m));   // the width stays: wrapped text is laid to it
+        m.Close("panel");
+        Assert.Equal(200, places.Get("panel")!.Value.H);
+    }
+
+    [Fact]
+    public void A_too_tall_size_the_viewer_saved_is_put_right_at_the_next_opening()
+    {
+        var places = new MemoryFloaterPlaces();
+        places.Set("panel", new UiRect(100, 100, 900, 800));
+        var m = Manager(places, Large);
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 500, 700));
+        Assert.Equal(new UiSize(900, 700), Size(m));
+        Assert.Equal((100f, 100f), (m.RectOf("panel")!.Value.X, m.RectOf("panel")!.Value.Y));
+    }
+
+    [Fact]
+    public void A_window_the_person_only_moved_opens_at_its_content_height_where_they_left_it()
+    {
+        var places = new MemoryFloaterPlaces();
+        var m = Manager(places, Large);
+        m.Open("panel");
+        m.Move("panel", 600, 300);
+        m.Close("panel");
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 380, 200));
+        Assert.Equal(new UiRect(600, 300, 400, 200), m.RectOf("panel"));
+        m.Close("panel");
+        Assert.Equal(new UiRect(600, 300, 400, 200), places.Get("panel"));
+    }
+
+    [Fact]
+    public void A_mark_on_the_first_open_size_is_not_a_size_the_person_chose()
+    {
+        // an earlier version marked a window that had only been moved as if its size were the person's
+        var places = new MemoryFloaterPlaces();
+        places.Set("panel", new UiRect(100, 100, 400, 300));
+        places.SetChosen("panel", true);
+        var m = Manager(places, Large);
+        m.Open("panel");
+        Assert.True(m.FitToContent("panel", 380, 200));
+        Assert.Equal(new UiSize(400, 200), Size(m));
+    }
+
+    [Fact]
+    public void Only_the_first_measurement_of_an_opening_lowers_a_window()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.FitToContent("panel", 380, 260);
+        Assert.False(m.FitToContent("panel", 380, 200));   // content that goes while it is open does not pull the window in
+        Assert.Equal(260, Size(m).H);
+        Assert.True(m.FitToContent("panel", 380, 350));
+        Assert.Equal(350, Size(m).H);
+    }
+
+    [Fact]
+    public void A_window_is_not_lowered_under_its_smallest_height()
+    {
+        var m = Manager(new MemoryFloaterPlaces(), Large);
+        m.Open("panel");
+        m.FitToContent("panel", 380, 90);
+        Assert.Equal(150, Size(m).H);
+    }
+
+    [Fact]
+    public void A_window_meant_to_have_room_keeps_its_height()
+    {
+        var m = new FloaterManager(new MemoryFloaterPlaces());
+        m.SetBounds(Large);
+        m.Register(new FloaterSpec("inventory", "inventory.title", new UiSize(420, 520), new UiSize(300, 320)));
+        m.Open("inventory");
+        var opened = m.RectOf("inventory");
+        Assert.False(m.FitToContent("inventory", 300, 350));
+        Assert.Equal(opened, m.RectOf("inventory"));
+        Assert.NotNull(RoomyWindows.ReasonFor("inventory"));
+        Assert.Null(RoomyWindows.ReasonFor("about"));
     }
 
     [Fact]
@@ -71,7 +159,7 @@ public class FloaterFitTests
         var small = Manager(places, new UiRect(0, 0, 500, 400));
         small.Open("panel");
         Assert.Equal(new UiSize(500, 400), Size(small));   // fitted to the view for now
-        small.FitToContent("panel", 700, 700);
+        small.FitToContent("panel", 700, 900);
         small.Close("panel");
         var large = Manager(places, Large);
         large.Open("panel");
@@ -98,7 +186,7 @@ public class FloaterFitTests
         places.Set("panel", new UiRect(0, 0, 250, 900));
         var m = Manager(places, new UiRect(0, 0, 500, 400));
         m.Open("panel");
-        Assert.True(m.FitToContent("panel", 450, 380));
+        Assert.True(m.FitToContent("panel", 450, 950));
         m.Close("panel");
         Assert.Equal(900, places.Get("panel")!.Value.H);
         Assert.Equal(450, places.Get("panel")!.Value.W);
@@ -109,6 +197,7 @@ public class FloaterFitTests
     {
         var places = new MemoryFloaterPlaces();
         places.Set("panel", new UiRect(0, 0, 900, 800));
+        places.SetChosen("panel", true);
         var m = Manager(places, new UiRect(0, 0, 500, 400));
         m.Open("panel");
         m.FitToContent("panel", 450, 380);

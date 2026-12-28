@@ -476,10 +476,16 @@ public sealed class FloaterManager
             _dragged.Add(id);
         else
             _dragged.Remove(id);
-        if (chosen && !laidOutAnew && _places.IsSized(id))
+        // a mark on exactly the size a window first opens at is the viewer's size, however it came to be marked
+        bool asFirstOpened = remembered is { } kept && (kept.W, kept.H) == (size.W, size.H);
+        if (chosen && !laidOutAnew && !asFirstOpened && _places.IsSized(id))
             _sized.Add(id);
         else
             _sized.Remove(id);
+        if (_sized.Contains(id) || RoomyWindows.ReasonFor(id) is not null)
+            _unmeasured.Remove(id);
+        else
+            _unmeasured.Add(id);
         if (_sized.Contains(id) && !_places.ShowedAll(id))
             _partial.Add(id);
         else
@@ -717,9 +723,14 @@ public sealed class FloaterManager
     /// <summary>Whether an open window opened at its first-open size, with no remembered place.</summary>
     public bool OpenedAtFirstSize(string id) => IndexOf(id) >= 0 && _firstOpening.Contains(id);
 
+    // opened at a size the person did not set, and not measured since: the first measurement may lower it to its content
+    private readonly HashSet<string> _unmeasured = new();
+
     /// <summary>
-    /// Makes an open window at least as large as its content needs, in width and in height, up to the whole main view, or the space above the dock while it shows (never smaller than
-    /// it was); true when that changed it. The shell asks each time a window opens and again when its content grows, so a remembered size
+    /// Sizes an open window for what its content needs; true when that changed it. The first measurement of an opening lowers a window
+    /// whose size the person did not set to just the height of its content, never under its minimum height (one meant to have room,
+    /// <see cref="RoomyWindows"/>, is left). Every measurement makes a window at least as large as its content needs, in width and in
+    /// height, up to the whole main view, or the space above the dock while it shows. The shell asks each time a window opens and again when its content grows, so a remembered size
     /// that is too small for what the window holds now (a newer version's added controls, rows that arrived late) is grown. Two are left as
     /// the person made them: one resized since it opened, and one whose size the person set while something did not show. A size set while
     /// everything showed still shows everything, growing as the content does. <paramref name="least"/> is the height that holds the content
@@ -735,7 +746,9 @@ public sealed class FloaterManager
         if (IsMinimized(id) || _partial.Contains(id) || _resizedNow.Contains(id))
             return false;
         var r = _open[at].Rect;
-        var fitted = Grown(id, r);
+        bool lowered = _unmeasured.Remove(id) && Lower(id, height);
+        var start = lowered ? Shown(id, _wanted[id]) : r;
+        var fitted = Grown(id, start);
         if (fitted == r)
             return false;
         var chosen = _wanted.GetValueOrDefault(id, r);
@@ -746,6 +759,18 @@ public sealed class FloaterManager
                 ? new UiRect(chosen.X, chosen.Y, Math.Max(chosen.W, fitted.W), Math.Max(chosen.H, fitted.H))
                 : fitted;
         Changed?.Invoke();
+        return true;
+    }
+
+    // wants the window no higher than its content, and no lower than its minimum: the height that was too much is not wanted back.
+    // Where the person put it stays; one placed from the bottom-right corner keeps that edge. True when that lowered it.
+    private bool Lower(string id, float need)
+    {
+        var spec = _specs[id];
+        float h = MathF.Ceiling(Math.Max(need, spec.MinSize.H));   // a view too short for the content is no reason to lower it
+        if (!_wanted.TryGetValue(id, out var wanted) || h >= wanted.H)
+            return false;
+        _wanted[id] = wanted with { Y = spec.FromBottomRight is null ? wanted.Y : wanted.Bottom - h, H = h };
         return true;
     }
 

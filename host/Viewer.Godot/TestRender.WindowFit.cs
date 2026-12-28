@@ -16,6 +16,8 @@ namespace Viewer.Godot;
 public partial class TestRender
 {
     private const float RememberedW = 300, RememberedH = 200;
+    // the empty height a window that was just opened may have: the larger of these
+    private const float EmptyAllowed = 32, EmptyShare = 0.1f;
 
     // Content of each scroll area minus the area's own size: what the window hides, measured directly (a window's own "needed size"
     // adds side-by-side scroll areas together, so it is not used here)
@@ -60,6 +62,37 @@ public partial class TestRender
                 cut.Add(c.Name.ToString());
         }
         return cut;
+    }
+
+    // the height under the last thing drawn in the window's content: measured from what is there, not from the window's own
+    // figure, which was once too tall itself. Wrapped text counts the lines it has, not the box it was given.
+    private static float FitEmptyBelow(FloaterFrame frame)
+    {
+        if (frame.FindChild("content_scroll", true, false) is not ScrollContainer scroll || !scroll.IsVisibleInTree())
+            return 0;
+        float top = scroll.GetGlobalRect().Position.Y, lowest = top;
+        void Visit(Node node)
+        {
+            foreach (var child in node.GetChildren())
+            {
+                if (child is not Control { Visible: true } c || c is ScrollBar)
+                    continue;
+                var r = c.GetGlobalRect();
+                if (c is global::Godot.Label { VerticalAlignment: VerticalAlignment.Top } label)
+                {
+                    int lines = label.Text.Length == 0 ? 0 : label.GetLineCount();
+                    float text = Enumerable.Range(0, lines).Sum(i => (float)label.GetLineHeight(i)) + Math.Max(0, lines - 1) * label.GetThemeConstant("line_spacing");
+                    lowest = Math.Max(lowest, r.Position.Y + Math.Min(text, r.Size.Y));
+                }
+                else if (c is global::Godot.Label or BaseButton or LineEdit or TextEdit or ItemList or Tree or Slider or SpinBox or TextureRect or SubViewportContainer
+                    or RichTextLabel or ProgressBar or Separator || c is ScrollContainer || c.GetChildren().OfType<Control>().All(k => !k.Visible) && c.GetType() != typeof(Control))
+                    lowest = Math.Max(lowest, r.End.Y);
+                else
+                    Visit(c);
+            }
+        }
+        Visit(scroll);
+        return Math.Max(0, scroll.GetGlobalRect().End.Y - PanelPadding.Inner - lowest);
     }
 
     private const int ShortRows = 2;
@@ -221,6 +254,7 @@ public partial class TestRender
         var rows = new StringBuilder("setup\twindow\tw\th\tneed_w\tneed_h\tview_w\tview_h\thid_w\thid_h\troom\n");
         var problems = new List<string>();
         var overs = new List<string>();
+        var opened = new StringBuilder("setup\twindow\tw\th\tneed_w\tneed_h\tempty_h\troomy\n");
         var args = OS.GetCmdlineUserArgs();
         // name, view width, view height (interface units), interface size percent, remembered (0/1)
         var configs = (Arg(args, "--tr-fit-configs=") ?? "view-1920x1009-100:1920:1009:100:0;view-1920x1080-100:1920:1080:100:0;view-2560x1369-100:2560:1369:100:0;view-2560x1369-100-remembered:2560:1369:100:1;view-2560x1369-150:2560:1369:150:0;view-2560x1369-150-remembered:2560:1369:150:1;view-683x492-150:683:492:150:0;view-683x492-150-remembered:683:492:150:1;view-1536x793-125:1536:793:125:0;view-1280x649-150:1280:649:150:0;view-1366x697-100:1366:697:100:0;view-1093x543-125:1093:543:125:0;view-911x441-150:911:441:150:0").Split(';');
@@ -263,10 +297,31 @@ public partial class TestRender
             }
             static string F(float v) => ((int)MathF.Round(v)).ToString();
 
+            // a window the person has not sized opens just big enough for what it holds (RoomyWindows aside)
+            void Opened(string label, string id)
+            {
+                var frame = shell.Frames[id];
+                var r = frame.GetGlobalRect();
+                var need = frame.NeededSize();
+                float empty = FitEmptyBelow(frame);
+                string? roomy = RoomyWindows.ReasonFor(id);
+                opened.AppendLine(string.Join('\t', name, label, F(r.Size.X), F(r.Size.Y), F(need.X), F(need.Y), F(empty), roomy is null ? "" : "yes"));
+                if (roomy is null && empty > Math.Max(EmptyAllowed, r.Size.Y * EmptyShare))
+                    problems.Add($"{name} {label}: the window opened {r.Size.Y:0} high for {need.Y:0} of content, {empty:0} of it empty");
+            }
+
             foreach (var spec in floaters.Specs.ToArray())
             {
                 if (!floaters.Open(spec.Id)) continue;
+                // measured before the engine has laid it out, a window must not ask for more height than it does afterwards:
+                // wrapped text has no width yet and would be counted a few words to a line
+                float early = shell.Frames[spec.Id].NeededSize().Y;
                 await Frames(9);
+                float settled = shell.Frames[spec.Id].NeededSize().Y;
+                if (spec.Id != PreferencesFeature.FloaterId && early > settled + EmptyAllowed)
+                    problems.Add($"{name} {spec.Id}: measured before layout it asks for {early:0} high, laid out for {settled:0}");
+                if (!remembered)
+                    Opened(spec.Id, spec.Id);
                 if (spec.Id == PreferencesFeature.FloaterId)
                 {
                     await Measure(spec.Id, spec.Id);
@@ -299,6 +354,16 @@ public partial class TestRender
                 {
                     await Measure(spec.Id, spec.Id);
                     await FitEachTab(shell.Frames[spec.Id], tab => Measure(spec.Id + "/" + tab, spec.Id));
+                }
+                // a size the viewer saved by itself, too tall for the contents, is put right at the next opening
+                if (name == "view-1920x1009-100" && floaters.RectOf(spec.Id) is { } asOpened)
+                {
+                    floaters.Close(spec.Id, force: true);
+                    places.Remove(spec.Id);
+                    places.Set(spec.Id, asOpened with { H = Math.Min(asOpened.H + 200, floaters.FitHeight) });
+                    floaters.Open(spec.Id);
+                    await Frames(9);
+                    Opened(spec.Id + "#saved", spec.Id);
                 }
                 // contents that arrive after the window opened: it is sized for them, and an empty list keeps its rows
                 if (spec.Id != PreferencesFeature.FloaterId)
@@ -363,6 +428,7 @@ public partial class TestRender
         }
         await UploadWindowReviewChecks(strings, problems);
         File.WriteAllText(outFile, rows.ToString());
+        File.WriteAllText(outFile + ".opened.tsv", opened.ToString());
         File.WriteAllLines(outFile + ".over.txt", overs);
         _result["windowfit"] = new { rows = rows.ToString().Split('\n').Length - 2, cannot_fit = overs.Count };
         _failures.AddRange(problems);

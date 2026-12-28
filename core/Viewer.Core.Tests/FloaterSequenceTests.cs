@@ -71,6 +71,10 @@ public class FloaterSequenceTests
         // the size each moved window was last judged right at: it keeps it until something places it again
         private readonly Dictionary<string, UiRect> _judged = new();
         private string? _restored;
+        // windows opened and not measured since: the first measurement lowers one whose size was not dragged
+        private readonly HashSet<string> _unmeasured = new();
+        // the height that first measurement lowered a window to: what is remembered may come down to it at the next save
+        private readonly Dictionary<string, float> _lowered = new();
         private SettingsFloaterPlaces _places = null!;
         private FloaterManager _m = null!;
         private UiRect _view = Views[0];
@@ -116,7 +120,10 @@ public class FloaterSequenceTests
                 var (view, dock) = (_view, _dock);
                 _restored = null;
                 var bars = Specs.Select(s => s.Id).Where(_m.IsMinimized).ToArray();
+                var open = Specs.Select(s => s.Id).Where(_m.IsOpen).ToArray();
                 Step();
+                foreach (var opened in Specs.Select(s => s.Id).Where(id => _m.IsOpen(id) && !open.Contains(id)))
+                    _unmeasured.Add(opened);
                 foreach (var closed in Specs.Select(s => s.Id).Where(id => !_m.IsOpen(id)))
                     _judged.Remove(closed);
                 _restored = bars.FirstOrDefault(id => _m.IsOpen(id) && !_m.IsMinimized(id));
@@ -157,7 +164,24 @@ public class FloaterSequenceTests
                     var need = new UiSize(_random.Next(100, 1400), _random.Next(100, 1400));
                     if (_m.IsOpen(id))
                         _needs[id] = need;
+                    bool first = _m.IsOpen(id) && !_m.IsMinimized(id) && _unmeasured.Remove(id) && !_sized.Contains(id);
+                    float most = (float)Math.Ceiling(Math.Max(need.H, spec.MinSize.H));
+                    var prior = _m.RectOf(id);
                     bool grew = _m.FitToContent(id, need.W, need.H);
+                    if (first)
+                    {
+                        // the height over the content goes, from what is remembered too; nothing else may lower it
+                        _lowered[id] = most;
+                        if (_dragged.TryGetValue(id, out var placed) && placed.H > most)
+                        {
+                            _dragged[id] = placed with { Y = spec.FromBottomRight is null ? placed.Y : placed.Bottom - most, H = most };
+                            _left.Remove(id);
+                            _grown.Remove(id);
+                            _judged.Remove(id);
+                        }
+                    }
+                    else if (prior is { } before1 && !_m.IsMinimized(id))
+                        Assert.True(_m.RectOf(id)!.Value.H >= Math.Min(before1.H, Math.Max(_m.FitHeight, 240)), $"seed {_seed} step {_step}: contents lowered {id} after its first measurement");
                     Assert.False(grew && _sized.Contains(id), $"seed {_seed} step {_step}: contents grew {id}, whose size was dragged");
                     if (grew && _dragged.ContainsKey(id))
                         _grown[id] = _m.RectOf(id)!.Value;
@@ -254,8 +278,10 @@ public class FloaterSequenceTests
                 if (saved is { } kept)
                 {
                     if (_sizes.TryGetValue(id, out var was))
-                        Assert.True(kept.W >= was.W && kept.H >= was.H, $"{at}: remembered {kept.W}x{kept.H}, was {was.W}x{was.H}");
+                        Assert.True(kept.W >= was.W && kept.H >= Math.Min(was.H, _lowered.GetValueOrDefault(id, was.H)), $"{at}: remembered {kept.W}x{kept.H}, was {was.W}x{was.H}");
                     _sizes[id] = new UiSize(kept.W, kept.H);
+                    if (!_m.IsOpen(id))
+                        _lowered.Remove(id);   // saved as it was closed: nothing lowers it again until it is opened and measured
                 }
             }
         }
