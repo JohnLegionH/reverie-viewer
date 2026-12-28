@@ -94,6 +94,9 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
     // a copy of a place whose size the person dragged; no copy means nothing says they did
     private static string SizedKeyOf(string id) => KeyOf(id) + "_sized";
 
+    // written by the builds before the note above: a copy of a place the person only moved, emptied when they then resized it
+    private static string MovedKeyOf(string id) => KeyOf(id) + "_moved";
+
     public bool IsSized(string id)
     {
         if (!IsChosen(id))
@@ -101,7 +104,8 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
         if (_sizeMarks.TryGetValue(id, out var held))
             return held;
         // a note that something did not show was only ever written for a size the person dragged
-        return Get(id) is { } place && (settings.GetText(SizedKeyOf(id)) == Format(place) || settings.GetText(PartKeyOf(id)) == Format(place));
+        return Get(id) is { } place && (settings.GetText(SizedKeyOf(id)) == Format(place) || settings.GetText(PartKeyOf(id)) == Format(place)
+            || settings.GetText(MovedKeyOf(id)) is { Length: 0 });
     }
 
     public void SetSized(string id, bool sized) => _sizeMarks[id] = sized;
@@ -137,6 +141,9 @@ public sealed class SettingsFloaterPlaces(SettingsService settings) : IFloaterPl
                 settings.SetText(SizedKeyOf(id), Format(place));
             else if (settings.GetText(SizedKeyOf(id)) is { Length: > 0 })
                 settings.SetText(SizedKeyOf(id), "");
+            // the emptied note of an earlier build has been read: from here the note above says it
+            if (settings.GetText(MovedKeyOf(id)) is { Length: 0 })
+                settings.SetText(MovedKeyOf(id), "0");
         }
         foreach (var (id, all) in _showedAll)
         {

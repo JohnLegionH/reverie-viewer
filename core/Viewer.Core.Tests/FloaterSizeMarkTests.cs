@@ -76,6 +76,18 @@ public class FloaterSizeMarkTests
         Assert.Equal(left, later.RectOf("about"));
     }
 
+    // what the build before this one wrote for a window moved and later resized: the moved-only note there, and emptied
+    [Fact]
+    public void A_height_resized_after_a_move_as_the_build_before_recorded_it_stays()
+    {
+        SaveOldMark("600,120,400,806");
+        new SettingsService(_store).SetText("floater_about_rect_moved", "600,120,400,700");
+        new SettingsService(_store).SetText("floater_about_rect_moved", "");
+        var m = RunAbout();
+        Assert.False(m.FitToContent("about", 400, 656));
+        Assert.Equal(806, m.RectOf("about")!.Value.H);
+    }
+
     [Fact]
     public void A_height_recorded_with_something_cut_off_was_set_by_the_person_and_stays()
     {

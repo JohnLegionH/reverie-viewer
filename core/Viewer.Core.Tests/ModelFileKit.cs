@@ -10,7 +10,6 @@ using Xunit;
 
 namespace Viewer.Core.Tests;
 
-/// <summary>Small generated model files: a .glb built accessor by accessor, and plain .dae text.</summary>
 /// <summary>Waits for a model read under a limit that only a read that never ends reaches.</summary>
 internal static class ReadLimit
 {
@@ -27,6 +26,7 @@ internal static class ReadLimit
     public static void Ends(Action read, TimeSpan? limit = null) => Ends(() => { read(); return 0; }, limit);
 }
 
+/// <summary>Small generated model files: a .glb built accessor by accessor, and plain .dae text.</summary>
 internal sealed class GlbKit
 {
     private readonly MemoryStream _bin = new();

@@ -348,17 +348,21 @@ public partial class Main
         _outline.Update(prims, _camera!.GlobalPosition, _camera.Fov);
     }
 
-    private bool _namesAwaited;
+    private readonly HashSet<Guid> _namesAwaited = new();
     private long _namesAskedAt;
 
     /// <summary>Fills Inspect and About Land again, a few times a second, while one of them shows a name that has not come yet.</summary>
     private void PollInteractNames()
     {
-        if (!_namesAwaited || _shell is null || (long)Time.GetTicksMsec() - _namesAskedAt < 250)
+        if (_namesAwaited.Count == 0 || _shell is null || _interactFor is not { } s || (long)Time.GetTicksMsec() - _namesAskedAt < 250)
             return;
         _namesAskedAt = (long)Time.GetTicksMsec();
         if (_shell.Shell.Floaters.IsOpen(InteractFeature.InspectId) || _shell.Shell.Floaters.IsOpen(InteractFeature.LandId))
-            RefreshInteractWindows();
+        {
+            // the windows are built again only when a name has come: one that never does costs a look-up, not a rebuild
+            if (_namesAwaited.Any(id => s.Names.Get(id) is not null))
+                RefreshInteractWindows();
+        }
     }
 
     /// <summary>The Inspect and About Land windows show what the controller holds.</summary>
@@ -368,10 +372,15 @@ public partial class Main
             return;
         // a name not known yet is asked for, and the windows are filled again until it is (PollInteractNames)
         bool waiting = false;
+        _namesAwaited.Clear();
         string? Name(Guid id)
         {
             var name = s.Names.Get(id);
-            waiting |= name is null && id != Guid.Empty;
+            if (name is null && id != Guid.Empty)
+            {
+                waiting = true;
+                _namesAwaited.Add(id);
+            }
             return name;
         }
         string Who(Guid id) => id == Guid.Empty ? "-" : Name(id) ?? id.ToString();
@@ -384,7 +393,6 @@ public partial class Main
         _interactUi.Inspect.Set(inspected, inspectArriving);
         _interactUi.Contents.Show(ic.Contents, ic.CanCopyContents, _tradeMessage);
         _interactUi.Buy.Show(ic.Offer, _buyMessage, ic.Contents);
-        bool inspectWaits = waiting;
         waiting = false;
         if (ic.Parcel is { } parcel)
         {
@@ -393,7 +401,7 @@ public partial class Main
         }
         else
             _interactUi.Land.Set([("land.name", "land.loading")], arriving: true);
-        _namesAwaited = inspectWaits || waiting;
+
     }
 
     // ---------------- the mouse ----------------
