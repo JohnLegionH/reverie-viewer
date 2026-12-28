@@ -383,7 +383,7 @@ The model goes into your Objects folder. **Bulk models...** loads several at onc
 
 A model with more than 8 materials, or a material with more than 65,535 vertices, is refused. So is a file far too large to read safely.
 
-Only the pictures the model uses are opened, and together they may add up to 1 GB; the window says which it leaves out. In a glTF file, triangle strips and fans upload as triangles; points and lines are left out, and the window says so. If the region does not allow mesh upload, the window says so and nothing is sent.
+Only the pictures the model uses are opened, and together they may add up to 1 GB; the window says which it leaves out. In a glTF or `.dae` file, triangle strips and fans upload as triangles; points (glTF) and lines are left out, and the window says so. If the region does not allow mesh upload, the window says so and nothing is sent.
 
 #### Rigged models
 

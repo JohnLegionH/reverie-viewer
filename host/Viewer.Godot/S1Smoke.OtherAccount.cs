@@ -30,8 +30,9 @@ public partial class S1Smoke
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         teleport.XSpin.Value = 11; teleport.YSpin.Value = 22; teleport.ZSpin.Value = 333;
-        script.FindField.Text = script.ReplaceField.Text = script.GoToField.Text = "private";
-        notecard.FindField.Text = "private";
+        string typedPrivate = "private";
+        script.FindField.Text = script.ReplaceField.Text = script.GoToField.Text = typedPrivate;
+        notecard.FindField.Text = typedPrivate;
         images.Open(["private-picture.png"]);
         models.Show([("private-model.dae", ImportedModel.Refused(ModelRefusals.NoGeometry))]);
         var scale = (SpinBox)models.FindChild("scale", true, false);

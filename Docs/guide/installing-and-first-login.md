@@ -82,6 +82,10 @@ The line under the button shows how the login is going. If it fails, it says why
 - Tick **Remember name** to have the viewer remember the names you use on each grid. Open the list beside the Name box to pick one, or to forget one.
 - Tick **Remember password** to keep your password too. It is stored protected for your Windows or Linux user account, never as plain text. If this computer has no protected place for it, the box is greyed and says so.
 
+### Logging in as someone else
+
+Log out and you can log in with another account without closing the viewer. The new account does not see what the last one typed or opened: the upload windows, the teleport and Build coordinates, the find boxes in scripts and notecards and the add-on windows start empty.
+
 ### If the connection drops
 
 A window called **Logged out** tells you why. Choose **Reconnect** to log in again. The viewer does not reconnect until you choose it. See [Fixing problems](fixing-problems.md#the-connection-drops).
