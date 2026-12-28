@@ -35,7 +35,8 @@ public partial class S1Smoke
         // and one already at 0 with something typed into it and not entered
         var typed = edit.CoordinateBoxes.First(b => b.MinValue <= 0);
         typed.Value = 0;
-        typed.GetLineEdit().Text = "45.5";
+        string entered = "45.5";   // a number, not words for anyone
+        typed.GetLineEdit().Text = entered;
         teleport.XSpin.Value = 11; teleport.YSpin.Value = 22; teleport.ZSpin.Value = 333;
         string typedPrivate = "private";
         script.FindField.Text = script.ReplaceField.Text = script.GoToField.Text = typedPrivate;
