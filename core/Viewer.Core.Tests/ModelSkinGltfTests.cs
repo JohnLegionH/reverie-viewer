@@ -306,9 +306,8 @@ public class ModelSkinGltfTests
         }
         var faces = new[] { Enumerable.Range(0, 2 * n / 3 * 3).ToArray() };
         var file = Glb(new RiggedGlb.Mesh("ring", positions, faces, weights)).Bytes();
-        var task = Task.Run(() => Read(file));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the read did not end");
-        Assert.True(task.Result.Ok || task.Result.Refusal == ModelRefusals.TooLarge, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(file));
+        Assert.True(result.Ok || result.Refusal == ModelRefusals.TooLarge, result.Refusal);
     }
 
     // ---------------- a mesh far from the avatar's size ----------------
@@ -335,11 +334,10 @@ public class ModelSkinGltfTests
 
     // ---------------- shared data and the work of one file ----------------
 
-    private static ImportedModel InTime(byte[] file, int seconds = 30)
+    private static ImportedModel InTime(byte[] file)
     {
-        var task = Task.Run(() => Read(file));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(seconds)), "the read did not end");
-        return task.Result;
+        var result = ReadLimit.Ends(() => Read(file));
+        return result;
     }
 
     private static RiggedGlb BigMesh()
@@ -426,9 +424,8 @@ public class ModelSkinGltfTests
 
     private static ImportedModel DaeInTime(string text)
     {
-        var task = Task.Run(() => ModelImport.Read("m.dae", Encoding.UTF8.GetBytes(text), _ => null, Rig.Value));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
-        return task.Result;
+        var result = ReadLimit.Ends(() => ModelImport.Read("m.dae", Encoding.UTF8.GetBytes(text), _ => null, Rig.Value));
+        return result;
     }
 
     [Fact]
@@ -543,7 +540,7 @@ public class ModelSkinGltfTests
         string json = doc.ToJsonString();
         var whole = RiggedGlb.Glb(json, binary);
         int reached = 0;
-        var task = Task.Run(() =>
+        ReadLimit.Ends(() =>
         {
             for (int n = 0; n < 3000; n++)
             {
@@ -577,8 +574,8 @@ public class ModelSkinGltfTests
                 Assert.True(model.Ok || model.Refusal is not null);
                 if (model.SkinsReached > 0) reached++;
             }
+
         });
-        Assert.True(task.Wait(TimeSpan.FromSeconds(120)), "the reads did not end");
         Console.WriteLine($"damaged glb files that reached the skin code: {reached} of 3000");
         Assert.True(reached > 1000, $"only {reached} of 3000 damaged files reached the skin code");
     }

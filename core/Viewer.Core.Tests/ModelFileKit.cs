@@ -6,10 +6,27 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
 using Viewer.Core.Building;
+using Xunit;
 
 namespace Viewer.Core.Tests;
 
 /// <summary>Small generated model files: a .glb built accessor by accessor, and plain .dae text.</summary>
+/// <summary>Waits for a model read under a limit that only a read that never ends reaches.</summary>
+internal static class ReadLimit
+{
+    public static readonly TimeSpan Endless = TimeSpan.FromMinutes(10);
+
+    /// <summary>Runs the read on a thread of its own (a busy thread pool cannot hold up its start) and returns what it gave.</summary>
+    public static T Ends<T>(Func<T> read, TimeSpan? limit = null)
+    {
+        var task = Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Assert.True(Task.WaitAny([task], limit ?? Endless) == 0, "the read did not end");
+        return task.GetAwaiter().GetResult();
+    }
+
+    public static void Ends(Action read, TimeSpan? limit = null) => Ends(() => { read(); return 0; }, limit);
+}
+
 internal sealed class GlbKit
 {
     private readonly MemoryStream _bin = new();

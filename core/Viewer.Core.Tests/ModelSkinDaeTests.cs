@@ -305,10 +305,9 @@ public class ModelSkinDaeTests
         }
         text = text[..b] + geometries + text[b..];
         text = text.Replace("</visual_scene>", nodes + "</visual_scene>");
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the read did not end");
-        Assert.True(task.Result.Ok, $"{task.Result.Refusal} {task.Result.Detail}");
-        Assert.Equal(2001, task.Result.Meshes.Count);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(result.Ok, $"{result.Refusal} {result.Detail}");
+        Assert.Equal(2001, result.Meshes.Count);
     }
 
     [Fact]
@@ -324,9 +323,8 @@ public class ModelSkinDaeTests
         a = text.IndexOf("<node id=\"n0\"", StringComparison.Ordinal);
         b = text.IndexOf("</node>", a, StringComparison.Ordinal) + "</node>".Length;
         text = text[..a] + nodes + text[b..];
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
-        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(ModelRefusals.TooLarge, result.Refusal);
     }
 
     // ---------------- files made to hang or swamp the window ----------------
@@ -381,9 +379,8 @@ public class ModelSkinDaeTests
         }
         text = text[..b] + nodes + text[b..];
         text = text[..d] + controllers + text[d..];
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
-        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(ModelRefusals.TooLarge, result.Refusal);
     }
 
     [Fact]
@@ -432,9 +429,8 @@ public class ModelSkinDaeTests
             nodes.Append($"<node><instance_controller url=\"#x{i}\"/></node>");
         }
         text = text.Replace("</library_controllers>", controllers + "</library_controllers>").Replace("</visual_scene>", nodes + "</visual_scene>");
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
-        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(ModelRefusals.TooLarge, result.Refusal);
     }
 
     [Fact]
@@ -445,9 +441,8 @@ public class ModelSkinDaeTests
         string controllers = "<controller id=\"y\"><skin source=\"#padded\"/></controller></library_controllers>";
         string nodes = string.Concat(Enumerable.Repeat("<node><instance_controller url=\"#y\"/></node>", 2000));
         text = text.Replace("</library_controllers>", controllers).Replace("</visual_scene>", nodes + "</visual_scene>");
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(60)), "the read did not end");
-        Assert.Equal(ModelRefusals.TooLarge, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(ModelRefusals.TooLarge, result.Refusal);
     }
 
     [Fact]
@@ -528,9 +523,8 @@ public class ModelSkinDaeTests
             library.Append($"<node id=\"d{i}\"><instance_node url=\"#d{i + 1}\"/><instance_node url=\"#d{i + 1}\"/></node>");
         library.Append("<node id=\"d40\"/></library_nodes>");
         string text = Swap("<library_visual_scenes>", library + "<library_visual_scenes>").Replace("</visual_scene>", "<node><instance_node url=\"#d0\"/></node></visual_scene>");
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the read did not end");
-        Assert.Equal(ModelRefusals.Unreadable, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.Equal(ModelRefusals.Unreadable, result.Refusal);
     }
 
     [Fact]
@@ -542,9 +536,8 @@ public class ModelSkinDaeTests
         // thirty thousand corners of that one position, each a vertex of its own by its normal index
         int a = text.IndexOf("<p>", StringComparison.Ordinal) + 3, b = text.IndexOf("</p>", a, StringComparison.Ordinal);
         text = text[..a] + string.Join(" ", Enumerable.Range(1, 30_000).Select(n => "0 " + n)) + text[b..];
-        var task = Task.Run(() => Read(Encoding.UTF8.GetBytes(text)));
-        Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "the read did not end");
-        Assert.True(task.Result.Ok, task.Result.Refusal);
+        var result = ReadLimit.Ends(() => Read(Encoding.UTF8.GetBytes(text)));
+        Assert.True(result.Ok, result.Refusal);
     }
 
     [Fact]
@@ -566,7 +559,7 @@ public class ModelSkinDaeTests
     {
         var random = new Random(20261223);
         var good = Dae(Mesh(), Mesh("cuff")).Bytes();
-        var task = Task.Run(() =>
+        ReadLimit.Ends(() =>
         {
             for (int n = 0; n < 3000; n++)
             {
@@ -586,8 +579,8 @@ public class ModelSkinDaeTests
                 if (model.Ok)
                     LmvModelUpload.Plan(model, new ModelSettings(), "x", "", Guid.Empty, Guid.Empty, _ => null);
             }
+
         });
-        Assert.True(task.Wait(TimeSpan.FromSeconds(120)), "a damaged file did not finish reading");
     }
 
     // ---------------- normals of a mesh stretched unevenly (every model, rigged or not) ----------------
