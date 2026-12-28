@@ -81,4 +81,35 @@ public class ModelAgreementTests
 
     [Fact]
     public void A_strip_is_the_same_mesh() => Same(Reference, ModelImport.Read("m.glb", Glb(strip: true), _ => null));
+
+    /// <summary>A .dae block of <paramref name="kind"/> with one &lt;p&gt; element for each run of corners.</summary>
+    private static string Runs(string kind, params int[][] runs) =>
+        $"<{kind} material=\"m\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/>"
+        + "<input semantic=\"NORMAL\" source=\"#n\" offset=\"1\"/><input semantic=\"TEXCOORD\" source=\"#t\" offset=\"2\"/>"
+        + string.Concat(runs.Select(run => "<p>" + string.Join(" ", run.Select(c => $"{c} {c} {c}")) + "</p>")) + $"</{kind}>";
+
+    private static ImportedModel Dae(string blocks) => ModelImport.Read("m.dae", DaeKit.File(Sources("", false) + Vertices + blocks), _ => null);
+
+    [Fact]
+    public void A_dae_tristrip_is_the_same_mesh() => Same(Reference, Dae(Runs("tristrips", [0, 1, 2, 3, 4])));
+
+    [Fact]
+    public void Two_dae_tristrips_in_one_block_are_the_same_mesh() => Same(Reference, Dae(Runs("tristrips", [0, 1, 2, 3], [2, 3, 4])));
+
+    [Fact]
+    public void A_dae_trifan_is_the_same_mesh_as_its_plain_triangles() =>
+        Same(Dae(Block("", [0, 1, 3, 0, 3, 4, 0, 4, 2])), Dae(Runs("trifans", [0, 1, 3, 4, 2])));
+
+    [Theory]
+    [InlineData("lines")]
+    [InlineData("linestrips")]
+    public void Lines_in_a_dae_are_left_out_and_said(string kind)
+    {
+        var model = Dae(Block("", Plain) + Runs(kind, [0, 4]));
+        Same(Reference, model);
+        Assert.Equal(ModelWarnings.PartsLeftOut, Assert.Single(model.Warnings).Key);
+    }
+
+    [Fact]
+    public void A_dae_of_triangles_alone_warns_of_nothing() => Assert.Empty(Dae(Block("", Plain)).Warnings);
 }
