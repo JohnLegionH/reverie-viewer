@@ -911,7 +911,7 @@ public partial class InventoryPanel : VBoxContainer
                         // shown as cut: it stays where it is, faded, until the paste is confirmed
                         var faded = ShellTheme.C(UiTheme.Tokens.TextSecondary) with { A = CutAlpha };
                         item.SetCustomColor(0, faded);
-                        item.SetIconModulate(0, new Color(1, 1, 1, CutAlpha));
+                        item.SetIconModulate(0, item.GetIconModulate(0) with { A = CutAlpha });
                     }
                     if (row.IsFolder)
                     {

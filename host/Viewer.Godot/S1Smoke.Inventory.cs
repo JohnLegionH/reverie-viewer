@@ -166,7 +166,7 @@ public partial class S1Smoke
             var cutRow = Flatten(panel.TreeView.GetRoot()).FirstOrDefault(t => InventoryTree.IdOf(t) == tex);
             if (cutRow is null || cutRow.GetCustomColor(0).A >= 1f || cutRow.GetCustomColor(0).A <= 0f) problems.Add("a cut row is not shown as cut");
             if (inv.Item(tex)?.ParentId != root) problems.Add("a cut item moved before it was pasted");
-            SelectRow(panel, mine);
+            SelectRow(panel, textures);   // (the new folder is in the Trash by now, where nothing is pasted)
             panel.TreeView.GrabFocus();
             await Press(Key.V);
             if (!submitted.OfType<InventoryPasteIntent>().Any(p => p.PasteKind == PasteKind.Move)) problems.Add("Ctrl+V over the list did not paste");
