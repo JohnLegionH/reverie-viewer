@@ -353,10 +353,13 @@ internal sealed partial class LmvTransport
         private readonly LmvTransport _t;
         public LmvFolderOps(LmvTransport t) { _t = t; }
 
-        public async Task<Guid> CreateFolderAsync(Guid parent, string name, bool isMyOutfits)
+        public Task<Guid> CreateFolderAsync(Guid parent, string name, bool isMyOutfits) =>
+            CreateAsync(parent, name, isMyOutfits ? FolderType.MyOutfits : FolderType.Outfit);
+
+        /// <summary>Makes a folder of a type and completes once the grid has confirmed it.</summary>
+        public async Task<Guid> CreateAsync(Guid parent, string name, FolderType type)
         {
             var inv = _t._client.Inventory;
-            var type = isMyOutfits ? FolderType.MyOutfits : FolderType.Outfit;
             UUID id;
             var url = _t._client.Network.CurrentSim?.Caps?.CapabilityURI(CreateFolderCapability);
             if (url is not null)

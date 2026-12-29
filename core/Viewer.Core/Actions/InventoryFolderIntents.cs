@@ -115,3 +115,24 @@ public sealed record InventoryFolderTrashIntent(Guid FolderId, Guid TrashFolderI
 
     internal override TransportCommand? ToCommand() => new MoveInventoryFolderCommand(FolderId, TrashFolderId);
 }
+
+/// <summary>Pastes what was copied or cut into a folder: new copies, moves or links. Nothing it does removes anything.</summary>
+public sealed record InventoryPasteIntent(long Request, Viewer.Core.Inventory.PasteKind PasteKind, Guid DestinationId,
+    IReadOnlyList<Viewer.Core.Inventory.PasteEntry> Entries, IReadOnlyDictionary<Guid, string> FolderNames) : ActionIntent
+{
+    public override ActionKind Kind => ActionKind.InventoryPaste;
+
+    public override IReadOnlyList<ActionIssue> Validate()
+    {
+        var issues = new List<ActionIssue>();
+        if (DestinationId == Guid.Empty)
+            issues.Add(new("inventory.no_folder"));
+        if (Entries.Count == 0 || Entries.Any(e => e.Id == Guid.Empty))
+            issues.Add(new("inventory.nothing_to_paste"));
+        else if (Entries.Any(e => e.Id == DestinationId))
+            issues.Add(new("inventory.same_id"));
+        return issues;
+    }
+
+    internal override TransportCommand? ToCommand() => new PasteInventoryCommand(Request, PasteKind, DestinationId, Entries, FolderNames);
+}

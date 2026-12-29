@@ -1,0 +1,163 @@
+// Copyright (c) 2026 Legion Builds
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+using Viewer.Core.Inventory;
+
+namespace Viewer.Core.Protocol;
+
+/// <summary>A folder as the grid answered for it just now.</summary>
+internal sealed record PasteRead(IReadOnlyList<InventoryFolderData> Folders, IReadOnlyList<InventoryItemData> Items);
+
+/// <summary>The grid-facing steps of a paste, so their order and what a silent grid leads to can be tested without one.
+/// Nothing here can remove anything.</summary>
+internal interface IPasteOps
+{
+    /// <summary>The folder's direct contents from the grid; null when it did not answer.</summary>
+    Task<PasteRead?> ReadAsync(Guid folder);
+
+    /// <summary>Copies an item into a folder; false when the grid did not confirm it.</summary>
+    Task<bool> CopyItemAsync(Guid item, Guid folder);
+
+    /// <summary>Makes a plain folder; <see cref="Guid.Empty"/> when the grid did not confirm it.</summary>
+    Task<Guid> CreateFolderAsync(Guid parent, string name);
+
+    /// <summary>Asks for a link in <paramref name="folder"/> to an item or a folder.</summary>
+    Task SendLinkAsync(Guid folder, PasteEntry target);
+
+    /// <summary>Asks for an item or a folder to be moved. The grid sends no answer.</summary>
+    Task SendMoveAsync(PasteEntry entry, Guid folder);
+}
+
+/// <summary>
+/// One paste, entry by entry. A move or a link is believed only once a read of the destination shows it; a copy once the
+/// grid answers with it. The first entry the grid does not confirm ends the paste: what was confirmed stays, the rest is
+/// where it was. A folder is copied as the official viewer copies one (a new folder, then each thing in it; links are linked
+/// again, items that may not be copied are left out), from a read of the source made first.
+/// </summary>
+internal sealed class PasteSequence
+{
+    /// <summary>How many times the destination is read for a move or a link before it counts as not confirmed.</summary>
+    internal const int Reads = 20;
+    /// <summary>The spacing between those reads.</summary>
+    internal static readonly TimeSpan ReadSpacing = TimeSpan.FromMilliseconds(500);
+    private const int MaxDepth = 32;
+
+    private readonly IPasteOps _grid;
+    private readonly Func<TimeSpan, Task> _delay;
+    private readonly Func<InventoryItemData, bool> _mayCopy;
+
+    public PasteSequence(IPasteOps ops, Func<InventoryItemData, bool> mayCopy, Func<TimeSpan, Task>? delay = null)
+    {
+        _grid = ops;
+        _mayCopy = mayCopy;
+        _delay = delay ?? Task.Delay;
+    }
+
+    public async Task<InventoryPasteFinished> RunAsync(long request, PasteKind kind, Guid destination, IReadOnlyList<PasteEntry> entries, IReadOnlyDictionary<Guid, string> folderNames)
+    {
+        var done = new List<Guid>();
+        var touched = new List<Guid> { destination };
+        string reason = "";
+        foreach (var entry in entries)
+        {
+            reason = kind switch
+            {
+                PasteKind.Move => await MoveAsync(entry, destination).ConfigureAwait(false),
+                PasteKind.Link => await LinkAsync(entry, destination).ConfigureAwait(false),
+                _ when entry.AsLink => await LinkAsync(entry, destination).ConfigureAwait(false),
+                _ => await CopyAsync(entry, destination, folderNames.GetValueOrDefault(entry.Id, ""), touched).ConfigureAwait(false),
+            };
+            if (reason.Length > 0)
+                break;
+            done.Add(entry.Id);
+        }
+        return new InventoryPasteFinished(request, kind, destination, done, entries.Count, reason, touched);
+    }
+
+    private async Task<string> MoveAsync(PasteEntry entry, Guid destination)
+    {
+        await _grid.SendMoveAsync(entry, destination).ConfigureAwait(false);
+        return await Confirm(destination, read => entry.IsFolder ? read.Folders.Any(f => f.Id == entry.Id) : read.Items.Any(i => i.Id == entry.Id)).ConfigureAwait(false);
+    }
+
+    private async Task<string> LinkAsync(PasteEntry entry, Guid destination)
+    {
+        var before = await _grid.ReadAsync(destination).ConfigureAwait(false);
+        if (before is null)
+            return "not_confirmed";   // without it a link already there would be taken for the new one
+        var had = before.Items.Select(i => i.Id).ToHashSet();
+        await _grid.SendLinkAsync(destination, entry).ConfigureAwait(false);
+        return await Confirm(destination, read => read.Items.Any(i => i.LinkedId == entry.Id && !had.Contains(i.Id))).ConfigureAwait(false);
+    }
+
+    private async Task<string> Confirm(Guid folder, Func<PasteRead, bool> there)
+    {
+        for (int read = 0; read < Reads; read++)
+        {
+            if (await _grid.ReadAsync(folder).ConfigureAwait(false) is { } now && there(now))
+                return "";
+            await _delay(ReadSpacing).ConfigureAwait(false);
+        }
+        return "not_confirmed";
+    }
+
+    private async Task<string> CopyAsync(PasteEntry entry, Guid destination, string name, List<Guid> touched)
+    {
+        if (!entry.IsFolder)
+            return await _grid.CopyItemAsync(entry.Id, destination).ConfigureAwait(false) ? "" : "not_confirmed";
+
+        // The whole source is read before anything is made, so a copy into a place that turns out to be inside it ends.
+        var tree = await ReadTreeAsync(entry.Id, 0).ConfigureAwait(false);
+        if (tree is null || tree.Holds(destination))
+            return tree is null ? "not_confirmed" : "failed";
+        var made = await _grid.CreateFolderAsync(destination, name).ConfigureAwait(false);
+        if (made == Guid.Empty)
+            return "not_confirmed";
+        touched.Add(made);
+        return await FillAsync(tree, made, touched).ConfigureAwait(false) ? "" : "incomplete_copy";
+    }
+
+    private sealed record Tree(Guid Id, PasteRead Read, IReadOnlyList<(string Name, Tree Sub)> Subfolders)
+    {
+        public bool Holds(Guid folder) => Id == folder || Subfolders.Any(s => s.Sub.Holds(folder));
+    }
+
+    private async Task<Tree?> ReadTreeAsync(Guid folder, int depth)
+    {
+        if (depth > MaxDepth || await _grid.ReadAsync(folder).ConfigureAwait(false) is not { } read)
+            return null;
+        var subs = new List<(string, Tree)>();
+        foreach (var sub in read.Folders)
+        {
+            if (await ReadTreeAsync(sub.Id, depth + 1).ConfigureAwait(false) is not { } tree)
+                return null;
+            subs.Add((sub.Name, tree));
+        }
+        return new Tree(folder, read, subs);
+    }
+
+    private async Task<bool> FillAsync(Tree source, Guid into, List<Guid> touched)
+    {
+        foreach (var item in source.Read.Items)
+        {
+            if (item.Kind is ItemKind.Link or ItemKind.LinkFolder)
+            {
+                if (item.LinkedId is { } target
+                    && (await LinkAsync(new PasteEntry(target, item.Kind == ItemKind.LinkFolder), into).ConfigureAwait(false)).Length > 0)
+                    return false;
+            }
+            else if (_mayCopy(item) && !await _grid.CopyItemAsync(item.Id, into).ConfigureAwait(false))
+                return false;
+        }
+        foreach (var (name, sub) in source.Subfolders)
+        {
+            var made = await _grid.CreateFolderAsync(into, name).ConfigureAwait(false);
+            if (made == Guid.Empty)
+                return false;
+            touched.Add(made);
+            if (!await FillAsync(sub, made, touched).ConfigureAwait(false))
+                return false;
+        }
+        return true;
+    }
+}

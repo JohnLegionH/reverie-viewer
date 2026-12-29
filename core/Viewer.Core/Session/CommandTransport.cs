@@ -127,6 +127,11 @@ public sealed record RenameInventoryFolderCommand(Guid FolderId, Guid ParentId, 
 /// <summary>Moves a folder (with everything in it) under another folder.</summary>
 public sealed record MoveInventoryFolderCommand(Guid FolderId, Guid NewParentId) : TransportCommand;
 
+/// <summary>Pastes copied or cut entries into a folder, one by one, each confirmed by the grid; the answer is
+/// <see cref="Viewer.Core.Inventory.InventoryPasteFinished"/>.</summary>
+public sealed record PasteInventoryCommand(long Request, Viewer.Core.Inventory.PasteKind Kind, Guid DestinationId,
+    IReadOnlyList<Viewer.Core.Inventory.PasteEntry> Entries, IReadOnlyDictionary<Guid, string> FolderNames) : TransportCommand;
+
 /// <summary>Changes the current outfit (links and attachments) and then asks the grid's server-side baking to rebuild the look.
 /// The inventory is the authority afterwards: the caller reconciles with a read.</summary>
 public sealed record ChangeOutfitCommand(Viewer.Core.Inventory.OutfitChange Change) : TransportCommand;

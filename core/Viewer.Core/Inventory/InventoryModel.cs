@@ -395,6 +395,17 @@ public sealed class InventoryModel
         return changed;
     }
 
+    /// <summary>Takes in the end of a paste: entries the grid confirmed as moved are shown where they went (only now: until then they
+    /// stayed where they were), and every folder a paste put something in, or may have, is read again.</summary>
+    public void ApplyPaste(InventoryPasteFinished done)
+    {
+        if (done.Kind == PasteKind.Move)
+            foreach (var id in done.Done)
+                MoveLocally(id, done.Destination);
+        foreach (var folder in done.Touched)
+            Invalidate(folder);
+    }
+
     /// <summary>Shows a change the grid has been sent but may not have applied yet: a folder's new name, an item's new description.</summary>
     public void ShowLocally(InventoryChanged change)
     {

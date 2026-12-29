@@ -78,6 +78,9 @@ public sealed record ItemPermissions(uint BaseMask, uint OwnerMask, uint GroupMa
     /// <summary>Whether <paramref name="agent"/> may change the item: the owner by the owner's mask, anyone else by the everyone mask
     /// (the official viewer's LLPermissions::allowModifyBy, read as behaviour).</summary>
     public bool AllowsModifyBy(Guid agent) => ((agent != Guid.Empty && agent == OwnerId ? OwnerMask : EveryoneMask) & Modify) != 0;
+
+    /// <summary>Whether <paramref name="agent"/> may copy the item, by the same rule as for modify.</summary>
+    public bool AllowsCopyBy(Guid agent) => ((agent != Guid.Empty && agent == OwnerId ? OwnerMask : EveryoneMask) & Copy) != 0;
 }
 
 /// <summary>The inventory skeleton the login reply carries: the agent's own folders and the shared library's, with versions
