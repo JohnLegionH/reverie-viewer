@@ -64,6 +64,9 @@ public partial class InventoryTree : Tree
     /// <summary>Whether a row is a folder (the panel answers from the model; an empty folder has no child rows).</summary>
     public Func<Guid, bool>? IsFolder;
 
+    /// <summary>Ctrl+X, Ctrl+C or Ctrl+V while the tree has the keyboard (a name being edited takes these keys itself).</summary>
+    public event Action<Key>? ClipboardKey;
+
     /// <summary>The text drawn on the drop-target folder.</summary>
     public string DropText { get; set; } = "";
 
@@ -168,7 +171,9 @@ public partial class InventoryTree : Tree
                 var id = IdOf(item);
                 if (id == Guid.Empty || FolderTreeInput.Press(RowButton.Right, RowPart.Name, IsFolder?.Invoke(id) ?? false, mb.DoubleClick) != TreeAction.SelectAndMenu)
                     return;
+                KeepSelectionFor(id);
                 item!.Select(0);
+                MarkAdded();
                 MenuRequested?.Invoke(id);
                 return;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true } dc:
@@ -180,6 +185,11 @@ public partial class InventoryTree : Tree
                     GetItemAtPosition(dc.Position)!.Select(0);
                     RowActivated?.Invoke(hit);
                 }
+                return;
+            case InputEventKey { Pressed: true, CtrlPressed: true, AltPressed: false, ShiftPressed: false, Keycode: Key.X or Key.C or Key.V } clip:
+                AcceptEvent();
+                if (!clip.Echo)
+                    ClipboardKey?.Invoke(clip.Keycode);
                 return;
             case InputEventKey { Pressed: true } k when GetSelected() is { } sel && KeyOf(k) is { } key:
                 bool isFolder = IsFolder?.Invoke(IdOf(sel)) ?? sel.GetFirstChild() is not null;
@@ -198,6 +208,21 @@ public partial class InventoryTree : Tree
                 RowActivated?.Invoke(cid);
                 return;
         }
+    }
+
+    // a right press on a selected row keeps the whole selection (the row it lands on becomes the current one); on any other row
+    // the selection starts again there
+    private void KeepSelectionFor(Guid row)
+    {
+        var current = IdOf(GetSelected());
+        if (Added.Contains(row) || row == current)
+        {
+            if (current != Guid.Empty && current != row)
+                Added.Add(current);
+            Added.Remove(row);
+        }
+        else
+            Added.Clear();
     }
 
     private static TreeKey? KeyOf(InputEventKey k) =>
@@ -376,6 +401,10 @@ public partial class InventoryPanel : VBoxContainer
     private static ThemeSpec _theme => UiTheme.Spec;
     private readonly Dictionary<string, ImageTexture> _icons = new();
     private InventoryModel? _model;
+    private Func<ActionIntent, ActionResult>? _submit;
+
+    /// <summary>The window's cut, copy and paste; it outlives a session and empties when another account logs in.</summary>
+    public InventoryClipboard Clipboard { get; } = new();
     private InventoryViewModel? _view;
     private InventoryActions? _actions;
     private OutfitActions? _outfit;
@@ -582,6 +611,7 @@ public partial class InventoryPanel : VBoxContainer
         TreeView.ItemSelected += OnItemSelected;
         TreeView.ItemEdited += OnItemEdited;
         TreeView.MenuRequested += OnRowMenu;
+        TreeView.ClipboardKey += key => { if (key == Key.X) OnCut(); else if (key == Key.C) OnCopy(); else OnPaste(); };
         TreeView.IsFolder = id => _model?.Folder(id) is not null;
         TreeView.RowActivated += OnRowActivated;
         TreeView.CanDropOn = (dragged, target) => _actions is not null && _actions.WhyNotMove(dragged, DropFolder(target)) is null;
@@ -644,6 +674,10 @@ public partial class InventoryPanel : VBoxContainer
         Context.PopupHide += () => _contextToggle.Closed("context", (long)Time.GetTicksMsec());
         Context.AddItem(strings.Get("inventory.button.new_folder"), 0);
         Context.AddItem(strings.Get("inventory.button.rename"), 1);
+        Context.AddItem(strings.Get("inventory.button.cut"), CutEntry);
+        Context.AddItem(strings.Get("inventory.button.copy"), CopyEntry);
+        Context.AddItem(strings.Get("inventory.button.paste"), PasteEntryId);
+        Context.AddItem(strings.Get("inventory.button.paste_link"), PasteLinkEntry);
         Context.AddItem(strings.Get("inventory.button.trash"), 2);
         Context.AddItem(strings.Get("inventory.button.wear"), 4);
         Context.AddItem(strings.Get("inventory.button.add"), 5);
@@ -658,7 +692,8 @@ public partial class InventoryPanel : VBoxContainer
         Context.IdPressed += id => { switch (id) { case 0: OnNewFolder(); break; case 1: OnRename(); break; case 2: OnTrash(); break; case 3: OnRetry(); break;
             case 4: OnWear(); break; case 5: OnAdd(); break; case 6: OnTakeOff(); break; case 7: OnAttachMenu(); break; case 8: OnDetach(); break;
             case 9: if (CanOpen(_selected)) OpenRequested?.Invoke(_selected); break;
-            case PropertiesEntry: OnProperties(); break; } };
+            case PropertiesEntry: OnProperties(); break;
+            case CutEntry: OnCut(); break; case CopyEntry: OnCopy(); break; case PasteEntryId: OnPaste(); break; case PasteLinkEntry: OnPasteLink(); break; } };
         AddChild(Context);
         Bind(null, null);
     }
@@ -745,12 +780,14 @@ public partial class InventoryPanel : VBoxContainer
     {
         if (!ReferenceEquals(model, _model))
         {
+            Clipboard.SessionEnded();
             Search.Clear();   // another account does not see what this one searched for
             ApplyRecentFilter(RecentFilter.Default);
         }
         if (_model is not null)
             _model.Changed -= MarkDirty;
         _model = model;
+        _submit = submit;
         if (model is null)
         {
             _view = null;
@@ -834,7 +871,10 @@ public partial class InventoryPanel : VBoxContainer
     public void Rebuild()
     {
         var rows = _view?.Rows() ?? (IReadOnlyList<InventoryRow>)Array.Empty<InventoryRow>();
-        string worn = string.Join(",", rows.Where(IsWornRow).Select(r => r.Id)) + "|" + string.Join(",", rows.Where(IsMissingRow).Select(r => r.Id));   // shown in a row's text, not in its data
+        Clipboard.Use(_model);
+        var cut = _model is { } m ? rows.Where(r => Clipboard.IsShownCut(m, r.Id)).Select(r => r.Id).ToHashSet() : new HashSet<Guid>();
+        string worn = string.Join(",", rows.Where(IsWornRow).Select(r => r.Id)) + "|" + string.Join(",", rows.Where(IsMissingRow).Select(r => r.Id))
+            + "|" + string.Join(",", cut);   // shown in a row's look or text, not in its data
         if (worn != _wornDrawn)
         {
             _wornDrawn = worn;
@@ -866,6 +906,13 @@ public partial class InventoryPanel : VBoxContainer
                     item.SetIcon(0, IconFor(row.IconKey));
                     item.SetMetadata(0, row.Id.ToString());
                     item.SetEditable(0, false);
+                    if (cut.Contains(row.Id))
+                    {
+                        // shown as cut: it stays where it is, faded, until the paste is confirmed
+                        var faded = ShellTheme.C(UiTheme.Tokens.TextSecondary) with { A = CutAlpha };
+                        item.SetCustomColor(0, faded);
+                        item.SetIconModulate(0, new Color(1, 1, 1, CutAlpha));
+                    }
                     if (row.IsFolder)
                     {
                         item.Collapsed = !row.Expanded;
@@ -1165,8 +1212,75 @@ public partial class InventoryPanel : VBoxContainer
         Context.SetItemDisabled(Context.GetItemIndex(7), AttachButton.Disabled);
         Context.SetItemDisabled(Context.GetItemIndex(8), DetachButton.Disabled);
         Context.SetItemDisabled(Context.GetItemIndex(9), !CanOpen(_selected));
+        var ids = ActOn();
+        Context.SetItemDisabled(Context.GetItemIndex(CutEntry), _model is null || _submit is null || InventoryClipboard.WhyNotCut(_model, ids) is not null);
+        Context.SetItemDisabled(Context.GetItemIndex(CopyEntry), _model is null || _submit is null || InventoryClipboard.WhyNotCopy(_model, ids) is not null);
+        Context.SetItemDisabled(Context.GetItemIndex(PasteEntryId), _model is null || _submit is null || Clipboard.WhyNotPaste(_model, _selected) is not null);
+        Context.SetItemDisabled(Context.GetItemIndex(PasteLinkEntry), _model is null || _submit is null || Clipboard.WhyNotPasteLink(_model, _selected) is not null);
         Context.SetItemDisabled(Context.GetItemIndex(PropertiesEntry), !HasProperties(_selected));   // an item has properties, a folder none
         Context.SetItemDisabled(Context.GetItemIndex(10), _view is null || (_selected != Guid.Empty && _model?.IsInLibrary(_selected) == true));
+    }
+
+    // ---------------- cut, copy and paste ----------------
+
+    internal const int CutEntry = 12, CopyEntry = 13, PasteEntryId = 14, PasteLinkEntry = 15;
+    private const float CutAlpha = 0.55f;
+
+    /// <summary>The rows a cut or a copy takes: every selected row.</summary>
+    private IReadOnlyList<Guid> ActOn()
+    {
+        var ids = TreeView.SelectedIds();
+        return ids.Contains(_selected) || _selected == Guid.Empty ? ids : new List<Guid> { _selected };
+    }
+
+    public void OnCut()
+    {
+        if (_model is null || _submit is null || ActOn() is not { Count: > 0 } ids)
+            return;
+        CancelConfirm();
+        ShowClipboard(Clipboard.Cut(_model, ids));
+    }
+
+    public void OnCopy()
+    {
+        if (_model is null || _submit is null || ActOn() is not { Count: > 0 } ids)
+            return;
+        ShowClipboard(Clipboard.Copy(_model, ids));
+    }
+
+    public void OnPaste()
+    {
+        if (_model is null || _submit is null || _selected == Guid.Empty)
+            return;
+        ShowClipboard(Clipboard.Paste(_model, _selected, _submit));
+    }
+
+    public void OnPasteLink()
+    {
+        if (_model is null || _submit is null || _selected == Guid.Empty)
+            return;
+        ShowClipboard(Clipboard.PasteLink(_model, _selected, _submit));
+    }
+
+    private void ShowClipboard(ClipboardResult result)
+    {
+        _dirty = true;
+        if (!result.Done)
+            ShowRefusal(result.Code ?? "other");
+        else
+            NoticeLabel.Text = Clipboard.IsPasting ? _strings.Get("inventory.paste.working") : string.Empty;
+    }
+
+    /// <summary>The grid's side of a paste is over.</summary>
+    public void ShowPaste(Viewer.Core.Inventory.InventoryPasteFinished done)
+    {
+        bool mine = Clipboard.IsPasting;
+        var notice = Clipboard.Finished(done);
+        _dirty = true;
+        if (notice is not null)
+            NoticeLabel.Text = _strings.Get(notice.Key, notice.Done, notice.Asked);
+        else if (mine && !Clipboard.IsPasting)
+            NoticeLabel.Text = string.Empty;
     }
 
     /// <summary>Whether an item opens in a window of its own: a notecard or a texture, or a link to one.</summary>

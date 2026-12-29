@@ -12,6 +12,7 @@ All of it needs a login. The windows open from the **Content** and **Me** menus,
 | Ctrl+O | Outfits window |
 | Ctrl+Shift+K | Search for a window or command by name (for example "appearance") |
 | Enter (on a row) | Open a folder or an item |
+| Ctrl+X, Ctrl+C, Ctrl+V (in the inventory list) | Cut, copy, paste |
 | Left, Right (on a folder) | Close it, open it |
 | Up, Down | Move the selection |
 
@@ -82,6 +83,15 @@ Drag a row onto a folder. While you drag, the folder under the pointer gets an o
 
 A folder cannot go inside itself. A worn item cannot go to the Trash.
 
+### Cut, copy and paste
+
+Right-click for **Cut**, **Copy**, **Paste** and **Paste as link**, or press Ctrl+X, Ctrl+C and Ctrl+V while the list has the keyboard. In a text box those keys act on the text. Cut and copy take every selected row, folders included. Paste goes into the folder you right-clicked, or into the folder of the item you right-clicked.
+
+- A cut row is shown faded and stays where it is until you paste it. If the grid does not confirm a paste, Reverie says so and nothing is removed.
+- An item you may not copy can be cut but not copied. System folders and worn things cannot be cut.
+- You can copy from the Library but not change it. Nothing can be pasted into the Trash, or a folder into itself.
+- The clipboard empties when a different account logs in.
+
 ### Trash
 
 1. Select a folder or item.
@@ -92,7 +102,7 @@ Reverie cannot empty the Trash yet. Use another viewer for that.
 
 ### The right-click menu
 
-Right-click a row to select it and open a menu. It has **New folder**, **Rename**, **Move to Trash**, **Wear**, **Add**, **Take off**, **Attach to**, **Detach from yourself**, **Open** and **Create new**. An entry is greyed when it does not apply to the row.
+Right-click a row to select it and open a menu. It has **New folder**, **Rename**, **Cut**, **Copy**, **Paste**, **Paste as link**, **Move to Trash**, **Wear**, **Add**, **Take off**, **Attach to**, **Detach from yourself**, **Open** and **Create new**. An entry is greyed when it does not apply to the row.
 
 ## Make new items
 

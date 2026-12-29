@@ -149,6 +149,41 @@ public partial class S1Smoke
             if (submitted.OfType<InventoryFolderMoveIntent>().Any()) problems.Add("a system folder was moved by a drop");
             if (string.IsNullOrEmpty(panel.NoticeLabel.Text)) problems.Add("a refused drop showed no notice");
 
+            // cut, copy and paste by their keys while the tree has the keyboard, and from the row menu
+            async Task Press(Key key)
+            {
+                GetViewport().PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, CtrlPressed = true, Pressed = true });
+                GetViewport().PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, CtrlPressed = true, Pressed = false });
+                for (int i = 0; i < 2; i++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            panel.TreeView.GrabFocus();
+            SelectRow(panel, tex);
+            await Press(Key.C);
+            if (!panel.Clipboard.Ids.SequenceEqual(new[] { tex }) || panel.Clipboard.IsCut) problems.Add("Ctrl+C over the list did not copy the selected row");
+            await Press(Key.X);
+            if (!panel.Clipboard.IsCut) problems.Add("Ctrl+X over the list did not cut the selected row");
+            var cutRow = Flatten(panel.TreeView.GetRoot()).FirstOrDefault(t => InventoryTree.IdOf(t) == tex);
+            if (cutRow is null || cutRow.GetCustomColor(0).A >= 1f || cutRow.GetCustomColor(0).A <= 0f) problems.Add("a cut row is not shown as cut");
+            if (inv.Item(tex)?.ParentId != root) problems.Add("a cut item moved before it was pasted");
+            SelectRow(panel, mine);
+            panel.TreeView.GrabFocus();
+            await Press(Key.V);
+            if (!submitted.OfType<InventoryPasteIntent>().Any(p => p.PasteKind == PasteKind.Move)) problems.Add("Ctrl+V over the list did not paste");
+            panel.PrepareRowMenu(textures);
+            bool Off(int id) => panel.Context.IsItemDisabled(panel.Context.GetItemIndex(id));
+            if (!Off(InventoryPanel.CutEntry) || Off(InventoryPanel.CopyEntry)) problems.Add("the menu of a system folder offers Cut, or no Copy");
+            panel.PrepareRowMenu(libRoot);
+            if (!Off(InventoryPanel.CutEntry) || !Off(InventoryPanel.PasteEntryId) || !Off(InventoryPanel.PasteLinkEntry)) problems.Add("the Library's menu offers to change it");
+            // in a text field the keys belong to the text
+            var held = panel.Clipboard.Ids.ToList();
+            panel.Search.GrabFocus();
+            panel.Search.Edit();
+            await Press(Key.C);
+            await Press(Key.X);
+            if (!panel.Clipboard.Ids.SequenceEqual(held)) problems.Add("Ctrl+C in the search field took an inventory row");
+            model.Focus.OnEscape();
+
             // the search takes the keyboard from the avatar
             panel.Search.GrabFocus();
             for (int i = 0; i < 3; i++)
