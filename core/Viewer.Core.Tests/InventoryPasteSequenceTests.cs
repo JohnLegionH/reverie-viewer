@@ -21,6 +21,9 @@ internal sealed class PasteGrid : IPasteOps
     /// <summary>What happens to the next change asked for: "do", "refuse" (nothing happens) or "late" (it happens when <see cref="Arrive"/> runs).</summary>
     public Func<string> Next = () => "do";
     private int _made;
+    /// <summary>Set to make the grid's side throw when this entry is moved.</summary>
+    public Guid Breaks;
+    public readonly List<Guid> Moved = new();
 
     private Guid NewId() => Guid.Parse($"00000000-0000-4000-9000-{++_made:x12}");
 
@@ -75,8 +78,12 @@ internal sealed class PasteGrid : IPasteOps
         return Task.CompletedTask;
     }
 
+    public void Confirmed(PasteEntry entry, Guid folder) => Moved.Add(entry.Id);
+
     public Task SendMoveAsync(PasteEntry entry, Guid folder)
     {
+        if (entry.Id == Breaks)
+            throw new InvalidOperationException("broken");
         // a grid refuses to put a folder into its own contents
         Apply("move", () =>
         {
@@ -126,6 +133,7 @@ public class InventoryPasteSequenceTests
         Assert.Equal(Textures, g.Items[One.Id].ParentId);
         Assert.Equal(Textures, g.Folders[MineSub].ParentId);
         Assert.Equal(9, done.Request);
+        Assert.Equal(new[] { One.Id, MineSub }, g.Moved.ToArray());
     }
 
     [Theory]
@@ -171,6 +179,26 @@ public class InventoryPasteSequenceTests
         Assert.Equal("incomplete_copy", done.Reason);
         Assert.Empty(done.Done);
         Assert.Equal(Mine, g.Items[One.Id].ParentId);
+    }
+
+    [Fact]
+    public async Task A_step_that_throws_partway_keeps_what_was_already_confirmed()
+    {
+        var g = Grid();
+        g.Breaks = MineSub;
+        var done = await Run(g, PasteKind.Move, Textures, One, new PasteEntry(MineSub, true));
+        Assert.Equal("failed", done.Reason);
+        Assert.Equal(new[] { One.Id }, done.Done.ToArray());
+        Assert.Equal(2, done.Asked);
+    }
+
+    [Fact]
+    public void A_folder_copy_takes_library_items_whatever_their_rights_say()
+    {
+        var library = Guid.Parse("00000000-0000-4000-8000-0000000000f1");
+        var item = I(4, Mine, "Theirs") with { Permissions = new ItemPermissions(0, 0, 0, 0, 0, library, library, Guid.Empty, false, 0, 0) };
+        Assert.True(PasteSequence.MayCopy(item, Owner, library));
+        Assert.False(PasteSequence.MayCopy(item, Owner, Guid.Empty));
     }
 
     [Fact]

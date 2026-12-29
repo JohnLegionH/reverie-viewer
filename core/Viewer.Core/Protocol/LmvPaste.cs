@@ -19,7 +19,9 @@ internal sealed partial class LmvTransport
         try
         {
             var owner = _client.Self.AgentID.Guid;
-            var sequence = new PasteSequence(new LmvPasteOps(this), i => i.Permissions?.AllowsCopyBy(owner) ?? true);
+            var library = _client.Network.LoginResponseData?.LibraryOwner.Guid ?? Guid.Empty;
+            var sequence = new PasteSequence(new LmvPasteOps(this), i => PasteSequence.MayCopy(i, owner, library),
+                onError: ex => _log.Warn("inventory.paste-step-failed", CoreLog.F("error", ex.GetType().Name)));
             finished = await sequence.RunAsync(p.Request, p.Kind, p.DestinationId, p.Entries, p.FolderNames).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -43,14 +45,31 @@ internal sealed partial class LmvTransport
             if (Gone || _t.Stored(folder) is not InventoryFolder held)
                 return null;
             var inv = _t._client.Inventory;
+            var owner = held.OwnerID == UUID.Zero ? _t.OwnerOf(folder) : held.OwnerID;
             List<InventoryBase>? answer = null;
-            if (!await WithinAsync(async ct => answer = await inv.RequestFolderContentsAsync(held.UUID, held.OwnerID == UUID.Zero ? _t.OwnerOf(folder) : held.OwnerID,
-                    true, true, InventorySortOrder.ByName, ct).ConfigureAwait(false), PasteReplyLimit).ConfigureAwait(false)
-                || answer is null || inv.Store is not { } store)
+            bool failed = false;
+            // the library answers a request that failed with an empty list, and says so only in this event
+            void Heard(object? sender, FolderUpdatedEventArgs e) => failed |= e.FolderID == held.UUID && !e.Success;
+            inv.FolderUpdated += Heard;
+            try
+            {
+                if (!await WithinAsync(async ct =>
+                    {
+                        answer = await inv.RequestFolderContentsAsync(held.UUID, owner, true, true, InventorySortOrder.ByName, ct).ConfigureAwait(false);
+                        failed |= ct.IsCancellationRequested;
+                    }, PasteReplyLimit).ConfigureAwait(false))
+                    return null;
+            }
+            finally
+            {
+                inv.FolderUpdated -= Heard;
+            }
+            if (failed || answer is null)
                 return null;
+            // from the answer itself: the library's store does not move a folder it already holds to where an answer lists it
             var folders = new List<InventoryFolderData>();
             var items = new List<InventoryItemData>();
-            foreach (var child in store.GetContents(held))
+            foreach (var child in answer)
             {
                 if (child is InventoryFolder f) folders.Add(ToFolder(f));
                 else if (child is InventoryItem i && !_t._removedLinks.IsRemoved(i.UUID.Guid)) items.Add(ToItem(i));
@@ -60,14 +79,24 @@ internal sealed partial class LmvTransport
 
         public async Task<bool> CopyItemAsync(Guid item, Guid folder)
         {
-            if (Gone || _t.Stored(item) is not InventoryItem source)
+            if (Gone || _t.Stored(item) is not InventoryItem source || await ReadAsync(folder).ConfigureAwait(false) is not { } before)
                 return false;
+            var had = before.Items.Select(i => i.Id).ToHashSet();
             var inv = _t._client.Inventory;
-            InventoryItem? made = null;
-            if (!await WithinAsync(async ct => made = (InventoryItem?)await inv.RequestCopyItemAsync(source.UUID, new UUID(folder), source.Name, source.OwnerID, ct).ConfigureAwait(false),
-                    PasteReplyLimit).ConfigureAwait(false))
-                return false;
-            return made is not null && made.UUID != UUID.Zero;
+            InventoryBase? made = null;
+            await WithinAsync(async ct => made = await inv.RequestCopyItemAsync(source.UUID, new UUID(folder), source.Name, source.OwnerID, ct).ConfigureAwait(false),
+                PasteReplyLimit).ConfigureAwait(false);
+            if (made is not null && made.UUID != UUID.Zero)
+                return true;
+            // a grid may make the copy without naming it in its reply: the folder says. The copy is asked for once only.
+            for (int read = 0; read < 6; read++)
+            {
+                if (await ReadAsync(folder).ConfigureAwait(false) is { } now
+                    && now.Items.Any(i => !had.Contains(i.Id) && i.Name == source.Name && i.AssetType == (int)source.AssetType))
+                    return true;
+                await Task.Delay(PasteSequence.ReadSpacing).ConfigureAwait(false);
+            }
+            return false;
         }
 
         public async Task<Guid> CreateFolderAsync(Guid parent, string name)
@@ -88,6 +117,8 @@ internal sealed partial class LmvTransport
             await WithinAsync(ct => _t._client.Inventory.CreateLinksAsync(new UUID(folder), new List<(InventoryBase, string)> { (held, "") }, null, ct), PasteReplyLimit)
                 .ConfigureAwait(false);   // the read that follows says whether it was made
         }
+
+        public void Confirmed(PasteEntry entry, Guid folder) => _t.KeepLibraryStoreParent(entry.Id, folder, null);
 
         public Task SendMoveAsync(PasteEntry entry, Guid folder)
         {

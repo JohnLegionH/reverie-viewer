@@ -26,6 +26,9 @@ internal interface IPasteOps
 
     /// <summary>Asks for an item or a folder to be moved. The grid sends no answer.</summary>
     Task SendMoveAsync(PasteEntry entry, Guid folder);
+
+    /// <summary>The grid has listed a moved entry in its destination.</summary>
+    void Confirmed(PasteEntry entry, Guid folder);
 }
 
 /// <summary>
@@ -45,13 +48,19 @@ internal sealed class PasteSequence
     private readonly IPasteOps _grid;
     private readonly Func<TimeSpan, Task> _delay;
     private readonly Func<InventoryItemData, bool> _mayCopy;
+    private readonly Action<Exception>? _onError;
 
-    public PasteSequence(IPasteOps ops, Func<InventoryItemData, bool> mayCopy, Func<TimeSpan, Task>? delay = null)
+    public PasteSequence(IPasteOps ops, Func<InventoryItemData, bool> mayCopy, Func<TimeSpan, Task>? delay = null, Action<Exception>? onError = null)
     {
+        _onError = onError;
         _grid = ops;
         _mayCopy = mayCopy;
         _delay = delay ?? Task.Delay;
     }
+
+    /// <summary>Whether a folder copy takes this item: the Library is there to be copied from; anything else needs the copy right.</summary>
+    internal static bool MayCopy(InventoryItemData item, Guid agent, Guid libraryOwner) =>
+        item.Permissions is not { } rights || (libraryOwner != Guid.Empty && rights.OwnerId == libraryOwner) || rights.AllowsCopyBy(agent);
 
     public async Task<InventoryPasteFinished> RunAsync(long request, PasteKind kind, Guid destination, IReadOnlyList<PasteEntry> entries, IReadOnlyDictionary<Guid, string> folderNames)
     {
@@ -60,13 +69,21 @@ internal sealed class PasteSequence
         string reason = "";
         foreach (var entry in entries)
         {
-            reason = kind switch
+            try
             {
-                PasteKind.Move => await MoveAsync(entry, destination).ConfigureAwait(false),
-                PasteKind.Link => await LinkAsync(entry, destination).ConfigureAwait(false),
-                _ when entry.AsLink => await LinkAsync(entry, destination).ConfigureAwait(false),
-                _ => await CopyAsync(entry, destination, folderNames.GetValueOrDefault(entry.Id, ""), touched).ConfigureAwait(false),
-            };
+                reason = kind switch
+                {
+                    PasteKind.Move => await MoveAsync(entry, destination).ConfigureAwait(false),
+                    PasteKind.Link => await LinkAsync(entry, destination).ConfigureAwait(false),
+                    _ when entry.AsLink => await LinkAsync(entry, destination).ConfigureAwait(false),
+                    _ => await CopyAsync(entry, destination, folderNames.GetValueOrDefault(entry.Id, ""), touched).ConfigureAwait(false),
+                };
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _onError?.Invoke(ex);
+                reason = "failed";   // what was confirmed before this stays reported
+            }
             if (reason.Length > 0)
                 break;
             done.Add(entry.Id);
@@ -77,7 +94,10 @@ internal sealed class PasteSequence
     private async Task<string> MoveAsync(PasteEntry entry, Guid destination)
     {
         await _grid.SendMoveAsync(entry, destination).ConfigureAwait(false);
-        return await Confirm(destination, read => entry.IsFolder ? read.Folders.Any(f => f.Id == entry.Id) : read.Items.Any(i => i.Id == entry.Id)).ConfigureAwait(false);
+        var reason = await Confirm(destination, read => entry.IsFolder ? read.Folders.Any(f => f.Id == entry.Id) : read.Items.Any(i => i.Id == entry.Id)).ConfigureAwait(false);
+        if (reason.Length == 0)
+            _grid.Confirmed(entry, destination);
+        return reason;
     }
 
     private async Task<string> LinkAsync(PasteEntry entry, Guid destination)
@@ -92,10 +112,12 @@ internal sealed class PasteSequence
 
     private async Task<string> Confirm(Guid folder, Func<PasteRead, bool> there)
     {
-        for (int read = 0; read < Reads; read++)
+        for (int read = 0, unanswered = 0; read < Reads && unanswered < 3; read++)
         {
-            if (await _grid.ReadAsync(folder).ConfigureAwait(false) is { } now && there(now))
+            var now = await _grid.ReadAsync(folder).ConfigureAwait(false);
+            if (now is not null && there(now))
                 return "";
+            unanswered = now is null ? unanswered + 1 : 0;   // a grid that does not answer at all is not waited for twenty times over
             await _delay(ReadSpacing).ConfigureAwait(false);
         }
         return "not_confirmed";
