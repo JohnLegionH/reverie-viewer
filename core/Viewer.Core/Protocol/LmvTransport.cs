@@ -1060,7 +1060,7 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
         or FriendshipOfferCommand or FriendshipAnswerCommand or FriendshipEndCommand or FriendRightsCommand
         or GroupChatJoinCommand or GroupChatLeaveCommand or GroupMessageCommand or ActiveGroupCommand or ActiveTitleCommand or GroupNoticeAnswerCommand
         or GrabCommand or ReleaseCommand or SitGroundCommand or RequestObjectPropertiesCommand or TakeObjectCommand or RequestParcelCommand
-        or CreateInventoryFolderCommand or CreateLandmarkCommand or RenameInventoryFolderCommand or MoveInventoryFolderCommand or PasteInventoryCommand or ChangeOutfitCommand or SaveOutfitCommand or RebuildLookCommand or SaveWearableCommand or SaveWearableAsCommand
+        or CreateInventoryFolderCommand or CreateLandmarkCommand or RenameInventoryFolderCommand or MoveInventoryFolderCommand or PasteInventoryCommand or PurgeInventoryCommand or ChangeOutfitCommand or SaveOutfitCommand or RebuildLookCommand or SaveWearableCommand or SaveWearableAsCommand
         or MuteAddCommand or MuteRemoveCommand
         or ScriptDialogReplyCommand or ScriptPermissionAnswerCommand
         or InventoryOfferAnswerCommand or AttachWorldObjectCommand or DropAttachmentCommand

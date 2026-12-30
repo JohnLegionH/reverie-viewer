@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Legion Builds
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+using Viewer.Core.Session;
 using Viewer.Core.Actions;
 using Viewer.Core.Inventory;
 using Viewer.Core.Protocol;
@@ -163,6 +164,12 @@ public class InventoryPurgeTests
     private static Guid[] Everything(Rig r) => [r.Binned.Id, r.Deep.Id, Old, OldSub];
 
     // ---------------- the question ----------------
+
+    [Fact]
+    public void The_grid_adapter_runs_the_delete_command()
+    {
+        Assert.True(LmvTransport.IsKnownCommand(new PurgeInventoryCommand(1, Trash, [Guid.NewGuid()])));
+    }
 
     [Fact]
     public void The_question_names_items_and_folders_in_the_right_form()
