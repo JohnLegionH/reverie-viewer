@@ -1298,10 +1298,9 @@ public partial class InventoryPanel : VBoxContainer
 
     private void AskPurge()
     {
-        string name = _model?.Folder(Purge.One)?.Name ?? _model?.Item(Purge.One)?.Name ?? "";
-        ConfirmText.Text = Purge.Whole
-            ? _strings.Get("inventory.confirm.empty_trash", Purge.Count)
-            : _strings.Get("inventory.confirm.delete", name, Purge.Count);
+        if (_model is null)
+            return;
+        ConfirmText.Text = Purge.Question(_strings, _model);
         ConfirmBar.AccessibilityName = ConfirmText.AccessibilityName = _strings.Get("inventory.confirm.delete_bar");
         ConfirmYes.Text = ConfirmYes.AccessibilityName = _strings.Get(Purge.Whole ? "inventory.button.empty_trash" : "inventory.button.delete");
         ConfirmBar.Visible = true;
@@ -1374,7 +1373,9 @@ public partial class InventoryPanel : VBoxContainer
         var notice = Clipboard.Finished(done);
         _dirty = true;
         if (notice is not null)
-            NoticeLabel.Text = _strings.Get(notice.Key, notice.Done, notice.Asked);
+            NoticeLabel.Text = notice.Key == "inventory.paste.left_out"
+            ? _strings.Get(notice.Key, new Counted("count.items", notice.Done))
+            : _strings.Get(notice.Key, notice.Done, notice.Asked);
         else if (mine && !Clipboard.IsPasting)
             NoticeLabel.Text = string.Empty;
     }

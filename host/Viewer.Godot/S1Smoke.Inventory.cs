@@ -241,7 +241,7 @@ public partial class S1Smoke
             await ChooseEmptyTrash();
             if (!panel.ConfirmBar.Visible) problems.Add($"Empty Trash did not ask: {panel.NoticeLabel.Text}");
             if (!panel.ConfirmNo.HasFocus()) problems.Add("Cancel does not have the focus");
-            if (!panel.ConfirmText.Text.Contains(panel.Purge.Count.ToString()) || panel.Purge.Count == 0) problems.Add($"the question says '{panel.ConfirmText.Text}'");
+            if (panel.Purge.Count == 0 || panel.ConfirmText.Text != panel.Purge.Question(_strings, model)) problems.Add($"the question says '{panel.ConfirmText.Text}'");
             GetViewport().PushInput(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = true });
             GetViewport().PushInput(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = false });
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

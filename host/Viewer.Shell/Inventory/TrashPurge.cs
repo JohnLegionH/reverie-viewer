@@ -3,6 +3,7 @@
 
 using Viewer.Core.Actions;
 using Viewer.Core.Inventory;
+using Viewer.Shell;
 
 namespace Viewer.Shell.Inventory;
 
@@ -32,6 +33,17 @@ public sealed class TrashPurge
     public TrashStage Stage { get; private set; }
     /// <summary>How many items and folders the question is about.</summary>
     public int Count => _shown.Count;
+    /// <summary>The question to show: how many items and folders go, and that it cannot be undone.</summary>
+    public string Question(StringTable strings, InventoryModel m)
+    {
+        int folders = _shown.Count(id => m.Folder(id) is not null);
+        var items = new Counted("count.items", _shown.Count - folders);
+        var within = new Counted("count.folders", folders);
+        return Whole
+            ? strings.Get("inventory.confirm.empty_trash", items, within)
+            : strings.Get("inventory.confirm.delete", m.Folder(One)?.Name ?? m.Item(One)?.Name ?? "", items, within);
+    }
+
     /// <summary>Whether it is the whole Trash.</summary>
     public bool Whole => One == Guid.Empty;
     /// <summary>The one thing asked about; empty for the whole Trash.</summary>

@@ -165,6 +165,15 @@ public class InventoryPurgeTests
     // ---------------- the question ----------------
 
     [Fact]
+    public void The_question_names_items_and_folders_in_the_right_form()
+    {
+        var r = new Rig();
+        Assert.Null(r.Ask());
+        Assert.Equal("2 items and 2 folders will be deleted from your Trash for good. This cannot be undone.",
+            r.Purge.Question(Viewer.Shell.StringTable.English(), r.Model));
+    }
+
+    [Fact]
     public void Empty_Trash_reads_the_Trash_then_asks_with_the_count_and_sends_exactly_that_on_yes()
     {
         var r = new Rig();
