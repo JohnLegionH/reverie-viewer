@@ -409,7 +409,8 @@ public sealed class InventoryModel
     /// <summary>Takes in the end of a permanent delete: only what the grid confirmed gone is taken off.</summary>
     public void ApplyPurge(InventoryPurgeFinished done)
     {
-        Apply(new InventoryChanged(Array.Empty<InventoryFolderData>(), Array.Empty<InventoryItemData>(), done.GoneFolders, done.GoneItems));
+        Apply(new InventoryChanged(Array.Empty<InventoryFolderData>(), Array.Empty<InventoryItemData>(),
+            done.GoneFolders.Concat(done.Missing).ToList(), done.GoneItems.Concat(done.Missing).ToList()));
         foreach (var folder in done.Touched)
             Invalidate(folder);
     }

@@ -13,4 +13,8 @@ namespace Viewer.Core.Inventory;
 /// <param name="Reason">Empty when everything asked for is gone; else <c>unread</c>, <c>protected</c>, <c>changed</c>, <c>not_confirmed</c> or <c>failed</c>.</param>
 /// <param name="Touched">Folders to read again.</param>
 public sealed record InventoryPurgeFinished(long Request, IReadOnlyList<Guid> GoneItems, IReadOnlyList<Guid> GoneFolders, int Asked,
-    string Reason, IReadOnlyList<Guid> Touched) : TransportEvent;
+    string Reason, IReadOnlyList<Guid> Touched) : TransportEvent
+{
+    /// <summary>Entries asked for that a full read of the Trash did not find in it: not deleted, and no longer to be shown there.</summary>
+    public IReadOnlyList<Guid> Missing { get; init; } = [];
+}

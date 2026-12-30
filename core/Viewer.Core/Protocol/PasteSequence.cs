@@ -12,12 +12,18 @@ internal sealed record PasteRead(IReadOnlyList<InventoryFolderData> Folders, IRe
     public int Listed { get; init; } = Folders.Count + Items.Count;
 
     /// <summary>A folder's contents from the grid's answer.</summary>
-    public static PasteRead From(Guid folder, IReadOnlyList<InventoryFolderData> folders, IReadOnlyList<InventoryItemData> items) =>
-        // a grid may list a link's target beside the link (stock OpenSim does); it lives elsewhere and is not this folder's
-        new(folders.Where(f => f.ParentId == folder).ToList(), items.Where(i => i.ParentId == folder).ToList())
+    public static PasteRead From(Guid folder, IReadOnlyList<InventoryFolderData> folders, IReadOnlyList<InventoryItemData> items)
+    {
+        // A grid may list a link's target beside the link (stock OpenSim does); it lives elsewhere and is not this folder's.
+        // An item says where it lives. A folder's parent comes from the library's store, which keeps the old one after a move,
+        // so a folder is left out only when a folder link listed here names it.
+        var linked = items.Where(i => i.Kind == ItemKind.LinkFolder && i.LinkedId is not null).Select(i => i.LinkedId!.Value).ToHashSet();
+        return new(folders.Where(f => f.ParentId == folder || !linked.Contains(f.Id)).Select(f => f with { ParentId = folder }).ToList(),
+            items.Where(i => i.ParentId == folder).ToList())
         {
             Listed = folders.Count + items.Count,
         };
+    }
 }
 
 /// <summary>The grid-facing steps of a paste, so their order and what a silent grid leads to can be tested without one.

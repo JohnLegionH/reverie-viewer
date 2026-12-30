@@ -16,6 +16,9 @@ internal interface IPurgeOps
 
     /// <summary>The grid no longer lists this entry.</summary>
     void Gone(Guid id, bool folder);
+
+    /// <summary>A full read of the Trash did not find this entry: it is not to be taken as being there.</summary>
+    void NotInTrash(Guid id);
 }
 
 /// <summary>
@@ -48,7 +51,8 @@ internal sealed class PurgeSequence
         var goneItems = new List<Guid>();
         var goneFolders = new List<Guid>();
         var touched = new List<Guid> { trash };
-        InventoryPurgeFinished End(string reason) => new(request, goneItems, goneFolders, ids.Count, reason, touched);
+        var missing = new List<Guid>();
+        InventoryPurgeFinished End(string reason) => new(request, goneItems, goneFolders, ids.Count, reason, touched) { Missing = missing };
         try
         {
             var folders = new Dictionary<Guid, Found>();
@@ -60,29 +64,49 @@ internal sealed class PurgeSequence
             var targetItems = wanted.Where(items.ContainsKey).ToList();
             if (targetFolders.Any(id => InventoryModel.IsProtected(folders[id].Kind)))
                 return End("protected");
-            bool left = targetFolders.Count + targetItems.Count < wanted.Count;   // gone or moved out since: not ours to touch
+            missing.AddRange(wanted.Where(id => !folders.ContainsKey(id) && !items.ContainsKey(id)));   // gone or moved out since: not ours to touch
+            foreach (var id in missing)
+                _grid.NotInTrash(id);
+            bool left = missing.Count > 0;
 
-            foreach (var batch in targetItems.Chunk(Batch))
+            foreach (var (parent, batch) in targetItems.GroupBy(id => items[id]).SelectMany(g => g.Chunk(Batch).Select(b => (g.Key, b))))
             {
-                touched.AddRange(batch.Select(id => items[id]).Where(p => !touched.Contains(p)).Distinct().ToList());
-                await _grid.SendRemoveAsync(batch, []).ConfigureAwait(false);
-                bool all = true;
-                foreach (var group in batch.GroupBy(id => items[id]))
+                // read again before each request: what has been moved out since the first read is not to be touched
+                if (await StillThereAsync(parent, trash, folders).ConfigureAwait(false) is not { } there)
+                    return End("not_confirmed");
+                if (!there)
                 {
-                    var still = await StillListed(group.Key, group.ToList(), folder: false).ConfigureAwait(false);
-                    foreach (var id in group.Where(id => !still.Contains(id)))
-                    {
-                        goneItems.Add(id);
-                        _grid.Gone(id, false);
-                    }
-                    all &= still.Count == 0;
+                    left = true;
+                    continue;
                 }
-                if (!all)
+                if (await _grid.ReadAsync(parent).ConfigureAwait(false) is not { } held)
+                    return End("not_confirmed");
+                var send = batch.Where(id => held.Items.Any(i => i.Id == id)).ToList();
+                left |= send.Count < batch.Length;
+                if (send.Count == 0)
+                    continue;
+                if (!touched.Contains(parent))
+                    touched.Add(parent);
+                await _grid.SendRemoveAsync(send, []).ConfigureAwait(false);
+                var still = await StillListed(parent, send, folder: false).ConfigureAwait(false);
+                foreach (var id in send.Where(id => !still.Contains(id)))
+                {
+                    goneItems.Add(id);
+                    _grid.Gone(id, false);
+                }
+                if (still.Count > 0)
                     return End("not_confirmed");
             }
 
             foreach (var id in targetFolders.OrderByDescending(id => folders[id].Depth))
             {
+                if (await StillThereAsync(id, trash, folders).ConfigureAwait(false) is not { } there)
+                    return End("not_confirmed");
+                if (!there)
+                {
+                    left = true;
+                    continue;
+                }
                 if (await _grid.ReadAsync(id).ConfigureAwait(false) is not { } now)
                     return End("not_confirmed");
                 if (now.Listed > 0)
@@ -118,6 +142,20 @@ internal sealed class PurgeSequence
         {
             folders[sub.Id] = new Found(folder, depth + 1, sub.Kind);
             if (!await ReadTreeAsync(sub.Id, depth + 1, folders, items).ConfigureAwait(false))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Whether a folder is still in the Trash: each folder from it up to the Trash is still listed by the one above it.
+    /// Null when the grid did not answer.</summary>
+    private async Task<bool?> StillThereAsync(Guid folder, Guid trash, Dictionary<Guid, Found> folders)
+    {
+        for (var at = folder; at != trash; at = folders[at].Parent)
+        {
+            if (await _grid.ReadAsync(folders[at].Parent).ConfigureAwait(false) is not { } above)
+                return null;
+            if (above.Folders.All(f => f.Id != at))
                 return false;
         }
         return true;

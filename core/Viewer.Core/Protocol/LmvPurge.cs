@@ -70,6 +70,13 @@ internal sealed partial class LmvTransport
             client.Network.SendPacket(p);
         }
 
+        public void NotInTrash(Guid id)
+        {
+            // it may have been moved elsewhere, so it is only dropped from where the store has it; reading there brings it back
+            if (_t._client.Inventory.Store is { } store && store.TryGetValue(new UUID(id), out var held) && held is not null)
+                store.RemoveNodeFor(held);
+        }
+
         public void Gone(Guid id, bool folder)
         {
             // the library's store still holds it, and a later folder read is taken from that store

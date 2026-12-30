@@ -75,6 +75,7 @@ internal sealed partial class PasteGrid : IPurgeOps
     }
 
     public void Gone(Guid id, bool folder) { }
+    public void NotInTrash(Guid id) { }
 }
 
 /// <summary>Empty Trash and Delete: what is refused, what the question says, what is asked of the grid and what is believed.
@@ -351,6 +352,84 @@ public class InventoryPurgeTests
         Assert.Equal("changed", done.Reason);
         Assert.Equal(new[] { r.Binned.Id, r.Deep.Id }.Order(), r.Grid.Purged.Order());
         Assert.True(r.Grid.Folders.ContainsKey(OldSub));
+    }
+
+    [Fact]
+    public async Task An_item_moved_out_while_the_delete_runs_is_not_deleted()
+    {
+        var r = new Rig();
+        // the grid is read again before each request, so a move made between two requests is seen
+        int sends = 0;
+        r.Grid.Next = () =>
+        {
+            if (++sends == 1)
+                r.Grid.Items[r.Deep.Id] = r.Deep with { ParentId = Mine };
+            return "do";
+        };
+        var done = await r.Run(r.Binned.Id, r.Deep.Id);
+        Assert.Empty(r.Grid.PurgedOutside);
+        Assert.True(r.Grid.Items.ContainsKey(r.Deep.Id));
+        Assert.Equal("changed", done.Reason);
+    }
+
+    [Fact]
+    public async Task What_is_in_a_folder_moved_out_while_the_delete_runs_is_not_deleted()
+    {
+        var r = new Rig();
+        int sends = 0;
+        r.Grid.Next = () =>
+        {
+            if (++sends == 1)
+                r.Grid.Folders[Old] = r.Grid.Folders[Old] with { ParentId = Mine };
+            return "do";
+        };
+        var done = await r.Run(Everything(r));
+        Assert.Empty(r.Grid.PurgedOutside);
+        Assert.True(r.Grid.Items.ContainsKey(r.Deep.Id));
+        Assert.True(r.Grid.Folders.ContainsKey(OldSub));
+        Assert.Equal("changed", done.Reason);
+    }
+
+    [Fact]
+    public async Task What_the_Trash_no_longer_holds_leaves_the_view()
+    {
+        var r = new Rig();
+        r.ReadAll();
+        r.Grid.Items.Remove(r.Binned.Id);
+        var done = await r.Run(Everything(r));
+        Assert.Equal(new[] { r.Binned.Id }, done.Missing);
+        r.Model.ApplyPurge(done);
+        Assert.Null(r.Model.Item(r.Binned.Id));
+    }
+
+    [Fact]
+    public void A_Trash_that_never_answers_is_given_up()
+    {
+        var r = new Rig();
+        var now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var purge = new TrashPurge(() => now);
+        Assert.True(purge.Begin(r.Model, null, r.Clipboard).Done);
+        Assert.Null(purge.Poll(r.Model, r.Clipboard, None));
+        now += TrashPurge.ReadLimit + TimeSpan.FromSeconds(1);
+        Assert.Equal("inventory.trash_unread", purge.Poll(r.Model, r.Clipboard, None));
+        Assert.Equal(TrashStage.None, purge.Stage);
+    }
+
+    [Fact]
+    public void A_moved_folder_the_library_still_files_elsewhere_is_listed_where_the_grid_lists_it()
+    {
+        var moved = F(Old, Root, "Old");   // the answer lists it under Mine; the library's store still says it is under the root
+        var read = PasteRead.From(Mine, [moved], []);
+        Assert.Equal(Mine, Assert.Single(read.Folders).ParentId);
+    }
+
+    [Fact]
+    public void A_folder_links_target_listed_with_the_link_is_not_this_folders()
+    {
+        var link = I(1, Mine, "link", ItemKind.LinkFolder, link: Old);
+        var read = PasteRead.From(Mine, [F(Old, Root, "Old")], [link]);
+        Assert.Empty(read.Folders);
+        Assert.Equal(2, read.Listed);
     }
 
     // ---------------- copying what may not be copied ----------------

@@ -21,6 +21,13 @@ public sealed class TrashPurge
     private HashSet<Guid> _shown = new();           // what the question is about
     private long _nextRequest;
     private long _pending;
+    private DateTimeOffset _since;
+
+    /// <summary>How long the Trash may take to be read before it counts as not read.</summary>
+    public static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(60);
+    private readonly Func<DateTimeOffset> _clock;
+
+    public TrashPurge(Func<DateTimeOffset>? clock = null) => _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
     public TrashStage Stage { get; private set; }
     /// <summary>How many items and folders the question is about.</summary>
@@ -100,6 +107,7 @@ public sealed class TrashPurge
             return new ClipboardResult(false, why);
         One = one ?? Guid.Empty;
         Stage = TrashStage.Reading;
+        _since = _clock();
         var cof = m.FolderOfKind(FolderKind.CurrentOutfit);
         foreach (var folder in new[] { TrashOf(m), cof })
             if (folder != Guid.Empty && _read.Add(folder))
@@ -128,7 +136,7 @@ public sealed class TrashPurge
             waiting |= state == FolderLoad.Loading;
         }
         if (waiting)
-            return null;
+            return _clock() - _since > ReadLimit ? Refuse("inventory.trash_unread") : null;
         Guid? one = Whole ? null : One;
         if (WhyNot(m, one, clipboard, worn) is { } why)
             return Refuse(why);
