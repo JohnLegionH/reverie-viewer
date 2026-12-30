@@ -6,7 +6,19 @@ using Viewer.Core.Inventory;
 namespace Viewer.Core.Protocol;
 
 /// <summary>A folder as the grid answered for it just now.</summary>
-internal sealed record PasteRead(IReadOnlyList<InventoryFolderData> Folders, IReadOnlyList<InventoryItemData> Items);
+internal sealed record PasteRead(IReadOnlyList<InventoryFolderData> Folders, IReadOnlyList<InventoryItemData> Items)
+{
+    /// <summary>How many entries the grid's answer listed, those that live elsewhere included.</summary>
+    public int Listed { get; init; } = Folders.Count + Items.Count;
+
+    /// <summary>A folder's contents from the grid's answer.</summary>
+    public static PasteRead From(Guid folder, IReadOnlyList<InventoryFolderData> folders, IReadOnlyList<InventoryItemData> items) =>
+        // a grid may list a link's target beside the link (stock OpenSim does); it lives elsewhere and is not this folder's
+        new(folders.Where(f => f.ParentId == folder).ToList(), items.Where(i => i.ParentId == folder).ToList())
+        {
+            Listed = folders.Count + items.Count,
+        };
+}
 
 /// <summary>The grid-facing steps of a paste, so their order and what a silent grid leads to can be tested without one.
 /// Nothing here can remove anything.</summary>
@@ -49,6 +61,7 @@ internal sealed class PasteSequence
     private readonly Func<TimeSpan, Task> _delay;
     private readonly Func<InventoryItemData, bool> _mayCopy;
     private readonly Action<Exception>? _onError;
+    private int _leftOut;   // items a folder copy passed over because they may not be copied
 
     public PasteSequence(IPasteOps ops, Func<InventoryItemData, bool> mayCopy, Func<TimeSpan, Task>? delay = null, Action<Exception>? onError = null)
     {
@@ -65,6 +78,7 @@ internal sealed class PasteSequence
     public async Task<InventoryPasteFinished> RunAsync(long request, PasteKind kind, Guid destination, IReadOnlyList<PasteEntry> entries, IReadOnlyDictionary<Guid, string> folderNames)
     {
         var done = new List<Guid>();
+        _leftOut = 0;
         var touched = new List<Guid> { destination };
         string reason = "";
         foreach (var entry in entries)
@@ -88,7 +102,7 @@ internal sealed class PasteSequence
                 break;
             done.Add(entry.Id);
         }
-        return new InventoryPasteFinished(request, kind, destination, done, entries.Count, reason, touched);
+        return new InventoryPasteFinished(request, kind, destination, done, entries.Count, reason, touched, _leftOut);
     }
 
     private async Task<string> MoveAsync(PasteEntry entry, Guid destination)
@@ -168,7 +182,9 @@ internal sealed class PasteSequence
                     && (await LinkAsync(new PasteEntry(target, item.Kind == ItemKind.LinkFolder), into).ConfigureAwait(false)).Length > 0)
                     return false;
             }
-            else if (_mayCopy(item) && !await _grid.CopyItemAsync(item.Id, into).ConfigureAwait(false))
+            else if (!_mayCopy(item))
+                _leftOut++;
+            else if (!await _grid.CopyItemAsync(item.Id, into).ConfigureAwait(false))
                 return false;
         }
         foreach (var (name, sub) in source.Subfolders)

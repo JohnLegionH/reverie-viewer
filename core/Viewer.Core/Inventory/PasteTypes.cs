@@ -18,4 +18,4 @@ public sealed record PasteEntry(Guid Id, bool IsFolder, bool AsLink = false);
 /// <param name="Reason">Empty when every entry was confirmed; else <c>not_confirmed</c>, <c>incomplete_copy</c> or <c>failed</c>.</param>
 /// <param name="Touched">Folders something was put in or asked to be put in; they are read again.</param>
 public sealed record InventoryPasteFinished(long Request, PasteKind Kind, Guid Destination, IReadOnlyList<Guid> Done, int Asked,
-    string Reason, IReadOnlyList<Guid> Touched) : TransportEvent;
+    string Reason, IReadOnlyList<Guid> Touched, int LeftOut = 0) : TransportEvent;

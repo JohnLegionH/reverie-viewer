@@ -723,6 +723,9 @@ internal sealed partial class LmvTransport : Viewer.Core.Inventory.IInventoryReq
             case PasteInventoryCommand paste:
                 _ = Task.Run(() => PasteAsync(paste));
                 break;
+            case PurgeInventoryCommand purge:
+                _ = Task.Run(() => PurgeAsync(purge));
+                break;
             case ChangeOutfitCommand or SaveOutfitCommand or RebuildLookCommand:
                 ExecuteOutfitCommand(command);
                 break;

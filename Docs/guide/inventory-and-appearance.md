@@ -88,7 +88,7 @@ A folder cannot go inside itself. A worn item cannot go to the Trash.
 Right-click for **Cut**, **Copy**, **Paste** and **Paste as link**, or press Ctrl+X, Ctrl+C and Ctrl+V while the list has the keyboard. In a text box those keys act on the text. Cut and copy take every selected row, folders included. Paste goes into the folder you right-clicked, or into the folder of the item you right-clicked.
 
 - A cut row is shown faded and stays where it is until you paste it. If the grid does not confirm a paste, Reverie says so and nothing is removed.
-- An item you may not copy can be cut but not copied. System folders and worn things cannot be cut.
+- An item you may not copy can be cut. It can also be copied, but only to **Paste as link**; plain **Paste** stays grey. A copied folder leaves such items out and says how many. System folders and worn things cannot be cut.
 - You can copy from the Library but not change it. Nothing can be pasted into the Trash, or a folder into itself.
 - The clipboard empties when a different account logs in.
 
@@ -98,7 +98,12 @@ Right-click for **Cut**, **Copy**, **Paste** and **Paste as link**, or press Ctr
 2. Press **Move to Trash**, or right-click it and choose it.
 3. A bar under the tree asks "Move ... to the Trash?". Press **Move to Trash** to confirm, or **Cancel**.
 
-Reverie cannot empty the Trash yet. Use another viewer for that.
+Things in the Trash can be deleted for good. **This cannot be undone.**
+
+1. Right-click the **Trash** folder and choose **Empty Trash**, or right-click one thing inside it and choose **Delete**.
+2. Reverie reads the Trash, then a bar under the tree says how many items and folders will go. **Cancel** has the keyboard. Press **Empty Trash** or **Delete** to go ahead.
+
+It is refused if the Trash cannot be read in full, or if a system folder, a worn item or something cut and not yet pasted is inside. Anything the grid does not confirm as gone stays shown, and the window says so.
 
 ### The right-click menu
 
@@ -318,7 +323,6 @@ The window has the switch and the set list at the top, and two tabs below them. 
 
 ## Not in Reverie yet
 
-- Emptying the Trash, and copy and paste in the inventory (the cheat sheet lists more).
 - An editor for Alpha, Tattoo and Universal items.
 
 See also [Keyboard shortcuts](keyboard-shortcuts.md) and [Fixing problems](fixing-problems.md).

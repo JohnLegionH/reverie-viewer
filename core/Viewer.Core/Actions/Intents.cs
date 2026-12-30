@@ -17,7 +17,7 @@ public enum ActionKind
     GroupChatJoin, GroupChatLeave, GroupMessage, ActiveGroup, ActiveTitle, GroupNoticeAnswer,
     TeleportHandle, TeleportCancel, TeleportLureAnswer, TeleportOffer,
     SetHome, TeleportRequest,
-    InventoryFolderCreate, LandmarkCreate, InventoryFolderRename, InventoryFolderMove, InventoryFolderTrash, InventoryPaste, OutfitChange, OutfitSave,
+    InventoryFolderCreate, LandmarkCreate, InventoryFolderRename, InventoryFolderMove, InventoryFolderTrash, InventoryPaste, InventoryPurge, OutfitChange, OutfitSave,
     WearableSave, WearableSaveAs,
     Mute, Unmute,
     Grab, Release, SitGround, ObjectProperties, Take, ParcelInfo,

@@ -47,9 +47,15 @@ internal sealed partial class LmvTransport
             var inv = _t._client.Inventory;
             var owner = held.OwnerID == UUID.Zero ? _t.OwnerOf(folder) : held.OwnerID;
             List<InventoryBase>? answer = null;
-            bool failed = false;
+            bool failed = false, answered = false;
             // the library answers a request that failed with an empty list, and says so only in this event
-            void Heard(object? sender, FolderUpdatedEventArgs e) => failed |= e.FolderID == held.UUID && !e.Success;
+            void Heard(object? sender, FolderUpdatedEventArgs e)
+            {
+                if (e.FolderID != held.UUID)
+                    return;
+                failed |= !e.Success;
+                answered |= e.Success;
+            }
             inv.FolderUpdated += Heard;
             try
             {
@@ -64,7 +70,7 @@ internal sealed partial class LmvTransport
             {
                 inv.FolderUpdated -= Heard;
             }
-            if (failed || answer is null)
+            if (failed || !answered || answer is null)
                 return null;
             // from the answer itself: the library's store does not move a folder it already holds to where an answer lists it
             var folders = new List<InventoryFolderData>();
@@ -74,7 +80,7 @@ internal sealed partial class LmvTransport
                 if (child is InventoryFolder f) folders.Add(ToFolder(f));
                 else if (child is InventoryItem i && !_t._removedLinks.IsRemoved(i.UUID.Guid)) items.Add(ToItem(i));
             }
-            return new PasteRead(folders, items);
+            return PasteRead.From(folder, folders, items);
         }
 
         public async Task<bool> CopyItemAsync(Guid item, Guid folder)

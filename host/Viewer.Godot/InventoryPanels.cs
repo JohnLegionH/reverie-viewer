@@ -693,7 +693,8 @@ public partial class InventoryPanel : VBoxContainer
             case 4: OnWear(); break; case 5: OnAdd(); break; case 6: OnTakeOff(); break; case 7: OnAttachMenu(); break; case 8: OnDetach(); break;
             case 9: if (CanOpen(_selected)) OpenRequested?.Invoke(_selected); break;
             case PropertiesEntry: OnProperties(); break;
-            case CutEntry: OnCut(); break; case CopyEntry: OnCopy(); break; case PasteEntryId: OnPaste(); break; case PasteLinkEntry: OnPasteLink(); break; } };
+            case CutEntry: OnCut(); break; case CopyEntry: OnCopy(); break; case PasteEntryId: OnPaste(); break; case PasteLinkEntry: OnPasteLink(); break;
+            case EmptyTrashEntry: OnEmptyTrash(); break; case DeleteEntry: OnDelete(); break; } };
         AddChild(Context);
         Bind(null, null);
     }
@@ -781,6 +782,8 @@ public partial class InventoryPanel : VBoxContainer
         if (!ReferenceEquals(model, _model))
         {
             Clipboard.SessionEnded();
+            Purge.SessionEnded();
+            HideConfirm();
             Search.Clear();   // another account does not see what this one searched for
             ApplyRecentFilter(RecentFilter.Default);
         }
@@ -788,6 +791,7 @@ public partial class InventoryPanel : VBoxContainer
             _model.Changed -= MarkDirty;
         _model = model;
         _submit = submit;
+        _wornObjects = wornObjects;
         if (model is null)
         {
             _view = null;
@@ -836,6 +840,7 @@ public partial class InventoryPanel : VBoxContainer
         // four times a second, and nothing is drawn while the window is hidden
         long now = (long)Time.GetTicksMsec();
         PollWorn(now);
+        PollPurge();
         if (!_gate.Due(now, _dirty, _modelDirty, IsVisibleInTree() || !_drawn))   // the first draw after a bind happens even hidden: it asks for the folders
             return;
         _dirty = _modelDirty = false;
@@ -1219,11 +1224,102 @@ public partial class InventoryPanel : VBoxContainer
         Context.SetItemDisabled(Context.GetItemIndex(PasteLinkEntry), _model is null || _submit is null || Clipboard.WhyNotPasteLink(_model, _selected) is not null);
         Context.SetItemDisabled(Context.GetItemIndex(PropertiesEntry), !HasProperties(_selected));   // an item has properties, a folder none
         Context.SetItemDisabled(Context.GetItemIndex(10), _view is null || (_selected != Guid.Empty && _model?.IsInLibrary(_selected) == true));
+        TrashInMenu();
+    }
+
+    // ---------------- Empty Trash and Delete ----------------
+
+    /// <summary>The window's permanent delete: nothing goes to the grid before the question is answered.</summary>
+    public TrashPurge Purge { get; } = new();
+
+    private IReadOnlySet<Guid> WornNow() =>
+        _model is { } m ? Viewer.Shell.Outfit.WornList.Items(m, _wornObjects?.Invoke() ?? new HashSet<Guid>()).ToHashSet() : new HashSet<Guid>();
+
+    private Func<IReadOnlySet<Guid>>? _wornObjects;
+
+    // the Trash folder's row offers Empty Trash; a row inside the Trash offers Delete
+    private void TrashInMenu()
+    {
+        Guid trash = _model?.FolderOfKind(FolderKind.Trash) ?? Guid.Empty;
+        bool empty = trash != Guid.Empty && _selected == trash;
+        bool delete = trash != Guid.Empty && _selected != Guid.Empty && _model!.IsDescendantOf(_selected, trash);
+        Entry(EmptyTrashEntry, empty, "inventory.button.empty_trash",
+            _submit is null || (_model!.LoadState(trash) == FolderLoad.Loaded && !_model.ChildItems(trash).Any() && !_model.ChildFolders(trash).Any()));
+        Entry(DeleteEntry, delete, "inventory.button.delete", _submit is null || ActOn().Count != 1);
+
+        void Entry(int id, bool show, string key, bool off)
+        {
+            int at = Context.GetItemIndex(id);
+            if (show && at < 0)
+                Context.AddItem(_strings.Get(key), id);
+            else if (!show && at >= 0)
+                Context.RemoveItem(at);
+            if (show)
+                Context.SetItemDisabled(Context.GetItemIndex(id), off || Purge.Stage == TrashStage.Deleting);
+        }
+    }
+
+    public void OnEmptyTrash() => BeginPurge(null);
+
+    public void OnDelete()
+    {
+        if (_selected != Guid.Empty && ActOn().Count == 1)
+            BeginPurge(_selected);
+    }
+
+    private void BeginPurge(Guid? one)
+    {
+        if (_model is null || _submit is null)
+            return;
+        CancelConfirm();
+        var begun = Purge.Begin(_model, one, Clipboard);
+        if (!begun.Done)
+        {
+            ShowRefusal(begun.Code ?? "other");
+            return;
+        }
+        NoticeLabel.Text = _strings.Get("inventory.purge.reading");
+        PollPurge();
+    }
+
+    // while the Trash is being read: the question once it is here, or why not
+    internal void PollPurge()
+    {
+        if (_model is null || Purge.Stage != TrashStage.Reading)
+            return;
+        if (Purge.Poll(_model, Clipboard, WornNow()) is { } why)
+            ShowRefusal(why);
+        else if (Purge.Stage == TrashStage.Asking)
+        {
+            NoticeLabel.Text = string.Empty;
+            AskPurge();
+        }
+    }
+
+    private void AskPurge()
+    {
+        string name = _model?.Folder(Purge.One)?.Name ?? _model?.Item(Purge.One)?.Name ?? "";
+        ConfirmText.Text = Purge.Whole
+            ? _strings.Get("inventory.confirm.empty_trash", Purge.Count)
+            : _strings.Get("inventory.confirm.delete", name, Purge.Count);
+        ConfirmBar.AccessibilityName = ConfirmText.AccessibilityName = _strings.Get("inventory.confirm.delete_bar");
+        ConfirmYes.Text = ConfirmYes.AccessibilityName = _strings.Get(Purge.Whole ? "inventory.button.empty_trash" : "inventory.button.delete");
+        ConfirmBar.Visible = true;
+        ConfirmNo.GrabFocus();   // Enter or Space right after the question keeps everything
+    }
+
+    /// <summary>The grid's side of a permanent delete is over.</summary>
+    public void ShowPurge(InventoryPurgeFinished done)
+    {
+        Clipboard.Forget(done.GoneItems.Concat(done.GoneFolders).ToList());
+        var notice = Purge.Finished(done);
+        _dirty = true;
+        NoticeLabel.Text = notice is null ? string.Empty : _strings.Get(notice.Key, notice.Done, notice.Asked);
     }
 
     // ---------------- cut, copy and paste ----------------
 
-    internal const int CutEntry = 12, CopyEntry = 13, PasteEntryId = 14, PasteLinkEntry = 15;
+    internal const int CutEntry = 12, CopyEntry = 13, PasteEntryId = 14, PasteLinkEntry = 15, EmptyTrashEntry = 16, DeleteEntry = 17;
     private const float CutAlpha = 0.55f;
 
     /// <summary>The rows a cut or a copy takes: every selected row.</summary>
@@ -1360,6 +1456,7 @@ public partial class InventoryPanel : VBoxContainer
             ShowRefusal(why);
             return;
         }
+        CancelConfirm();
         _pendingTrash = _selected;
         string name = _model?.Folder(_selected)?.Name ?? _model?.Item(_selected)?.Name ?? "";
         ConfirmText.Text = _strings.Get("inventory.confirm.question", name);
@@ -1368,6 +1465,24 @@ public partial class InventoryPanel : VBoxContainer
 
     private void OnConfirmYes()
     {
+        if (Purge.Stage == TrashStage.Asking)
+        {
+            if (_model is null || _submit is null)
+                return;
+            var answer = Purge.Confirm(_model, Clipboard, WornNow(), _submit);
+            if (answer.Code == "inventory.trash_changed")
+            {
+                AskPurge();
+                ShowRefusal(answer.Code);
+                return;
+            }
+            HideConfirm();
+            if (answer.Done)
+                NoticeLabel.Text = _strings.Get("inventory.purge.working");
+            else
+                ShowRefusal(answer.Code ?? "other");
+            return;
+        }
         var id = _pendingTrash;
         CancelConfirm();
         if (_actions is not null && id != Guid.Empty)
@@ -1378,8 +1493,19 @@ public partial class InventoryPanel : VBoxContainer
 
     private void CancelConfirm()
     {
+        if (Purge.Stage == TrashStage.Reading)
+            NoticeLabel.Text = string.Empty;
+        Purge.Cancel();
+        HideConfirm();
+    }
+
+    private void HideConfirm()
+    {
         _pendingTrash = Guid.Empty;
         ConfirmBar.Visible = false;
+        // the bar is shared: its words go back to the move to the Trash
+        ConfirmBar.AccessibilityName = ConfirmText.AccessibilityName = _strings.Get("inventory.confirm.bar");
+        ConfirmYes.Text = ConfirmYes.AccessibilityName = _strings.Get("inventory.confirm.yes");
     }
 
     /// <summary>Wears the selected item (replacing what it replaces), or the selected outfit folder.</summary>

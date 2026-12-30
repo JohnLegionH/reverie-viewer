@@ -1135,6 +1135,10 @@ public sealed class ViewerSession : IDisposable
             case Viewer.Core.Inventory.InventoryPasteFinished pasted:
                 PasteFinished(pasted);
                 break;
+            case Viewer.Core.Inventory.InventoryPurgeFinished purged:
+                Inventory.ApplyPurge(purged);
+                PurgeDone?.Invoke(purged);
+                break;
             case Viewer.Core.Appearance.WearableSaveFinished saved:
                 EditedItemSaved(saved);
                 break;
@@ -1180,6 +1184,9 @@ public sealed class ViewerSession : IDisposable
 
     /// <summary>How many outfit commands have finished in this session.</summary>
     public int OutfitResults => Volatile.Read(ref _outfitResults);
+
+    /// <summary>A permanent delete has run its course (raised on a worker thread).</summary>
+    public event Action<Viewer.Core.Inventory.InventoryPurgeFinished>? PurgeDone;
 
     /// <summary>A paste has run its course (raised on a worker thread).</summary>
     public event Action<Viewer.Core.Inventory.InventoryPasteFinished>? PasteDone;

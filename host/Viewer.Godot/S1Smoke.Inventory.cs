@@ -184,6 +184,75 @@ public partial class S1Smoke
             if (!panel.Clipboard.Ids.SequenceEqual(held)) problems.Add("Ctrl+C in the search field took an inventory row");
             model.Focus.OnEscape();
 
+            // a right press on one of several selected rows keeps them all; on any other row the selection starts again there
+            var sent = submitted.OfType<InventoryPasteIntent>().LastOrDefault();
+            if (sent is not null)
+                panel.ShowPaste(new InventoryPasteFinished(sent.Request, sent.PasteKind, sent.DestinationId, sent.Entries.Select(e => e.Id).ToList(),
+                    sent.Entries.Count, "", new List<Guid>()));
+            panel.TreeView.Added.Clear();
+            for (int i = 0; i < 3; i++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            async Task RightPress(Guid row)
+            {
+                var line = Flatten(panel.TreeView.GetRoot()).First(t => InventoryTree.IdOf(t) == row);
+                panel.TreeView.ScrollToItem(line);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                var at = panel.TreeView.GetGlobalTransformWithCanvas() * panel.TreeView.GetItemAreaRect(line).GetCenter();
+                GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Position = at, GlobalPosition = at, Pressed = true }, true);
+                GetViewport().PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Position = at, GlobalPosition = at, Pressed = false }, true);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                panel.Context.Hide();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            SelectRow(panel, tex);
+            panel.TreeView.Added.Add(textures);
+            panel.TreeView.MarkAdded();
+            await RightPress(textures);
+            if (!panel.TreeView.SelectedIds().OrderBy(x => x).SequenceEqual(new[] { textures, tex }.OrderBy(x => x)))
+                problems.Add($"a right press on a selected row left {panel.TreeView.SelectedIds().Count} rows selected, not 2");
+            await Task.Delay(400);   // past the time in which a press counts as the one that closed the menu
+            await RightPress(root);
+            if (!panel.TreeView.SelectedIds().SequenceEqual(new[] { root })) problems.Add("a right press on another row did not start the selection again");
+
+            // Empty Trash: offered on the Trash folder only, asks with the count, Cancel has the focus
+            void AnswerAsked()
+            {
+                while (requests.Count > 0)
+                {
+                    var f = requests[0];
+                    requests.RemoveAt(0);
+                    inv.Apply(new InventoryFolderFetched(f, true, 3, -1, inv.ChildFolders(f).ToList(), inv.ChildItems(f).ToList()));
+                }
+            }
+            async Task ChooseEmptyTrash()
+            {
+                AnswerAsked();
+                panel.PrepareRowMenu(trash);
+                panel.Context.EmitSignal(PopupMenu.SignalName.IdPressed, (long)InventoryPanel.EmptyTrashEntry);
+                for (int i = 0; i < 6 && !panel.ConfirmBar.Visible; i++)
+                {
+                    AnswerAsked();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+            }
+            panel.PrepareRowMenu(textures);
+            if (panel.Context.GetItemIndex(InventoryPanel.EmptyTrashEntry) >= 0 || panel.Context.GetItemIndex(InventoryPanel.DeleteEntry) >= 0)
+                problems.Add("a row outside the Trash offers a permanent delete");
+            await ChooseEmptyTrash();
+            if (!panel.ConfirmBar.Visible) problems.Add($"Empty Trash did not ask: {panel.NoticeLabel.Text}");
+            if (!panel.ConfirmNo.HasFocus()) problems.Add("Cancel does not have the focus");
+            if (!panel.ConfirmText.Text.Contains(panel.Purge.Count.ToString()) || panel.Purge.Count == 0) problems.Add($"the question says '{panel.ConfirmText.Text}'");
+            GetViewport().PushInput(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = true });
+            GetViewport().PushInput(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = false });
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (panel.ConfirmBar.Visible || submitted.OfType<InventoryPurgeIntent>().Any()) problems.Add("Enter at the question did not cancel it");
+            panel.PrepareRowMenu(mine);
+            if (panel.Context.GetItemIndex(InventoryPanel.DeleteEntry) < 0) problems.Add("a row inside the Trash offers no Delete");
+            await ChooseEmptyTrash();
+            panel.ConfirmYes.EmitSignal(Button.SignalName.Pressed);
+            if (!submitted.OfType<InventoryPurgeIntent>().Any(p => p.Confirmed && p.Ids.Contains(mine) && !p.Ids.Contains(tex))) problems.Add("yes did not ask to delete what is in the Trash");
+            if (panel.ConfirmBar.Visible || panel.ConfirmYes.Text != panel.ConfirmYes.AccessibilityName) problems.Add("the question stayed up after yes");
+
             // the search takes the keyboard from the avatar
             panel.Search.GrabFocus();
             for (int i = 0; i < 3; i++)

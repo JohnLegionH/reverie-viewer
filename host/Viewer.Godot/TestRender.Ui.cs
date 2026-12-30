@@ -43,6 +43,49 @@ public partial class TestRender
             panel.TreeView.HoldCue(new Viewer.Shell.Inventory.DropCue(note, G(13)));
     }
 
+    /// <summary>The Empty Trash question: a Trash with a folder and two things in it, read by the window when the menu entry is chosen.</summary>
+    private static void ExampleEmptyTrash(InventoryPanel panel)
+    {
+        Guid G(int n) => new($"00000000-0000-4000-8000-{n:D12}");
+        Guid owner = G(1), root = G(2), libraryOwner = G(3), libraryRoot = G(4), trash = G(10), old = G(11);
+        var asked = new List<Guid>();
+        var model = new Viewer.Core.Inventory.InventoryModel((f, _) => asked.Add(f));
+        model.Apply(new Viewer.Core.Inventory.InventorySkeletonReceived(owner, root, libraryOwner, libraryRoot,
+            new[]
+            {
+                new Viewer.Core.Inventory.InventoryFolderData(root, Guid.Empty, "My Inventory", Viewer.Core.Inventory.FolderKind.Root, 1),
+                new Viewer.Core.Inventory.InventoryFolderData(trash, root, "Trash", Viewer.Core.Inventory.FolderKind.Trash, 1),
+                new Viewer.Core.Inventory.InventoryFolderData(old, trash, "Old things", Viewer.Core.Inventory.FolderKind.None, 1),
+            },
+            new[] { new Viewer.Core.Inventory.InventoryFolderData(libraryRoot, Guid.Empty, "Library", Viewer.Core.Inventory.FolderKind.Root, 1, 0) }));
+        Viewer.Core.Inventory.InventoryItemData Item(int n, Guid parent, string name) =>
+            new(G(n), parent, name, Viewer.Core.Inventory.ItemKind.Notecard, 7, 7, 0, null);
+        void Answer()
+        {
+            while (asked.Count > 0)
+            {
+                var id = asked[0];
+                asked.RemoveAt(0);
+                var items = id == trash ? new[] { Item(20, trash, "Draft note") } : id == old ? new[] { Item(21, old, "Old note") } : Array.Empty<Viewer.Core.Inventory.InventoryItemData>();
+                var folders = id == trash ? new[] { model.Folder(old)! } : id == root ? new[] { model.Folder(trash)! } : Array.Empty<Viewer.Core.Inventory.InventoryFolderData>();
+                model.Apply(new Viewer.Core.Inventory.InventoryFolderFetched(id, true, 2, -1, folders, items));
+            }
+        }
+        panel.Bind(model, _ => new ActionResult(ActionStatus.Sent));
+        panel.Expand(root);
+        model.EnsureLoaded(root);
+        Answer();
+        panel.Expand(trash);
+        panel.Rebuild();
+        panel.PrepareRowMenu(trash);
+        panel.OnEmptyTrash();
+        for (int i = 0; i < 4 && panel.Purge.Stage == Viewer.Shell.Inventory.TrashStage.Reading; i++)
+        {
+            Answer();
+            panel.PollPurge();
+        }
+    }
+
     /// <summary>The inventory scene with two objects the outfit links to: one on the avatar, and one that has had its time to arrive
     /// and did not, so the picture shows both labels.</summary>
     private static void ExampleInventoryNotAttached(InventoryPanel panel)
@@ -92,7 +135,7 @@ public partial class TestRender
     /// <summary>The scene names --tr-ui accepts: the in-world frame and each window on its own.</summary>
     public static readonly string[] UiScenes =
     [
-        "inworld", "inventory", "inventory-150", "inventory-200", "inventory-notattached", "inventory-notattached-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
+        "inworld", "inventory", "inventory-150", "inventory-200", "inventory-notattached", "inventory-notattached-200", "inventory-emptytrash", "inventory-emptytrash-200", "itemproperties", "itemproperties-150", "itemproperties-200", "outfits", "people", "people-150", "people-200", "people-nearby", "people-nearby-150", "people-nearby-200", "people-rows", "people-rows-150", "people-rows-200", "conversations", "map", "minimap", "teleport", "notifications", "scriptdialog",
         "permission", "inspect", "land", 
         "preferences", "preferences-150", "preferences-200", "preferences-general", "preferences-general-150", "preferences-general-200", "preferences-general-nametags", "preferences-general-nametags-150", "preferences-general-nametags-200", "preferences-chat", "preferences-chat-150", "preferences-chat-200", "preferences-interface-colors", "preferences-interface-colors-150", "preferences-interface-colors-200", "preferences-interface-size", "preferences-interface-size-150", "preferences-interface-size-200", "preferences-graphics", "preferences-graphics-150", "preferences-graphics-200", "preferences-graphics-advanced", "preferences-graphics-advanced-150", "preferences-graphics-advanced-200", "preferences-sound", "preferences-sound-150", "preferences-sound-200", "preferences-sound-media", "preferences-sound-media-150", "preferences-sound-media-200", "preferences-sound-viewer", "preferences-sound-viewer-150", "preferences-sound-viewer-200", "preferences-sound-chat", "preferences-sound-chat-150", "preferences-sound-chat-200", "preferences-sound-world", "preferences-sound-world-150", "preferences-sound-world-200", "preferences-cache", "preferences-cache-150", "preferences-cache-200", "preferences-moveview", "preferences-moveview-150", "preferences-moveview-200", "preferences-moveview-movement", "preferences-moveview-movement-150", "preferences-moveview-movement-200", "preferences-moveview-mouselook", "preferences-moveview-mouselook-150", "preferences-moveview-mouselook-200", "preferences-privacy", "preferences-privacy-150", "preferences-privacy-200", "preferences-building", "preferences-building-150", "preferences-building-200", "preferences-building-surface", "preferences-building-surface-150", "preferences-building-surface-200", "preferences-building-owner", "preferences-building-owner-150", "preferences-building-owner-200", "reconnect", "login", "appearance", "appearance-shape", "appearance-shirt", "personal", "personal-150", "personal-200", "build",
         "build-look", "build-media", "build-media-150", "build-media-200", "media-settings", "media-settings-150", "media-settings-200", "media-settings-sites", "media-settings-sites-150", "media-settings-sites-200", "build-search", "build-create", "build-object", "build-150", "build-200", "build-contents-150", "build-contents-200", "build-look-150", "build-look-200", "build-placement", "build-placement-150", "build-placement-200", "build-create-150", "build-create-200", "build-object-150", "build-object-200", "build-features", "build-features-150", "build-features-200", "build-arrange", "build-arrange-150", "build-arrange-200", "colourpicker", "script", "script-error", "script-readonly", "script-engine", "script-engine-on", "script-engine-early", "script-engine-nosave", "script-engine-slua", "script-sl", "commandlist", "commandlist-search", "commandlist-setting",
@@ -799,7 +842,7 @@ public partial class TestRender
                 open = scene switch
                 {
                     "inworld" => "",
-                    "inventory" or "newmenu" or "inventory-notattached" => InventoryFeature.FloaterId,
+                    "inventory" or "newmenu" or "inventory-notattached" or "inventory-emptytrash" => InventoryFeature.FloaterId,
                     "itemproperties" => ItemPropertiesFeature.FloaterId,
                     "outfits" => OutfitFeature.FloaterId,
                     "people" or "people-nearby" or "people-rows" => PeopleFeature.PeopleId,
@@ -863,6 +906,14 @@ public partial class TestRender
             cameraShown?.PreciseButton.EmitSignal(BaseButton.SignalName.Pressed);   // the person's click on "Use precise controls"
         }
         await Frames(10);
+        if (scene == "inventory-emptytrash")
+        {
+            var trashPanel = shell.FindChildren("*", "", true, false).OfType<InventoryPanel>().First();
+            ExampleEmptyTrash(trashPanel);
+            await Frames(4);
+            if (!trashPanel.ConfirmBar.Visible || !trashPanel.ConfirmNo.HasFocus())
+                _failures.Add($"{scene}@{pct}: the question is not up with Cancel focused: {trashPanel.NoticeLabel.Text}");
+        }
         if (hoverShown is not null)
         {
             // an example height in a region that takes it; "hover-off" is a region that does not, where each greyed control says why

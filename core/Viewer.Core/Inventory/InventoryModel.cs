@@ -406,6 +406,14 @@ public sealed class InventoryModel
             Invalidate(folder);
     }
 
+    /// <summary>Takes in the end of a permanent delete: only what the grid confirmed gone is taken off.</summary>
+    public void ApplyPurge(InventoryPurgeFinished done)
+    {
+        Apply(new InventoryChanged(Array.Empty<InventoryFolderData>(), Array.Empty<InventoryItemData>(), done.GoneFolders, done.GoneItems));
+        foreach (var folder in done.Touched)
+            Invalidate(folder);
+    }
+
     /// <summary>Shows a change the grid has been sent but may not have applied yet: a folder's new name, an item's new description.</summary>
     public void ShowLocally(InventoryChanged change)
     {

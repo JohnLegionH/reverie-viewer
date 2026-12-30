@@ -136,3 +136,26 @@ public sealed record InventoryPasteIntent(long Request, Viewer.Core.Inventory.Pa
 
     internal override TransportCommand? ToCommand() => new PasteInventoryCommand(Request, PasteKind, DestinationId, Entries, FolderNames);
 }
+
+/// <summary>Deletes for good things in the Trash. A protected action: refused unless <paramref name="Confirmed"/>, and it
+/// cannot be undone.</summary>
+public sealed record InventoryPurgeIntent(long Request, Guid TrashFolderId, IReadOnlyList<Guid> Ids, bool Confirmed) : ActionIntent
+{
+    public override ActionKind Kind => ActionKind.InventoryPurge;
+
+    public override IReadOnlyList<ActionIssue> Validate()
+    {
+        var issues = new List<ActionIssue>();
+        if (TrashFolderId == Guid.Empty)
+            issues.Add(new("inventory.no_trash"));
+        if (Ids.Count == 0 || Ids.Any(id => id == Guid.Empty))
+            issues.Add(new("inventory.trash_empty"));
+        else if (Ids.Contains(TrashFolderId))
+            issues.Add(new("inventory.same_id"));
+        if (!Confirmed)
+            issues.Add(new("inventory.not_confirmed"));
+        return issues;
+    }
+
+    internal override TransportCommand? ToCommand() => new PurgeInventoryCommand(Request, TrashFolderId, Ids);
+}

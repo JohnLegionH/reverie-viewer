@@ -9,7 +9,7 @@ using static Viewer.Core.Tests.InventoryModelTests;
 namespace Viewer.Core.Tests;
 
 /// <summary>A grid held in memory that does what a paste asks, refuses it (does nothing, says nothing) or does it late.</summary>
-internal sealed class PasteGrid : IPasteOps
+internal sealed partial class PasteGrid : IPasteOps
 {
     public readonly Dictionary<Guid, InventoryFolderData> Folders = new();
     public readonly Dictionary<Guid, InventoryItemData> Items = new();
@@ -38,7 +38,10 @@ internal sealed class PasteGrid : IPasteOps
     public void Arrive()
     {
         foreach (var change in Late.ToList())
-            change();
+        {
+            try { change(); }
+            catch (KeyNotFoundException) { }   // a grid does nothing with a request about something deleted since
+        }
         Late.Clear();
     }
 

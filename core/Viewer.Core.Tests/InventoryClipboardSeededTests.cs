@@ -9,8 +9,9 @@ using static Viewer.Core.Tests.InventoryModelTests;
 
 namespace Viewer.Core.Tests;
 
-/// <summary>Random cuts, copies, pastes, refusals, late answers and logouts, with the clipboard, the model and the paste steps
-/// together against a grid in memory. After every step no item may be lost or doubled. Each seed is its own objects.</summary>
+/// <summary>Random cuts, copies, pastes, moves to the Trash, permanent deletes, refusals, late answers and logouts, with the
+/// clipboard, the model and the paste and delete steps together against a grid in memory. After every step nothing outside the
+/// Trash may be lost and no item doubled: what is gone was deleted while it was in the Trash. Each seed is its own objects.</summary>
 public class InventoryClipboardSeededTests
 {
     private const int Steps = 400;
@@ -41,24 +42,40 @@ public class InventoryClipboardSeededTests
 
         public void Login()
         {
-            Model = new InventoryModel((_, _) => { });
+            Asked.Clear();
+            Model = new InventoryModel((folder, _) => Asked.Add(folder));
             Model.Apply(new InventorySkeletonReceived(Owner, Root, LibOwner, LibRoot, Grid.Folders.Values.ToList(),
                 new[] { F(LibRoot, Guid.Empty, "Library", FolderKind.Root) }));
             Model.Apply(new InventoryChanged(Array.Empty<InventoryFolderData>(), Grid.Items.Values.ToList(), Array.Empty<Guid>(), Array.Empty<Guid>()));
         }
 
+        public readonly List<Guid> Asked = new();
+
+        /// <summary>Answers every folder the model has asked for.</summary>
+        public void Answer()
+        {
+            for (int guard = 0; Asked.Count > 0 && guard < 1000; guard++)
+            {
+                var id = Asked[0];
+                Asked.RemoveAt(0);
+                Model.Apply(new InventoryFolderFetched(id, Grid.Folders.ContainsKey(id), 2, -1,
+                    Grid.Folders.Values.Where(f => f.ParentId == id && f.Id != id).ToList(), Grid.Items.Values.Where(i => i.ParentId == id).ToList()));
+            }
+        }
+
         /// <summary>The model is brought to what the grid has, as reading every folder would.</summary>
         public void Read()
         {
-            Model.Apply(new InventoryChanged(Grid.Folders.Values.ToList(), Grid.Items.Values.ToList(), Array.Empty<Guid>(), Array.Empty<Guid>()));
+            Model.Apply(new InventoryChanged(Grid.Folders.Values.ToList(), Grid.Items.Values.ToList(), Grid.Purged.ToList(), Grid.Purged.ToList()));
         }
 
         public void Check(string at)
         {
             foreach (var id in FirstItems)
-                Assert.True(Grid.Items.ContainsKey(id), at + ": an item is gone");
+                Assert.True(Grid.Items.ContainsKey(id) || Grid.Purged.Contains(id), at + ": an item is gone");
             foreach (var id in FirstFolders)
-                Assert.True(Grid.Folders.ContainsKey(id), at + ": a folder is gone");
+                Assert.True(Grid.Folders.ContainsKey(id) || Grid.Purged.Contains(id), at + ": a folder is gone");
+            Assert.True(Grid.PurgedOutside.Count == 0, at + ": something outside the Trash was deleted");
             foreach (var origin in FirstItems)
                 Assert.True(Grid.Origin.Count(o => o.Value == origin) == 1 + Grid.Copies.GetValueOrDefault(origin), at + ": an item is doubled");
             foreach (var folder in Grid.Folders.Keys)
@@ -73,7 +90,7 @@ public class InventoryClipboardSeededTests
             foreach (var item in Grid.Items.Values)
                 Assert.True(Grid.Folders.ContainsKey(item.ParentId), at + ": an item is out of reach");
             foreach (var id in FirstItems)
-                Assert.True(Model.Item(id) is not null, at + ": the viewer lost an item");
+                Assert.True(Model.Item(id) is not null || Grid.Purged.Contains(id), at + ": the viewer lost an item");
         }
     }
 
@@ -90,7 +107,9 @@ public class InventoryClipboardSeededTests
         var accounts = new[] { new Account(Owner), new Account(Guid.Parse("22222222-2222-3333-4444-555555555555")) };
         var account = accounts[0];
         var clipboard = new InventoryClipboard();
-        int pasted = 0, refused = 0, late = 0, logouts = 0;
+        int pasted = 0, refused = 0, late = 0, logouts = 0, emptied = 0, deleted = 0;
+        var purge = new TrashPurge();
+        var worn = new HashSet<Guid>();
 
         for (int step = 0; step < Steps; step++)
         {
@@ -106,7 +125,7 @@ public class InventoryClipboardSeededTests
             var rows = account.Model.AllFolders().Where(f => f.Id != LibRoot).Select(f => f.Id).Concat(account.Model.AllItems().Select(i => i.Id)).OrderBy(x => x).ToList();
             Guid Row() => rows[random.Next(rows.Count)];
             List<Guid> Selection() => Enumerable.Range(0, random.Next(1, 4)).Select(_ => Row()).ToList();
-            int roll = random.Next(100);
+            int roll = random.Next(130);
             string at = $"seed {seed} step {step} roll {roll}";
             if (roll < 20)
                 clipboard.Cut(account.Model, Selection());
@@ -144,6 +163,60 @@ public class InventoryClipboardSeededTests
             }
             else if (roll < 90)
                 grid.Arrive();
+            else if (roll >= 100 && roll < 115)
+            {
+                // moved to the Trash, as Move to Trash does
+                var movable = grid.Items.Keys.Concat(grid.Folders.Keys.Where(k => grid.Folders[k].Kind == FolderKind.None)).OrderBy(x => x).ToList();
+                if (movable.Count > 0)
+                {
+                    var id = movable[random.Next(movable.Count)];
+                    if (grid.Items.TryGetValue(id, out var item))
+                        grid.Items[id] = item with { ParentId = Trash };
+                    else
+                        grid.Folders[id] = grid.Folders[id] with { ParentId = Trash };
+                    account.Read();
+                }
+            }
+            else if (roll >= 115)
+            {
+                account.Read();
+                var binned = account.Model.ChildItems(Trash).Select(i => i.Id).Concat(account.Model.ChildFolders(Trash).Select(f => f.Id)).OrderBy(x => x).ToList();
+                Guid? one = roll < 122 ? null : binned.Count > 0 && roll < 127 ? binned[random.Next(binned.Count)] : Row();
+                if (purge.Begin(account.Model, one, clipboard).Done)
+                {
+                    for (int n = 0; n < 40 && purge.Stage == TrashStage.Reading; n++)
+                    {
+                        account.Answer();
+                        purge.Poll(account.Model, clipboard, worn);
+                    }
+                    InventoryPurgeIntent? asked = null;
+                    var yes = purge.Confirm(account.Model, clipboard, worn, i => { asked = (InventoryPurgeIntent)i; return new ActionResult(ActionStatus.Sent, 1, null); });
+                    if (yes.Done)
+                    {
+                        // another session takes something back out of the Trash before the delete runs
+                        var back = grid.Items.Values.Where(i => i.ParentId == Trash).Select(i => i.Id).OrderBy(x => x).ToList();
+                        if (back.Count > 0 && random.Next(4) == 0)
+                        {
+                            var id = back[random.Next(back.Count)];
+                            grid.Items[id] = grid.Items[id] with { ParentId = Root };
+                        }
+                        var finished = await new Viewer.Core.Protocol.PurgeSequence(grid, _ => Task.CompletedTask)
+                            .RunAsync(asked!.Request, asked.TrashFolderId, asked.Ids);
+                        grid.Arrive();   // a late delete is still carried out in order, before anything asked after it
+                        account.Model.ApplyPurge(finished);
+                        account.Asked.Clear();
+                        account.Answer();
+                        clipboard.Forget(finished.GoneItems.Concat(finished.GoneFolders).ToList());
+                        purge.Finished(finished);
+                        if (finished.GoneItems.Count + finished.GoneFolders.Count > 0)
+                        {
+                            if (one is null) emptied++; else deleted++;
+                        }
+                    }
+                    else
+                        purge.Cancel();
+                }
+            }
             else if (roll < 93)
             {
                 clipboard.SessionEnded();
@@ -156,6 +229,7 @@ public class InventoryClipboardSeededTests
             account.Check(at);
         }
         // the run has to have exercised what it is about
-        Assert.True(pasted > 20 && refused > 0 && late > 0 && logouts > 0, $"seed {seed}: {pasted} pastes, {refused} refused, {late} late, {logouts} logouts");
+        Assert.True(pasted > 20 && refused > 0 && late > 0 && logouts > 0 && emptied > 0 && deleted > 0,
+            $"seed {seed}: {pasted} pastes, {refused} refused, {late} late, {logouts} logouts, {emptied} emptied, {deleted} deleted");
     }
 }

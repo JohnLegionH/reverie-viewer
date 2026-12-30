@@ -73,15 +73,15 @@ public class InventoryClipboardTests
     // ---------------- what is allowed ----------------
 
     [Fact]
-    public void A_no_copy_item_can_be_cut_but_not_copied()
+    public void A_no_copy_item_can_be_cut_and_copied_and_a_folder_holding_one_too()
     {
         var r = new Rig();
-        Assert.Equal("inventory.no_copy", InventoryClipboard.WhyNotCopy(r.Model, [r.NoCopy.Id]));
+        Assert.Null(InventoryClipboard.WhyNotCopy(r.Model, [r.NoCopy.Id]));
         Assert.Null(InventoryClipboard.WhyNotCut(r.Model, [r.NoCopy.Id]));
-        Assert.Equal("inventory.no_copy_inside", InventoryClipboard.WhyNotCopy(r.Model, [Mine]));
+        Assert.Null(InventoryClipboard.WhyNotCopy(r.Model, [Mine]));
         Assert.Null(InventoryClipboard.WhyNotCut(r.Model, [Mine]));
-        Assert.False(r.Clipboard.Copy(r.Model, [r.NoCopy.Id]).Done);
-        Assert.Empty(r.Clipboard.Ids);
+        Assert.True(r.Clipboard.Copy(r.Model, [r.NoCopy.Id]).Done);
+        Assert.Equal(new[] { r.NoCopy.Id }, r.Clipboard.Ids);
     }
 
     [Theory]

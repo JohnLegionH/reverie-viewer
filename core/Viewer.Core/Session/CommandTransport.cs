@@ -129,6 +129,10 @@ public sealed record MoveInventoryFolderCommand(Guid FolderId, Guid NewParentId)
 
 /// <summary>Pastes copied or cut entries into a folder, one by one, each confirmed by the grid; the answer is
 /// <see cref="Viewer.Core.Inventory.InventoryPasteFinished"/>.</summary>
+/// <summary>Deletes for good the items and folders named, and only while they are in the Trash; answered by
+/// <see cref="Viewer.Core.Inventory.InventoryPurgeFinished"/>.</summary>
+public sealed record PurgeInventoryCommand(long Request, Guid TrashFolderId, IReadOnlyList<Guid> Ids) : TransportCommand;
+
 public sealed record PasteInventoryCommand(long Request, Viewer.Core.Inventory.PasteKind Kind, Guid DestinationId,
     IReadOnlyList<Viewer.Core.Inventory.PasteEntry> Entries, IReadOnlyDictionary<Guid, string> FolderNames) : TransportCommand;
 

@@ -16,7 +16,7 @@ public sealed record PasteNotice(string Key, int Done, int Asked);
 /// The inventory window's cut, copy and paste. Copy and cut only remember ids; nothing moves until a paste, and a cut entry
 /// stays where it is (shown as cut) until the grid has confirmed the paste. The rules follow the official viewer's inventory
 /// menu (llinventorybridge.cpp and llinventoryfunctions.cpp): worn items and system folders are not cut, what may not be
-/// copied is not copied, the Library is only read, and nothing goes into the Trash or into itself. The clipboard belongs to
+/// copied is only ever linked or left out, the Library is only read, and nothing goes into the Trash or into itself. The clipboard belongs to
 /// one account. Used from the interface thread only.
 /// </summary>
 public sealed class InventoryClipboard
@@ -54,6 +54,15 @@ public sealed class InventoryClipboard
         Revision++;
     }
 
+    /// <summary>Drops entries that no longer exist.</summary>
+    public void Forget(IReadOnlyCollection<Guid> gone)
+    {
+        if (_ids.RemoveAll(gone.Contains) == 0)
+            return;
+        _stamp++;
+        Revision++;
+    }
+
     /// <summary>Whether the row is shown as cut: a cut entry, or anything inside a cut folder.</summary>
     public bool IsShownCut(InventoryModel model, Guid id)
     {
@@ -74,10 +83,10 @@ public sealed class InventoryClipboard
     private static bool Linked(InventoryModel m, Guid id) =>
         m.FolderOfKind(FolderKind.CurrentOutfit) is var cof && cof != Guid.Empty && m.ChildItems(cof).Any(i => i.LinkedId == id);
 
-    private static bool Worn(InventoryModel m, Guid id) =>
+    internal static bool Worn(InventoryModel m, Guid id) =>
         Linked(m, id) || (m.Item(id)?.LinkedId is { } target && Linked(m, target)) || Under(m, id, FolderKind.CurrentOutfit);
 
-    private static IEnumerable<Guid> Below(InventoryModel m, Guid folder)
+    internal static IEnumerable<Guid> Below(InventoryModel m, Guid folder)
     {
         var stack = new Stack<Guid>();
         stack.Push(folder);
@@ -109,15 +118,11 @@ public sealed class InventoryClipboard
             {
                 if (id == m.RootId || id == m.LibraryRootId || folder.Kind is FolderKind.Trash or FolderKind.CurrentOutfit)
                     return "inventory.cannot_copy";
-                if (Below(m, id).Any(sub => m.Item(sub) is { } inside && NoCopy(m, inside)))
-                    return "inventory.no_copy_inside";
             }
             else if (m.Item(id) is { } item)
             {
                 if (!m.IsInLibrary(id) && Linked(m, item.LinkedId ?? id))
                     return "inventory.worn";
-                if (NoCopy(m, item))
-                    return "inventory.no_copy";
             }
             else
                 return "inventory.unknown";
@@ -186,6 +191,9 @@ public sealed class InventoryClipboard
         var destination = DestinationFor(m, row);
         if (WhyNotInto(m, destination) is { } why)
             return why;
+        // a no-copy item may be on the clipboard, for Paste As Link; a plain paste would duplicate it
+        if (!IsCut && Outermost(m, _ids).Any(id => m.Item(id) is { } item && NoCopy(m, item)))
+            return "inventory.no_copy";
         if ((IsCut ? WhyNotCut(m, _ids) : WhyNotCopy(m, _ids)) is { } gone)
             return gone;
         bool favorites = m.Folder(destination)!.Kind == FolderKind.Favorites;
@@ -320,6 +328,8 @@ public sealed class InventoryClipboard
             else
                 _ids = _ids.Where(id => !done.Done.Contains(id)).ToList();   // the rest stays cut, where it was
         }
-        return done.Reason.Length == 0 ? null : new PasteNotice("inventory.paste." + done.Reason, done.Done.Count, done.Asked);
+        if (done.Reason.Length > 0)
+            return new PasteNotice("inventory.paste." + done.Reason, done.Done.Count, done.Asked);
+        return done.LeftOut > 0 ? new PasteNotice("inventory.paste.left_out", done.LeftOut, done.Asked) : null;
     }
 }

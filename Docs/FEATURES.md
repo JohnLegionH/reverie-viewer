@@ -48,7 +48,7 @@ Press **Ctrl+Shift+K** to search every window, command and setting by name, also
 
 ## Inventory and appearance
 
-- Browse, search, rename, make folders, drag to move, cut, copy, paste and paste as link (right-click, or Ctrl+X, Ctrl+C and Ctrl+V), move to Trash: **Content > Inventory** (Ctrl+I). Tabs: All items, Recent items, Worn. Worn lists what you are wearing or have attached, under the folders that hold it. Right-click an item > **Properties** opens **Item Properties**: name, description, creator, owner, acquired date, your permissions and the next owner's; name, description and next-owner permissions can be changed where the item allows it. Recent items lists what is already loaded (the Hypergrid suitcase too) by the official viewer's rules: since your last logout by default, or newer or older than a number of hours and days, and only the kinds you choose under **Show**; **Reset** goes back to Since logoff.
+- Browse, search, rename, make folders, drag to move, cut, copy, paste and paste as link (right-click, or Ctrl+X, Ctrl+C and Ctrl+V), move to Trash, and **Empty Trash** or **Delete** for good (right-click the Trash folder, or something in it): **Content > Inventory** (Ctrl+I). Tabs: All items, Recent items, Worn. Worn lists what you are wearing or have attached, under the folders that hold it. Right-click an item > **Properties** opens **Item Properties**: name, description, creator, owner, acquired date, your permissions and the next owner's; name, description and next-owner permissions can be changed where the item allows it. Recent items lists what is already loaded (the Hypergrid suitcase too) by the official viewer's rules: since your last logout by default, or newer or older than a number of hours and days, and only the kinds you choose under **Show**; **Reset** goes back to Since logoff.
 - Make new scripts, notecards, gestures, clothing and body parts: Inventory window.
 - Open notecards and scripts; wear, add, take off, attach and detach items (double-click wears or takes off): Inventory window. The worn list follows what the region really has on your avatar; something your outfit lists that is not on you, once it has had time to arrive, shows **(not attached)** and can be put on again.
 - Outfits: **Content > Outfits** (Ctrl+O).
@@ -177,7 +177,7 @@ Things people coming from other viewers look for. They are not in this preview:
 - Profiles; paying or giving items to people; groups beyond chat, notices and your active group.
 - Land, parcel and estate tools; the Land build tool; the object weights window (Reverie shows the land impact only).
 - Saved chat logs; away and do-not-disturb replies; emoji, spell check and translation.
-- Inventory: emptying the Trash; type and date filters for the All items list (Recent items has its own); for-sale settings in Item Properties.
+- Inventory: type and date filters for the All items list (Recent items has its own); for-sale settings in Item Properties.
 - Voice; media other than video, on a prim or a parcel (a web page or picture is not shown); a script's play, pause and stop commands for parcel media; ribbon particles, and the glow of particles in neighbouring regions.
 - The camera controls window's rotate, zoom and move controls; a key binding editor.
 - Statistics and the debug settings window.

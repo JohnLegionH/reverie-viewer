@@ -71,6 +71,7 @@ public partial class Main
         {
             _inventoryFor.AttachmentNotConfirmed -= ShowAttachmentNotice;
             _inventoryFor.PasteDone -= ShowPasteResult;
+            _inventoryFor.PurgeDone -= ShowPurgeResult;
         }
         DetachAppearance(_inventoryFor);
         _inventoryFor = null;
@@ -94,6 +95,7 @@ public partial class Main
             session.OutfitCommandDone += _outfitPanel.ShowResult;
             session.AttachmentNotConfirmed += ShowAttachmentNotice;
             session.PasteDone += ShowPasteResult;
+            session.PurgeDone += ShowPurgeResult;
             AttachAppearance(session);
             AttachNotecards(session);
             _inventoryFor = session;
@@ -370,6 +372,8 @@ public partial class Main
 #endif
 
     /// <summary>A paste has ended. Raised on a worker thread.</summary>
+    private void ShowPurgeResult(Viewer.Core.Inventory.InventoryPurgeFinished done) => _vetoNotices.Post(() => _inventoryPanel?.ShowPurge(done));
+
     private void ShowPasteResult(Viewer.Core.Inventory.InventoryPasteFinished done) => _vetoNotices.Post(() => _inventoryPanel?.ShowPaste(done));
 
     /// <summary>The region did not confirm an attach or a detach: say so. Raised on a worker thread.</summary>
