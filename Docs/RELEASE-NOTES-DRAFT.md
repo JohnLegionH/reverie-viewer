@@ -1,4 +1,4 @@
-# Release notes draft: the next release after 0.1.5
+# Release notes draft: the next release after 0.1.6
 
 This is a draft. It is not published, and it changes as work lands on main.
 
